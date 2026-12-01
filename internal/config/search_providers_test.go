@@ -14,8 +14,8 @@ func TestSearchOrderKeepsOnlyProvidersThisBuildHas(t *testing.T) {
 		order []string
 		want  []string
 	}{
-		{"kept in the order it was stored", []string{"startpage", "duckduckgo", "brave-web"}, []string{"startpage", "duckduckgo", "brave-web"}},
-		{"unknown names go", []string{"brave", "yahoo", "brave-web"}, []string{"brave", "brave-web"}},
+		{"kept in the order it was stored", []string{"startpage", "duckduckgo", "brave"}, []string{"startpage", "duckduckgo", "brave"}},
+		{"unknown names go", []string{"brave", "yahoo", "startpage"}, []string{"brave", "startpage"}},
 		{"repeats go", []string{"startpage", "startpage", "brave"}, []string{"startpage", "brave"}},
 		{"nothing usable is the shipped order", []string{"yahoo"}, []string{"brave", "duckduckgo"}},
 		{"empty is the shipped order", nil, []string{"brave", "duckduckgo"}},
@@ -30,11 +30,11 @@ func TestSearchOrderKeepsOnlyProvidersThisBuildHas(t *testing.T) {
 }
 
 // TestTheDefaultLeavesTheScrapedProvidersOff: a provider that only costs a request still ships off
-// when nobody asked for it, and both scraped ones are that kind — they are opted into in the panel.
+// when nobody asked for it, and the scraped one is that kind — it is opted into in the panel.
 func TestTheDefaultLeavesTheScrapedProvidersOff(t *testing.T) {
 	order := Default().Search.ProviderOrder
 	for _, name := range order {
-		if name == "startpage" || name == "brave-web" {
+		if name == "startpage" {
 			t.Errorf("the default order enables %q; scraping ships off", name)
 		}
 	}

@@ -88,7 +88,6 @@ func (c *Chain) Configure(opts Options) {
 	duckduckgo.onChallenge = c.onChallenge
 	c.providers = map[string]SearchProvider{
 		"brave":      NewBraveProvider(opts.BraveAPIKey, c.braveEndpoint),
-		"brave-web":  NewBraveWebProvider(""),
 		"duckduckgo": duckduckgo,
 		"startpage":  NewStartpageProvider("", ""),
 	}
