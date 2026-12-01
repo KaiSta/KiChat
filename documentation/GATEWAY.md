@@ -52,7 +52,9 @@ KiChat's API has no game-specific logic.
   request thinking but do not map distinct effort levels. Provider support varies.
 - Streaming is SSE with content/reasoning/tool-call deltas, a finish reason, optional
   reported usage, and `[DONE]`. An upstream failure after streaming starts is an
-  error frame without a successful completion marker.
+  error frame without a successful completion marker. The response begins with an SSE
+  comment before compaction, so a client with a short read timeout is not dropped while
+  a long history is summarised; a failure after that point arrives as an error frame.
 - Calls require `Authorization: Bearer <connection key>`. The service binds IPv4
   `127.0.0.1` only, starts disabled, does not enable browser CORS, and limits request
   bodies to 8 MiB. Requests have a five-minute deadline including queue time.

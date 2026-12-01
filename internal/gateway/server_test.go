@@ -1,6 +1,8 @@
 package gateway
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -464,6 +466,108 @@ func TestOmittedMaxTokensIsLeftToTheBackend(t *testing.T) {
 	}
 	if got := p.requests[len(p.requests)-1].MaxTokens; got != 64 {
 		t.Fatalf("client max_tokens %d, want 64", got)
+	}
+}
+
+// A streaming client must see the response start while compaction is still running, or a
+// short read timeout drops the connection before the first token.
+func TestStreamStartsBeforeCompaction(t *testing.T) {
+	released := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(released) }) }
+	defer release()
+	p := &fakeProvider{reply: func(ctx context.Context, _ llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+		select {
+		case <-released:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return events(llm.StreamEvent{Type: llm.EventDelta, Text: "answer"}, llm.StreamEvent{Type: llm.EventDone}), nil
+	}}
+	s, _ := setup(p)
+	if err := s.Start(0); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop()
+	body, err := json.Marshal(map[string]any{"model": "kichat", "stream": true, "messages": []map[string]string{
+		{"role": "system", "content": "persona"},
+		{"role": "user", "content": strings.Repeat("old dialogue ", 5000)},
+		{"role": "assistant", "content": "old reply"},
+		{"role": "user", "content": "current question"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, "POST", s.Status().URL+"/chat/completions", bytes.NewReader(body))
+	r.Header.Set("Authorization", "Bearer test-key")
+	type result struct {
+		resp *http.Response
+		err  error
+	}
+	got := make(chan result, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(r)
+		got <- result{resp, err}
+	}()
+	var resp *http.Response
+	select {
+	case res := <-got:
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		resp = res.resp
+	case <-time.After(3 * time.Second):
+		t.Fatal("the response did not start while compaction was running")
+	}
+	defer resp.Body.Close()
+	reader := bufio.NewReader(resp.Body)
+	first := make(chan string, 1)
+	go func() {
+		line, _ := reader.ReadString('\n')
+		first <- line
+	}()
+	select {
+	case line := <-first:
+		if line != ": processing\n" {
+			t.Fatalf("the first stream line was %q, not the progress comment", line)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the stream sent nothing while compaction was running")
+	}
+	release()
+	rest, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rest), `"content":"answer"`) || !strings.Contains(string(rest), "[DONE]") {
+		t.Fatalf("the answer after the comment: %q", rest)
+	}
+}
+
+// After the comment is out, a failed summary is an error frame, not a JSON body with a 400
+// status on a connection that already carries a 200.
+func TestFailedSummaryAfterTheStreamStartedIsAnErrorFrame(t *testing.T) {
+	p := &fakeProvider{reply: func(context.Context, llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+		return nil, errors.New("model stopped")
+	}}
+	s, _ := setup(p)
+	body, err := json.Marshal(map[string]any{"model": "kichat", "stream": true, "messages": []map[string]string{
+		{"role": "system", "content": "persona"},
+		{"role": "user", "content": strings.Repeat("old dialogue ", 5000)},
+		{"role": "assistant", "content": "old reply"},
+		{"role": "user", "content": "current question"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := send(s, string(body))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"type":"upstream_error"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "context_length_exceeded") || strings.Contains(w.Body.String(), "[DONE]") {
+		t.Fatalf("a failed summary ended as a length refusal or a completion: %s", w.Body)
 	}
 }
 
