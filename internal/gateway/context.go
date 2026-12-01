@@ -29,6 +29,15 @@ type compactionError struct{ err error }
 func (e compactionError) Error() string { return e.err.Error() }
 func (e compactionError) Unwrap() error { return e.err }
 
+// partialSummary is how far a compaction has folded a transcript and the memory it has at
+// that point. Batch boundaries are deterministic for one key, so a retry continues from the
+// last batch rather than paying for the same model calls again. Its zero value is no
+// progress, which is what a key that never got a batch reports.
+type partialSummary struct {
+	consumed int
+	memory   string
+}
+
 // estimate is deliberately labelled an estimate in diagnostics. The common
 // estimator omits reasoning by default; an external history must budget all of it.
 func estimate(messages []llm.Message, tools []llm.ToolDefinition) int {
@@ -101,7 +110,7 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 			transcript.Write(raw)
 			transcript.WriteByte('\n')
 		}
-		summary, err = summarise(ctx, p, req.Model, opt.ContextLimit, transcript.String())
+		summary, err = s.summarise(ctx, p, req.Model, opt.ContextLimit, key, transcript.String())
 		if err != nil {
 			return req, compactionError{fmt.Errorf("compaction failed: %w", err)}
 		}
@@ -116,6 +125,7 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 		return req, tooLargeError{fmt.Errorf("summary did not free enough context; reduce the current input or increase the window")}
 	}
 	if !hit {
+		delete(s.partials, key)
 		if len(s.cache) >= 16 {
 			s.cache = make(map[[32]byte]string)
 		}
@@ -126,9 +136,16 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 	return req, nil
 }
 
-func summarise(ctx context.Context, p llm.Provider, model string, limit int, transcript string) (string, error) {
-	remaining := []rune(transcript)
-	memory := ""
+// summarise folds the transcript into a memory with one model call per batch. Every batch
+// that lands is remembered as a partial step, so a request cut short by its own deadline or
+// a disconnect continues from where it stopped instead of repeating the whole history.
+func (s *Server) summarise(ctx context.Context, p llm.Provider, model string, limit int, key [32]byte, transcript string) (string, error) {
+	all := []rune(transcript)
+	consumed, memory := 0, ""
+	if last := s.partials[key]; last.consumed <= len(all) {
+		consumed, memory = last.consumed, last.memory
+	}
+	remaining := all[consumed:]
 	for round := 0; len(remaining) > 0; round++ {
 		if round >= 64 {
 			return "", fmt.Errorf("history requires more than 64 summary batches")
@@ -160,6 +177,20 @@ func summarise(ctx context.Context, p llm.Provider, model string, limit int, tra
 			return "", err
 		}
 		remaining = remaining[lo:]
+		consumed += lo
+		s.rememberPartial(key, partialSummary{consumed: consumed, memory: memory})
 	}
 	return memory, nil
+}
+
+// rememberPartial keeps the furthest batch that succeeded, replacing the previous step:
+// only the last one is ever resumed from. The map is bounded like the summary cache: when
+// it is full, other keys are dropped rather than the run in progress.
+func (s *Server) rememberPartial(key [32]byte, step partialSummary) {
+	if len(s.partials) >= 16 {
+		if _, ok := s.partials[key]; !ok {
+			s.partials = make(map[[32]byte]partialSummary)
+		}
+	}
+	s.partials[key] = step
 }

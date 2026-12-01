@@ -84,7 +84,8 @@ is too large, or the summary does not free enough room, the API returns
 `400 context_length_exceeded`. A summary the model fails to produce is
 `502 upstream_error` instead, and a request cancelled by its own deadline is
 `408 request_cancelled`, so a client does not shrink its input over an upstream
-failure.
+failure. Batches that already succeeded are kept when compaction stops early, so a
+retry continues from the last one rather than repeating the whole history.
 The first version consequently cannot fix an oversized single tool result in
 an active tool round; clients should page or narrow that query.
 
