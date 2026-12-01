@@ -205,7 +205,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req, err = s.prepare(ctx, p, req, opt, &report)
 	if err != nil {
 		report.Error = err.Error()
-		fail(w, 400, "context_length_exceeded", report.Error)
+		var tooLarge tooLargeError
+		var compaction compactionError
+		switch {
+		case ctx.Err() != nil:
+			// The request's own deadline or a disconnect, not the client's input.
+			fail(w, 408, "request_cancelled", report.Error)
+		case errors.As(err, &compaction):
+			fail(w, 502, "upstream_error", report.Error)
+		case errors.As(err, &tooLarge):
+			fail(w, 400, "context_length_exceeded", report.Error)
+		default:
+			fail(w, 500, "internal_error", report.Error)
+		}
 		return
 	}
 	started := time.Now()
