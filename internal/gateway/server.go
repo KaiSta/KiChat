@@ -209,22 +209,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Model = opt.Model
+	streaming := in.Stream
+	if streaming {
+		// Compaction is many model calls before the first token, and a client with a short read
+		// timeout drops the connection while nothing arrives. The headers and a comment frame go
+		// out first; a comment is a line every SSE reader skips, so nothing is invented.
+		if err := announceStream(w); err != nil {
+			report.Error = err.Error()
+			return
+		}
+	}
+	streamFail := func(code, message string) {
+		if err := writeStreamError(w, code, message); err != nil {
+			log.Printf("[gateway] could not report %s on the stream: %v", code, err)
+		}
+	}
 	req, err = s.prepare(ctx, p, req, opt, &report)
 	if err != nil {
 		report.Error = err.Error()
-		var tooLarge tooLargeError
-		var compaction compactionError
-		switch {
-		case ctx.Err() != nil:
-			// The request's own deadline or a disconnect, not the client's input.
-			fail(w, 408, "request_cancelled", report.Error)
-		case errors.As(err, &compaction):
-			fail(w, 502, "upstream_error", report.Error)
-		case errors.As(err, &tooLarge):
-			fail(w, 400, "context_length_exceeded", report.Error)
-		default:
-			fail(w, 500, "internal_error", report.Error)
+		status, code := prepareFailure(ctx, err)
+		if streaming {
+			streamFail(code, report.Error)
+			return
 		}
+		fail(w, status, code, report.Error)
 		return
 	}
 	started := time.Now()
@@ -232,10 +240,56 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	events, err := p.Chat(ctx, req)
 	if err != nil {
 		report.Error = err.Error()
+		if streaming {
+			streamFail("upstream_error", report.Error)
+			return
+		}
 		fail(w, 502, "upstream_error", report.Error)
 		return
 	}
-	s.respond(ctx, w, in, events, &report)
+	s.respond(ctx, w, in, events, &report, streaming)
+}
+
+// announceStream opens a streaming response before the work that can take a while: the status,
+// the event-stream type and a comment frame. A client with a short read timeout keeps the
+// connection, and every SSE reader skips a comment, so no content is fabricated.
+func announceStream(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	if _, err := fmt.Fprint(w, ": processing\n\n"); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}
+
+// writeStreamError reports a failure that happened after the stream started, where a status
+// code is no longer available.
+func writeStreamError(w http.ResponseWriter, code, message string) error {
+	raw, err := json.Marshal(map[string]any{"error": map[string]string{"type": code, "message": message}})
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", raw); err != nil {
+		return err
+	}
+	return http.NewResponseController(w).Flush()
+}
+
+// prepareFailure maps a prepare error to the status and code a client should act on.
+func prepareFailure(ctx context.Context, err error) (int, string) {
+	var tooLarge tooLargeError
+	var compaction compactionError
+	switch {
+	case ctx.Err() != nil:
+		// The request's own deadline or a disconnect, not the client's input.
+		return 408, "request_cancelled"
+	case errors.As(err, &compaction):
+		return 502, "upstream_error"
+	case errors.As(err, &tooLarge):
+		return 400, "context_length_exceeded"
+	default:
+		return 500, "internal_error"
+	}
 }
 
 func fail(w http.ResponseWriter, status int, code, message string) {
@@ -250,9 +304,9 @@ func writeJSON(w http.ResponseWriter, status int, body any) error {
 	return json.NewEncoder(w).Encode(body)
 }
 
-func (s *Server) respond(ctx context.Context, w http.ResponseWriter, in request, events <-chan llm.StreamEvent, report *Report) {
+func (s *Server) respond(ctx context.Context, w http.ResponseWriter, in request, events <-chan llm.StreamEvent, report *Report, announced bool) {
 	created := time.Now().Unix()
-	started := false
+	started := announced
 	var content, reasoning strings.Builder
 	var calls []llm.ToolCall
 	var usage *llm.Usage
