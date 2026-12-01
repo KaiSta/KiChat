@@ -5,7 +5,9 @@ import { Section, Field } from './shared'
 
 // The search providers this build knows. Keeping the list here means the panel can show a
 // provider that is currently disabled — the old buttons could only show the enabled ones.
-const PROVIDERS = ['brave', 'duckduckgo']
+// `brave` is the metered API, `brave-web` the scraped front end: two providers, so either can be
+// ordered or switched off without the other.
+const PROVIDERS = ['brave', 'brave-web', 'duckduckgo', 'startpage']
 
 export function ResearchTab({
   draft,
@@ -34,12 +36,20 @@ export function ResearchTab({
   // choice while the panel still read "Brave" first. Showing the stored order, and letting it
   // be moved, is the whole fix.
   const order = search.providerOrder
-  const providerName = (name: string) =>
-    name === 'brave'
-      ? t('search.brave')
-      : name === 'duckduckgo'
-        ? t('search.duckduckgo')
-        : name
+  const providerName = (name: string) => {
+    switch (name) {
+      case 'brave':
+        return t('search.brave')
+      case 'brave-web':
+        return t('search.braveWeb')
+      case 'duckduckgo':
+        return t('search.duckduckgo')
+      case 'startpage':
+        return t('search.startpage')
+      default:
+        return name
+    }
+  }
   const setOrder = (next: string[]) => patch({ search: { ...search, providerOrder: next } })
   const moveProvider = (from: number, to: number) => {
     if (to < 0 || to >= order.length) return

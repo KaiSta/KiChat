@@ -404,6 +404,8 @@ const de = {
   'search.query': 'Suchanfrage',
   'search.brave': 'Brave',
   'search.duckduckgo': 'DuckDuckGo',
+  'search.startpage': 'Startpage',
+  'search.braveWeb': 'Brave (Scrape)',
   'search.cached': 'aus dem Cache',
   'search.searchFirst': 'Vor jeder Antwort suchen',
   'search.searchFirstHint':
@@ -780,7 +782,8 @@ const de = {
   'settings.research': 'Recherche',
   'settings.braveKey': 'Brave Search API-Key',
   'settings.braveKeySet': 'Ein Key ist gespeichert.',
-  'settings.braveKeyUnset': 'Kein Key gespeichert — DuckDuckGo wird verwendet.',
+  'settings.braveKeyUnset':
+    'Kein Key gespeichert — es werden die anderen aktivierten Anbieter gefragt.',
   'settings.braveTest': 'Key testen',
   'settings.braveSave': 'Key speichern',
   'settings.braveClear': 'Key löschen',
@@ -1036,7 +1039,7 @@ const de = {
   'settings.images.files': 'Dateien',
   'settings.scraping': 'Web-Scraping',
   'settings.providerOrderHint':
-    'Die Reihenfolge ist die Priorität: der oberste Anbieter wird gefragt, die darunter nur, wenn er nicht antwortet. Ein neu aktivierter Anbieter steht am Ende.',
+    'Die Reihenfolge ist die Priorität: der oberste Anbieter wird gefragt, die darunter nur, wenn er nicht antwortet. Ein neu aktivierter Anbieter steht am Ende. Startpage und Brave (Scrape) lesen die Trefferliste der Website und brauchen keinen Key.',
   'settings.providerMoveUp': 'Nach oben',
   'settings.providerMoveDown': 'Nach unten',
   'settings.providerEnable': 'Aktivieren',
@@ -1976,6 +1979,8 @@ const en: Record<keyof typeof de, string> = {
   'search.query': 'Query',
   'search.brave': 'Brave',
   'search.duckduckgo': 'DuckDuckGo',
+  'search.startpage': 'Startpage',
+  'search.braveWeb': 'Brave (scrape)',
   'search.cached': 'cached',
   'search.searchFirst': 'Search before every answer',
   'search.searchFirstHint':
@@ -2351,7 +2356,8 @@ const en: Record<keyof typeof de, string> = {
   'settings.research': 'Research',
   'settings.braveKey': 'Brave Search API key',
   'settings.braveKeySet': 'A key is stored.',
-  'settings.braveKeyUnset': 'No key stored — DuckDuckGo will be used.',
+  'settings.braveKeyUnset':
+    'No key stored — the other enabled providers will be used.',
   'settings.braveTest': 'Test key',
   'settings.braveSave': 'Save key',
   'settings.braveClear': 'Clear key',
@@ -2594,7 +2600,7 @@ const en: Record<keyof typeof de, string> = {
   'settings.images.files': 'files',
   'settings.scraping': 'Web scraping',
   'settings.providerOrderHint':
-    'The order is the priority: the provider at the top is asked, the ones below only when it does not answer. A newly enabled provider is added at the end.',
+    'The order is the priority: the provider at the top is asked, the ones below only when it does not answer. A newly enabled provider is added at the end. Startpage and Brave (scrape) read the site\'s result page and need no key.',
   'settings.providerMoveUp': 'Move up',
   'settings.providerMoveDown': 'Move down',
   'settings.providerEnable': 'Enable',
@@ -3476,6 +3482,8 @@ const zh: Record<keyof typeof de, string> = {
   'search.query': '查询',
   'search.brave': 'Brave',
   'search.duckduckgo': 'DuckDuckGo',
+  'search.startpage': 'Startpage',
+  'search.braveWeb': 'Brave（抓取）',
   'search.cached': '来自缓存',
   'search.searchFirst': '每次回答前先搜索',
   'search.searchFirstHint':
@@ -3831,7 +3839,7 @@ const zh: Record<keyof typeof de, string> = {
   'settings.research': '研究',
   'settings.braveKey': 'Brave Search API 密钥',
   'settings.braveKeySet': '已保存密钥。',
-  'settings.braveKeyUnset': '未保存密钥——将使用 DuckDuckGo。',
+  'settings.braveKeyUnset': '未保存密钥——将使用其他已启用的提供商。',
   'settings.braveTest': '测试密钥',
   'settings.braveSave': '保存密钥',
   'settings.braveClear': '删除密钥',
@@ -4051,7 +4059,8 @@ const zh: Record<keyof typeof de, string> = {
   'settings.images.browse': '浏览',
   'settings.images.files': '个文件',
   'settings.scraping': '网页抓取',
-  'settings.providerOrderHint': '顺序即优先级：最上面的提供商最先使用，其余仅在其失败时使用。新启用的提供商会排在末尾。',
+  'settings.providerOrderHint':
+    '顺序即优先级：最上面的提供商最先使用，其余仅在其失败时使用。新启用的提供商会排在末尾。Startpage 与 Brave（抓取）直接读取网站的结果页，无需密钥。',
   'settings.providerMoveUp': '上移',
   'settings.providerMoveDown': '下移',
   'settings.providerEnable': '启用',

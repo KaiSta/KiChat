@@ -1329,6 +1329,39 @@ func NormaliseModelDirs(dirs []string, active string) []string {
 	return out
 }
 
+// SearchProviders lists the search providers this build knows, in the order the shipped default
+// uses them. A name in the stored order that is not in this list can do nothing — the chain has no
+// provider behind it and the settings panel cannot draw it — so the order is filtered against this
+// list on every load and every save.
+//
+// `brave` is the metered API and `brave-web` the scraped front end: two providers, because one is a
+// key and a credit and the other is a page, and a reader may want either.
+var SearchProviders = []string{"brave", "duckduckgo", "startpage", "brave-web"}
+
+// normaliseSearchProviders keeps the stored order while dropping names this build no longer knows
+// and repeats of a name it does, and answers the shipped order when nothing is left. The order is
+// a preference, so it is never re-sorted: the first entry is the provider the user chose first.
+func normaliseSearchProviders(order []string) []string {
+	known := make(map[string]bool, len(SearchProviders))
+	for _, name := range SearchProviders {
+		known[name] = true
+	}
+	out := make([]string, 0, len(order))
+	seen := make(map[string]bool, len(order))
+	for _, name := range order {
+		name = strings.TrimSpace(name)
+		if !known[name] || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		return []string{"brave", "duckduckgo"}
+	}
+	return out
+}
+
 // SearchSettings configures web search and scraping.
 type SearchSettings struct {
 	ProviderOrder []string `json:"providerOrder"`
@@ -2000,9 +2033,7 @@ func (s *Settings) normalise() {
 		mm.MLX = NormaliseMLX(mm.MLX)
 		s.Runtime.Models[id] = mm
 	}
-	if len(s.Search.ProviderOrder) == 0 {
-		s.Search.ProviderOrder = []string{"brave", "duckduckgo"}
-	}
+	s.Search.ProviderOrder = normaliseSearchProviders(s.Search.ProviderOrder)
 	if s.Search.ResultCount <= 0 {
 		s.Search.ResultCount = 8
 	}

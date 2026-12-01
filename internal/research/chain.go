@@ -61,8 +61,8 @@ type Chain struct {
 // lang is the resolved model language for the text this chain writes.
 func (c *Chain) lang() string { return config.LangOf(c.Lang) }
 
-// NewChain builds the chain. Both providers are always constructed; availability
-// is decided per request.
+// NewChain builds the chain. Every provider is always constructed; availability is decided per
+// request, and the settings' order is what decides which of them is asked at all.
 func NewChain(st *store.Store, opts Options, braveEndpoint string) *Chain {
 	chain := &Chain{store: st, braveEndpoint: braveEndpoint}
 	chain.Configure(opts)
@@ -88,7 +88,9 @@ func (c *Chain) Configure(opts Options) {
 	duckduckgo.onChallenge = c.onChallenge
 	c.providers = map[string]SearchProvider{
 		"brave":      NewBraveProvider(opts.BraveAPIKey, c.braveEndpoint),
+		"brave-web":  NewBraveWebProvider(""),
 		"duckduckgo": duckduckgo,
+		"startpage":  NewStartpageProvider("", ""),
 	}
 }
 
