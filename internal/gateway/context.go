@@ -12,6 +12,23 @@ import (
 	"kichat/internal/llm"
 )
 
+// tooLargeError is a request whose own input does not fit the window: its history, its
+// current turn, or both. The client's input is at fault, so the API answers it as a
+// context-length refusal and the client's own shrinking is the right response.
+type tooLargeError struct{ err error }
+
+func (e tooLargeError) Error() string { return e.err.Error() }
+func (e tooLargeError) Unwrap() error { return e.err }
+
+// compactionError is a summary that could not be produced: the backend failed, the model
+// stopped, or compaction ran out of its own time. Nothing is wrong with the request, so it is
+// an upstream failure; reported as a length refusal it would make the client shrink, send the
+// same failing request smaller, and fail the same way.
+type compactionError struct{ err error }
+
+func (e compactionError) Error() string { return e.err.Error() }
+func (e compactionError) Unwrap() error { return e.err }
+
 // estimate is deliberately labelled an estimate in diagnostics. The common
 // estimator omits reasoning by default; an external history must budget all of it.
 func estimate(messages []llm.Message, tools []llm.ToolDefinition) int {
@@ -28,14 +45,14 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 	reserve := max(req.MaxTokens, opt.ReserveTokens)
 	room := opt.ContextLimit - reserve - 256
 	if room <= 0 {
-		return req, fmt.Errorf("output reserve leaves no input space")
+		return req, tooLargeError{fmt.Errorf("output reserve leaves no input space")}
 	}
 	req.NumCtx = opt.ContextLimit
 	if report.Before <= room {
 		return req, nil
 	}
 	if !opt.Compact {
-		return req, fmt.Errorf("context limit exceeded; enable compaction or increase the configured window")
+		return req, tooLargeError{fmt.Errorf("context limit exceeded; enable compaction or increase the configured window")}
 	}
 
 	// Only complete turns before the latest user message may be folded. The
@@ -49,15 +66,15 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 			cut = i
 		}
 		if i >= start && m.Role == llm.RoleSystem {
-			return req, fmt.Errorf("compaction requires system messages at the beginning")
+			return req, tooLargeError{fmt.Errorf("compaction requires system messages at the beginning")}
 		}
 	}
 	if cut <= start {
-		return req, fmt.Errorf("current turn exceeds the context limit; reduce its data or increase the window")
+		return req, tooLargeError{fmt.Errorf("current turn exceeds the context limit; reduce its data or increase the window")}
 	}
 	protected := append(append([]llm.Message(nil), req.Messages[:start]...), req.Messages[cut:]...)
 	if estimate(protected, req.Tools)+256 >= room {
-		return req, fmt.Errorf("system instructions, tools and current turn exceed the context limit")
+		return req, tooLargeError{fmt.Errorf("system instructions, tools and current turn exceed the context limit")}
 	}
 
 	// Exact source matching prevents a save reload, changed persona or a client's
@@ -86,7 +103,7 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 		}
 		summary, err = summarise(ctx, p, req.Model, opt.ContextLimit, transcript.String())
 		if err != nil {
-			return req, fmt.Errorf("compaction failed: %w", err)
+			return req, compactionError{fmt.Errorf("compaction failed: %w", err)}
 		}
 	}
 	report.CompactMS = time.Since(started).Milliseconds()
@@ -96,7 +113,7 @@ func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatReques
 	assembled = append(assembled, req.Messages[cut:]...)
 	report.After = estimate(assembled, req.Tools)
 	if report.After >= report.Before || report.After > room {
-		return req, fmt.Errorf("summary did not free enough context; reduce the current input or increase the window")
+		return req, tooLargeError{fmt.Errorf("summary did not free enough context; reduce the current input or increase the window")}
 	}
 	if !hit {
 		if len(s.cache) >= 16 {

@@ -80,7 +80,11 @@ with KiChat's existing summariser, on the same model with thinking disabled wher
 supported. The full source is processed in bounded batches; large messages are
 split at rune boundaries rather than clipped. Summaries are lossy and can omit
 facts. Current-turn evidence is deliberately not summarised: if that portion alone
-is too large, or the summary does not free enough room, the API returns an error.
+is too large, or the summary does not free enough room, the API returns
+`400 context_length_exceeded`. A summary the model fails to produce is
+`502 upstream_error` instead, and a request cancelled by its own deadline is
+`408 request_cancelled`, so a client does not shrink its input over an upstream
+failure.
 The first version consequently cannot fix an oversized single tool result in
 an active tool round; clients should page or narrow that query.
 

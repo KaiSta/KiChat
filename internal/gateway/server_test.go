@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -316,6 +317,31 @@ func TestConfiguredAliasIsListedValidatedAndReturned(t *testing.T) {
 	w = send(s, `{"model":"qwen4b-q4","messages":[{"role":"user","content":"hi"}]}`)
 	if w.Code != 404 || len(p.requests) != 2 {
 		t.Fatal("alias setting did not take effect")
+	}
+}
+
+// A summary that fails must not be reported as the client's input being too long: a client
+// that shrinks on that code makes the same call again, smaller, and fails the same way.
+func TestCompactionFailureIsAnUpstreamErrorNotALengthRefusal(t *testing.T) {
+	p := &fakeProvider{reply: func(context.Context, llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+		return nil, errors.New("model stopped")
+	}}
+	s, _ := setup(p)
+	body, err := json.Marshal(map[string]any{"model": "kichat", "messages": []map[string]string{
+		{"role": "system", "content": "persona"},
+		{"role": "user", "content": strings.Repeat("old dialogue ", 5000)},
+		{"role": "assistant", "content": "old reply"},
+		{"role": "user", "content": "current question"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := send(s, string(body))
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "upstream_error") {
+		t.Fatalf("a failed summary was not an upstream error: %d %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "context_length_exceeded") {
+		t.Fatal("a failed summary was reported as the client's input being too long")
 	}
 }
 
