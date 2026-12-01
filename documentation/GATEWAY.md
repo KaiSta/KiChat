@@ -25,10 +25,9 @@ each client supplies its own context and tools.
 On a 16 GB Mac, the shipped 16,384-token budget and 2,048-token response reserve
 are starting settings, not measured performance claims. A client asking for more
 output reserves that larger amount; a client that omits the limit leaves the answer
-length to the backend, and the reserve only budgets the input. Ollama receives
-`num_ctx`; llama.cpp and MLX
-must also be started with appropriate limits. The API budget does not enlarge the
-model server's loaded window. A known catalogue limit, per-model override or managed
+length to the backend, and the reserve only budgets the input. The API budget does
+not enlarge the model server's loaded window; that is the backend's own setting,
+documented in LLAMACPP.md. A known catalogue limit, per-model override or managed
 llama.cpp window can lower the configured budget.
 
 ### Integration example: LOMAssistant
