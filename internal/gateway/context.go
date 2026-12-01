@@ -22,9 +22,9 @@ func estimate(messages []llm.Message, tools []llm.ToolDefinition) int {
 func (s *Server) prepare(ctx context.Context, p llm.Provider, req llm.ChatRequest, opt Options, report *Report) (llm.ChatRequest, error) {
 	report.Before = estimate(req.Messages, req.Tools)
 	report.After = report.Before
-	if req.MaxTokens == 0 {
-		req.MaxTokens = opt.ReserveTokens
-	}
+	// An omitted output limit stays omitted: the backend decides where to stop, as it does for
+	// KiChat's own chats. The reserve is what budgeting needs, not an answer cap — using it as
+	// one ended every answer at the reserve with finish_reason: length.
 	reserve := max(req.MaxTokens, opt.ReserveTokens)
 	room := opt.ContextLimit - reserve - 256
 	if room <= 0 {
