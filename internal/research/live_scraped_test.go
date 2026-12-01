@@ -49,28 +49,3 @@ func TestLiveStartpageSearch(t *testing.T) {
 	}
 	t.Logf("first result: %s — %s", results[0].Title, results[0].URL)
 }
-
-// TestLiveBraveWebReportsWhatItGets answers the question a fixture cannot: does this address get
-// results or the check? Measured on 2026-12-01, this machine got HTTP 429 and the JavaScript
-// verification page for every request, from Chromium as well, so a refusal here is the host's
-// answer and is reported as a skip rather than a failure.
-func TestLiveBraveWebReportsWhatItGets(t *testing.T) {
-	liveScraped(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-
-	provider := NewBraveWebProvider("")
-	results, err := provider.Search(ctx, SearchRequest{
-		Query: "python programming", Count: 8, Country: "DE", SearchLang: "de", Lang: "en",
-	})
-	if errors.Is(err, ErrBlocked) {
-		t.Skipf("Brave answered with its bot check: %v", err)
-	}
-	if err != nil {
-		t.Fatalf("Search: %v", err)
-	}
-	if len(results) == 0 {
-		t.Fatal("no results and no error")
-	}
-	t.Logf("%d results, first: %s — %s", len(results), results[0].Title, results[0].URL)
-}

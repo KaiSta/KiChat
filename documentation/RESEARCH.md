@@ -14,7 +14,7 @@ wherever a number or a wording is asserted below, it is the one the code asserts
 paraphrase of it.
 
 **Contents:** 1 the providers and the chain · 2 Brave, the metered one · 3 Brave's
-LLM-context route · 4 DuckDuckGo, the scraped one · 4.1 Startpage and Brave, the scraped ones ·
+LLM-context route · 4 DuckDuckGo, the scraped one · 4.1 Startpage, and why Brave's page is not a source ·
 5 failures, and what classifies them ·
 6 scraping a page · 7 search-first: the seeded turn · 8 where the code is · 9 how this is
 verified · 10 known gaps · 11 deliberately not done.
@@ -44,11 +44,11 @@ type SearchProvider interface {
 | Brave (`brave`) | yes, metered | the documented JSON API | `APIKey` is non-empty |
 | DuckDuckGo (`duckduckgo`) | no | scraped no-JavaScript HTML | always true |
 | Startpage (`startpage`) | no | scraped HTML form (§4.1) | always true |
-| Brave scrape (`brave-web`) | no | scraped HTML page (§4.1) | always true |
 
-The two Brave entries are two providers on purpose: one is a subscription token and a credit, the
-other is a page, and a reader may enable, order or switch off either without the other. It is also
-what keeps the monthly counter honest — only `brave` is metered, and only `brave` is counted.
+Only `brave` is metered, and only `brave` is counted: DuckDuckGo and Startpage are pages with no
+key, which is why they ship switched off and are opted into in the panel. A provider that scraped
+Brave's results page was written and then dropped before it shipped; §4.1 records what it was
+measured to do, and why that page is not a usable source.
 
 The chain ([internal/research/chain.go:106](../internal/research/chain.go#L106)) walks the
 configured order and falls through on failure, so one exhausted quota never breaks a turn.
@@ -391,17 +391,17 @@ endpoint. Nothing is retried after it at all: the pause above is the answer, and
 behind the refused one fail in milliseconds instead of spending their turn learning what the
 first one already said.
 
-### 4.1 Startpage and Brave, the scraped ones
+### 4.1 Startpage, and why Brave's page is not a source
 
-Two more HTML front ends, both off by default and both opted into in the provider list, and both
-run on one shared policy (`scrapePolicy` in [internal/research/scraped.go](../internal/research/scraped.go))
-rather than each growing its own: the pacer, the one-search gate, the post-refusal cooldown and the
-retry budget are the ones §4 measured against DuckDuckGo, and the pacing vocabulary (`scrapePacer`,
-`scrapeCooldown`, `scrapeMaxWait`, …) is named for the policy rather than for the host that
-happened to teach it. DuckDuckGo runs on it too — its `Search` is the policy's `run` with
-`searchOnce` (the two layouts, the interstitial) inside — so the three scraped providers differ
-only in what a refusal and a hit look like. That part is deliberately not shared: a common parse
-is how a check page gets reported as "no results".
+Startpage is the other scraped provider, off by default and opted into in the provider list, and it
+runs on the one shared policy (`scrapePolicy` in [internal/research/scraped.go](../internal/research/scraped.go))
+rather than growing its own: the pacer, the one-search gate, the post-refusal cooldown and the retry
+budget are the ones §4 measured against DuckDuckGo, and the pacing vocabulary (`scrapePacer`,
+`scrapeCooldown`, `scrapeMaxWait`, …) is named for the policy rather than for the host that happened
+to teach it. DuckDuckGo runs on it too — its `Search` is the policy's `run` with `searchOnce` (the
+two layouts, the interstitial) inside — so the two differ only in what a refusal and a hit look
+like. That part is deliberately not shared: a common parse is how a check page gets reported as
+"no results".
 
 **Startpage, measured on 2026-12-01.** The provider posts the site's own form to
 `https://www.startpage.com/sp/search` over the same Chrome identity as §4 — a homepage GET was
@@ -442,24 +442,36 @@ markup is `div.result`: the target is the **first child anchor** (the one the fa
 title link inside the heading has no href of its own), the title is its `h2`, the description
 `p.description`, and paid placements are Google redirects and are dropped.
 
-**Brave scrape, measured on 2026-12-01 — and refused.** Every request from this machine was
-answered **HTTP 429 with a JavaScript "Verifying you're not a bot" page**: from this client, from
-this client after a homepage visit, and from Chromium. The check page carries no form, no external
-script and three inline ones, so there is nothing to answer from Go, and the identity that gets
-through DuckDuckGo and Startpage is not enough here.
+**Why Brave's results page is not a source, measured on 2026-12-01.** A provider for it was written
+and then dropped before it shipped. The measurements are kept here so it is not rebuilt from the
+same hope.
 
-Two consequences, both deliberate:
+- **A client that offers only HTTP/1.1 is refused.** Same TLS stack, same headers, same second:
+  `h2` offered was answered 200 with 384 KB and 20 `div[data-type=web]` items, `http/1.1` only was
+  answered **429** with the 88 KB check page. Every hello tried behaved the same way — uTLS Chrome
+  133, Chrome 155 and Firefox 120 — so it is the protocol offer rather than the handshake. This
+  package's `browserClient` offers `http/1.1` only on purpose (§4: it must not present Go's HTTP/2
+  SETTINGS to DuckDuckGo), so Brave refuses it by construction, and speaking HTTP/2 as a browser
+  would mean a browser's HTTP/2 fingerprint — different work, not a flag.
+- **And it throttles the clients that do get through.** After about ten requests in ten minutes
+  from one address, everything was answered 429 — Go over h2, `curl`, both protocols — including
+  requests that had returned results minutes earlier. The check page sets no cookie at all, so
+  there is nothing to carry between requests, and the check itself is Brave's proof-of-work
+  captcha, which needs JavaScript and WebAssembly.
+- **The page's own wording is not a block marker.** "Verifying you're not a bot" sits in the
+  string table of every Brave page — byte 233381 of the 384 KB results page — so matching it would
+  report results as a refusal, and "Switch to traditional CAPTCHA" appears in no page at all (the
+  check spells it "Switch to traditional captcha"). What does identify the check is the 429 and the
+  noscript block: "This page needs JavaScript to function." and "flagged as being suspicious".
+- **What a parse would have had**, had a client got through: `div.snippet[data-type=web]` still
+  matched 20 items, titles were in `div.title`, and the anchors still carried real destinations —
+  Brave's announced `go/v1#…` links (2026-11-11) are in the page's JavaScript but had not replaced
+  the hrefs. The description was the open question: `.snippet-content` matched once in the whole
+  page, so those selectors were never right.
 
-- **The parse is written to the front end's published contract and has not been confirmed here.**
-  `div[data-type='web']` items, the target in the anchor that wraps `div.title`, the text in the
-  snippet content — the same shape the Python `ddgs` package parses, and the region travels as a
-  cookie (`de=de`, `useLocation=0`) rather than a parameter. The live test reports what the host
-  actually answered (`TestLiveBraveWebReportsWhatItGets`) instead of claiming a verified parse;
-  `brave_web_test.go` pins the selector logic against that contract, not against today's markup.
-- **The refusal is classified by the check's own wording** — `Verifying you're not a bot`,
-  `Switch to traditional CAPTCHA` — and not by "needs JavaScript", which Brave's real pages carry
-  too, so matching it would report every answered search as a block. A 429 that carries no check is
-  `ErrRateLimited` instead: a throttle is worth retrying, a refusal is not.
+Brave's own account, from 11 November 2026, is that its results page is for people: it tightened
+the check after scraping traffic of several thousand requests a second, and points collectors at
+its API. That route is `brave`, which is metered and supported.
 
 ---
 
@@ -802,14 +814,11 @@ streaming update does not erase the list.
 | [internal/research/scraped.go](../internal/research/scraped.go) | `scrapePolicy` | the pacer, gate, cooldown and retry loop every scraped provider runs on |
 | [internal/research/startpage.go](../internal/research/startpage.go) | `StartpageProvider` | the form POST, the `sc` session and the `div.result` parse |
 | [internal/research/startpage.go](../internal/research/startpage.go) | `parseStartpage` | first-child anchor, `h2`, `p.description` |
-| [internal/research/brave_web.go](../internal/research/brave_web.go) | `BraveWebProvider` | the scraped Brave page, its region cookie and its check |
-| [internal/research/brave_web.go](../internal/research/brave_web.go) | `isBraveWebChallenge` | the two markers only the check carries |
-| [internal/research/duckduckgo.go:46](../internal/research/duckduckgo.go#L46) | `ddgBlockedErr` | a refusal, worded with its way out |
-| [internal/research/duckduckgo.go:56](../internal/research/duckduckgo.go#L56) | `isDDGChallenge` | the block markers |
-| [internal/research/duckduckgo.go:127](../internal/research/duckduckgo.go#L127) | `scrapePacer` | the shared adaptive gap and the cooldown after a refusal |
-| [internal/research/duckduckgo.go:355](../internal/research/duckduckgo.go#L355) | `DuckDuckGoProvider.Search` | the retry loop: backoff, block budget, 30 s ceiling |
-| [internal/research/duckduckgo.go:429](../internal/research/duckduckgo.go#L429) | `DuckDuckGoProvider.searchOnce` | html then lite, block short-circuits |
-| [internal/research/duckduckgo.go:619](../internal/research/duckduckgo.go#L619) | `unwrapDDGLink` | `/l/?uddg=` unwrapping |
+| [internal/research/duckduckgo.go:47](../internal/research/duckduckgo.go#L47) | `ddgBlockedErr` | a refusal, worded with its way out |
+| [internal/research/duckduckgo.go:70](../internal/research/duckduckgo.go#L70) | `isDDGChallenge` | the block markers |
+| [internal/research/duckduckgo.go:265](../internal/research/duckduckgo.go#L265) | `scrapePacer` | the shared adaptive gap and the cooldown after a refusal |
+| [internal/research/duckduckgo.go:586](../internal/research/duckduckgo.go#L586) | `DuckDuckGoProvider.searchOnce` | html then lite, block short-circuits |
+| [internal/research/duckduckgo.go:786](../internal/research/duckduckgo.go#L786) | `unwrapDDGLink` | `/l/?uddg=` unwrapping |
 | [internal/research/scrape.go:168](../internal/research/scrape.go#L168) | `Scraper.Scrape` | guard, robots, cache, extract, trim |
 | [internal/research/scrape.go:402](../internal/research/scrape.go#L402) | `guardHost` | the hostname/resolution check |
 | [internal/research/scrape.go:141](../internal/research/scrape.go#L141) | `privateDialControl` | the dial-time check |
@@ -836,9 +845,8 @@ Every parser has a fixture test beside it, and the guards have theirs:
 | `brave_context_test.go` | the context envelope, empty snippets dropped, query clamping, the failure classification, the **request shape** (parameters as sent), the token floor, the missing-key case, and the three chain-level fallback cases — quota, no key, empty query — plus `TestGroundedContextFallbackCountsBraveOnce` |
 | `duckduckgo_test.go` | that the interstitial is reported as a block, that an empty result is **not** one, that a lite block surfaces, that real result markup is not misread as a challenge, that a refusal and a 503 are each **retried** into results, that a second parallel search outlasts the refusal it drew, that a parallel burst reaches the host one pacing gap apart, and the pacer's growth (the first refusal included), ceiling, untouched queue when a wait is declined, and bounded wait; and that a refusal's check reaches the pending store and the window, that its tiles are fetched by name, and that an unknown name answers `ErrNoChallenge` |
 | `startpage_test.go` | the `div.result` selectors against the measured markup (first-child anchor, `h2`, `p.description`, paid placements dropped), the form's own fields (`qsr`, the one-based `page`, `with_date`, `sc`), the challenge as `ErrBlocked`, and that a **bounced form re-reads the token** instead of repeating the request |
-| `brave_web_test.go` | the parse against the front-end contract, the check page classified as `ErrBlocked` **whatever its status**, a bare 429 as `ErrRateLimited`, and the region cookie and page cursor as sent |
 | `providers_test.go` | that every provider the settings can name exists in the chain — and that the chain has no provider the settings cannot name |
-| `search_providers_test.go` (config) | the order keeps only names this build has, drops repeats, and falls back to the shipped pair; and that **both scraped providers ship off** |
+| `search_providers_test.go` (config) | the order keeps only names this build has, drops repeats, and falls back to the shipped pair; and that **the scraped provider ships off** |
 | `scrape_cache_test.go` | that a page cached under a small budget still serves a larger one, and that the cached path applies the caller's bound |
 | `scrape_guard_test.go` | that a redirect hop is re-guarded, that the chain stops at the limit, and the dial-time check |
 
@@ -851,8 +859,8 @@ KICHAT_LIVE=1 KICHAT_BRAVE_KEY=<key> go test ./internal/research/ -run TestLive 
 # the whole path, including LM Studio: needs a *loaded* chat model
 KICHAT_LIVE=1 KICHAT_BRAVE_KEY=<key> go test ./internal/chat/ -run TestLive -v
 
-# the scraped providers: no key, one request each (Brave may answer with its check)
-KICHAT_LIVE=1 go test ./internal/research/ -run 'TestLiveStartpage|TestLiveBraveWeb' -v
+# the scraped provider: no key, one request
+KICHAT_LIVE=1 go test ./internal/research/ -run 'TestLiveStartpage' -v
 ```
 
 | test | what only it can settle |
@@ -862,7 +870,6 @@ KICHAT_LIVE=1 go test ./internal/research/ -run 'TestLiveStartpage|TestLiveBrave
 | `TestLiveBraveChainUsesContext` | through the chain with a working key, the turn is grounded by the context route — not a silent DuckDuckGo fallback, which would look identical in the chat and read worse |
 | `TestLiveBraveBadKeyIsNotMisclassified` | a rejected key is classified as a bad key rather than a throttle or an exhausted balance, for **both** wordings the API uses. It sends no working credential, so it cannot succeed and cannot consume credit |
 | `TestLiveStartpageSearch` | the Chrome identity still clears Startpage's challenge, the form fields are still accepted, and the selectors still match today's markup. It skips with the reason when the host serves a check instead of results |
-| `TestLiveBraveWebReportsWhatItGets` | which of the two Brave answers this address gets — results (parse confirmed) or the JavaScript check (reported, not failed). Measured 2026-12-01: the check, from Chromium as well |
 | `TestLiveSearchFirstTurn` | settings → chain → context → seeded prompt → LM Studio: that the text the model reads carries page content, that the seeded message names the provider and the budget and closes with the untrusted notice, and that the context payload is **larger** than the headline listing it replaces — the claim the feature rests on, measured rather than assumed |
 
 `TestLiveSearchFirstTurn` needs a loaded LM Studio model and skips itself without one, so
@@ -887,17 +894,11 @@ normal run never touches the network.
    they need to be. Nothing measures the account's actual tier.
 3. **The monthly quota figure is an estimate** (1000 requests, from $5 of credit at $5 per
    1,000). It is a display, not a limit — nothing stops the app from spending past it.
-4. **DuckDuckGo, Startpage and Brave's page are scrapes of undocumented markup.** The
+4. **DuckDuckGo and Startpage are scrapes of undocumented markup.** The
    fixtures catch layout drift when someone runs the tests, but a change in the wild is
    discovered by a user, not a monitor, and there is no automated canary.
 5. **`Allow` rules in robots.txt are ignored.** Conservative for a scraper, but it means a
    path that a site explicitly allows may be skipped if a broader `Disallow` also matches.
-6. **The scraped Brave page has never been parsed from here.** Measured 2026-12-01, this
-   address is answered with HTTP 429 and the JavaScript check on every request, from Chromium
-   as well, so the selectors follow the front end's published contract rather than a captured
-   page (§4.1). A reader whose address Brave trusts is where it gets confirmed —
-   `TestLiveBraveWebReportsWhatItGets` says which of the two answers a run got instead of
-   pretending. Startpage's markup, by contrast, was measured and is pinned by its live test.
 
 ---
 

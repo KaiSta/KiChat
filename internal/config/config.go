@@ -1334,9 +1334,8 @@ func NormaliseModelDirs(dirs []string, active string) []string {
 // provider behind it and the settings panel cannot draw it — so the order is filtered against this
 // list on every load and every save.
 //
-// `brave` is the metered API and `brave-web` the scraped front end: two providers, because one is a
-// key and a credit and the other is a page, and a reader may want either.
-var SearchProviders = []string{"brave", "duckduckgo", "startpage", "brave-web"}
+// `brave` is the metered API; `duckduckgo` and `startpage` are scraped pages that cost no key.
+var SearchProviders = []string{"brave", "duckduckgo", "startpage"}
 
 // normaliseSearchProviders keeps the stored order while dropping names this build no longer knows
 // and repeats of a name it does, and answers the shipped order when nothing is left. The order is

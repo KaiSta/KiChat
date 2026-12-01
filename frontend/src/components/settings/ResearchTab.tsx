@@ -5,9 +5,8 @@ import { Section, Field } from './shared'
 
 // The search providers this build knows. Keeping the list here means the panel can show a
 // provider that is currently disabled — the old buttons could only show the enabled ones.
-// `brave` is the metered API, `brave-web` the scraped front end: two providers, so either can be
-// ordered or switched off without the other.
-const PROVIDERS = ['brave', 'brave-web', 'duckduckgo', 'startpage']
+// `brave` is the metered API; `duckduckgo` and `startpage` are scrapes that need no key.
+const PROVIDERS = ['brave', 'duckduckgo', 'startpage']
 
 export function ResearchTab({
   draft,
@@ -40,8 +39,6 @@ export function ResearchTab({
     switch (name) {
       case 'brave':
         return t('search.brave')
-      case 'brave-web':
-        return t('search.braveWeb')
       case 'duckduckgo':
         return t('search.duckduckgo')
       case 'startpage':
