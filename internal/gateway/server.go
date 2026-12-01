@@ -70,10 +70,14 @@ type Server struct {
 	gate    chan struct{}
 	// Only the holder of gate touches summaries. No dialogue is persisted.
 	cache map[[32]byte]string
+	// partials is how far a long compaction has got, keyed like cache, so a request cut short
+	// is continued by the retry instead of repeated from the start.
+	partials map[[32]byte]partialSummary
 }
 
 func New(resolve Resolve) *Server {
-	return &Server{resolve: resolve, gate: make(chan struct{}, 1), cache: make(map[[32]byte]string)}
+	return &Server{resolve: resolve, gate: make(chan struct{}, 1),
+		cache: make(map[[32]byte]string), partials: make(map[[32]byte]partialSummary)}
 }
 
 func (s *Server) Status() Status {

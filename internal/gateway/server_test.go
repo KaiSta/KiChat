@@ -213,7 +213,8 @@ func TestSummaryBatchesConsumeAllUnicodeSource(t *testing.T) {
 		return events(llm.StreamEvent{Type: llm.EventDelta, Text: "A bounded memory."}, llm.StreamEvent{Type: llm.EventDone}), nil
 	}}
 	source := strings.Repeat("人物：這段證據有分支條件。\n", 3000)
-	if _, err := summarise(context.Background(), p, "upstream", 8192, source); err != nil {
+	s, _ := setup(p)
+	if _, err := s.summarise(context.Background(), p, "upstream", 8192, [32]byte{}, source); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.requests) < 2 || observed.String() != source {
@@ -342,6 +343,67 @@ func TestCompactionFailureIsAnUpstreamErrorNotALengthRefusal(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "context_length_exceeded") {
 		t.Fatal("a failed summary was reported as the client's input being too long")
+	}
+}
+
+// Compaction that stops after a batch keeps it: the retry continues from that point instead of
+// paying for the whole history again.
+func TestCompactionResumesFromTheLastBatch(t *testing.T) {
+	var mu sync.Mutex
+	var transcripts []string
+	failSecond := false
+	p := &fakeProvider{}
+	p.reply = func(_ context.Context, req llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+		text := req.Messages[len(req.Messages)-1].Content
+		start := strings.Index(text, "<conversation>\n")
+		end := strings.LastIndex(text, "\n</conversation>")
+		if start < 0 || end < start {
+			t.Error("summary request did not contain the source")
+			return nil, errors.New("summary request did not contain the source")
+		}
+		mu.Lock()
+		transcripts = append(transcripts, text[start+len("<conversation>\n"):end])
+		fail := failSecond && len(transcripts) == 2
+		mu.Unlock()
+		if fail {
+			return nil, errors.New("model stopped")
+		}
+		return events(llm.StreamEvent{Type: llm.EventDelta, Text: "A bounded memory."}, llm.StreamEvent{Type: llm.EventDone}), nil
+	}
+	s, opt := setup(p)
+	req := llm.ChatRequest{Model: "upstream", Messages: []llm.Message{
+		{Role: llm.RoleSystem, Content: "persona"},
+		{Role: llm.RoleUser, Content: strings.Repeat("old dialogue ", 5000)},
+		{Role: llm.RoleAssistant, Content: "old reply"},
+		{Role: llm.RoleUser, Content: "current question"},
+	}}
+	failSecond = true
+	if _, err := s.prepare(context.Background(), p, req, *opt, &Report{}); err == nil {
+		t.Fatal("a failed batch did not fail the compaction")
+	}
+	mu.Lock()
+	if len(transcripts) < 2 {
+		mu.Unlock()
+		t.Fatalf("compaction used %d batches; the test needs at least two", len(transcripts))
+	}
+	first := transcripts[0]
+	mu.Unlock()
+	failSecond = false
+	var report Report
+	if _, err := s.prepare(context.Background(), p, req, *opt, &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Compacted {
+		t.Fatalf("%+v", report)
+	}
+	mu.Lock()
+	resumed := transcripts[2]
+	mu.Unlock()
+	if resumed == first {
+		t.Fatal("the retry started the transcript over instead of continuing")
+	}
+	if len(s.partials) != 0 {
+		t.Fatal("a completed compaction left partial steps behind")
 	}
 }
 
