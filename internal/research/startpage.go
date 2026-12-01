@@ -298,25 +298,29 @@ func parseStartpage(body string, limit int) []SearchResult {
 }
 
 // startpagePaidURL reports whether a link is a paid placement rather than a destination. Two
-// shapes are measured: Google's ad click redirect (`www.google.com/aclk`), and Startpage's own
-// `/clev` redirect, which is what a sponsored hit carries — measured on 2026-12-01, the first hit
-// of a live search pointed at `www.startpage.com/clev?event=…&sc=…&payload=…`. Both are dropped for
-// the same reason: the address belongs to an advertisement, so it is neither a result nor a
-// citation.
+// shapes are measured: Google's ad click redirect on `www.google.com`, and Startpage's own `/clev`
+// redirect, which is what a sponsored hit carries — measured on 2026-12-01, the first hit of a live
+// search pointed at `www.startpage.com/clev?event=…&sc=…&payload=…`. Both are dropped for the same
+// reason: the address belongs to an advertisement, so it is neither a result nor a citation.
+//
+// The host is parsed rather than searched for inside the string: the substring test this replaces
+// missed a capitalised host, and would have dropped a real page whose query happened to contain
+// the words. `www.google.com` stays exact because the ad redirects arrive there while Google's own
+// documentation on `developers.google.com` is a result like any other.
 func startpagePaidURL(href string) bool {
-	if strings.Contains(href, "www.google.com/") {
-		return true
-	}
 	target, err := url.Parse(href)
-	if err != nil {
+	if err != nil || target.Host == "" {
 		return false
 	}
 	host := strings.ToLower(target.Hostname())
-	if host != "startpage.com" && !strings.HasSuffix(host, ".startpage.com") {
-		return false
+	switch {
+	case host == "www.google.com":
+		return true
+	case host == "startpage.com", strings.HasSuffix(host, ".startpage.com"):
+		path := strings.ToLower(target.Path)
+		return path == "/clev" || strings.HasPrefix(path, "/clev/")
 	}
-	path := strings.ToLower(target.Path)
-	return path == "/clev" || strings.HasPrefix(path, "/clev/")
+	return false
 }
 
 // absoluteStartpageURL resolves a link the page carries. The measured page hands back absolute

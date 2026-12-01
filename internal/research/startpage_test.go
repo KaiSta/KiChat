@@ -60,7 +60,7 @@ func newTestScrapePolicy(attempts int) *scrapePolicy {
 
 // TestStartpageParsesTheResultsPage pins the selectors against the measured markup, including the
 // two things a generic `a` selector gets wrong: the target is the first child anchor rather than
-// the title, and a paid placement is a google.com redirect that is not a result.
+// the title, and a paid placement is a redirect that is not a result.
 func TestStartpageParsesTheResultsPage(t *testing.T) {
 	results := parseStartpage(startpageResultsPage, 0)
 	if len(results) != 2 {
@@ -94,6 +94,7 @@ func TestStartpageParsesTheResultsPage(t *testing.T) {
 func TestStartpagePaidURLsAreRecognised(t *testing.T) {
 	paid := []string{
 		"https://www.google.com/aclk?sa=L&adurl=x",
+		"https://WWW.GOOGLE.COM/aclk?sa=L&adurl=x",
 		"https://www.startpage.com/clev?event=Sp_x9&sc=gQhKyhqUu348&payload=JTdC",
 		"https://startpage.com/clev?event=Sp_x9",
 		"https://eu.startpage.com/clev?event=Sp_x9",
@@ -108,6 +109,8 @@ func TestStartpagePaidURLsAreRecognised(t *testing.T) {
 		"https://clev.example.com/clev?event=x",
 		"https://example.com/clever/answer",
 		"https://notstartpage.com/clev?event=x",
+		"https://developers.google.com/web",
+		"https://example.com/page?ref=www.google.com/aclk",
 	}
 	for _, href := range organic {
 		if startpagePaidURL(href) {
