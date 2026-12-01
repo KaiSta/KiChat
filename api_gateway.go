@@ -179,6 +179,6 @@ func (a *App) resolveGateway(_ context.Context) (llm.Provider, gateway.Options, 
 		return nil, gateway.Options{}, err
 	}
 	hash := sha256.Sum256(raw)
-	return p, gateway.Options{Key: key, Model: g.Model.Model, ClientModel: g.ClientModel, Scope: hex.EncodeToString(hash[:]),
+	return p, gateway.Options{Key: key, Model: g.Model.Model, Lang: s.Language, ClientModel: g.ClientModel, Scope: hex.EncodeToString(hash[:]),
 		ContextLimit: limit, ReserveTokens: g.ReserveTokens, Compact: g.Compact}, nil
 }

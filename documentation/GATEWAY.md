@@ -24,9 +24,10 @@ each client supplies its own context and tools.
 
 On a 16 GB Mac, the shipped 16,384-token budget and 2,048-token response reserve
 are starting settings, not measured performance claims. A client asking for more
-output reserves that larger amount. Ollama receives `num_ctx`; llama.cpp and MLX
-must also be started with appropriate limits. The API budget does not enlarge the
-model server's loaded window. A known catalogue limit, per-model override or managed
+output reserves that larger amount; a client that omits the limit leaves the answer
+length to the backend, and the reserve only budgets the input. The API budget does
+not enlarge the model server's loaded window; that is the backend's own setting,
+documented in LLAMACPP.md. A known catalogue limit, per-model override or managed
 llama.cpp window can lower the configured budget.
 
 ### Integration example: LOMAssistant
@@ -50,7 +51,9 @@ KiChat's API has no game-specific logic.
   request thinking but do not map distinct effort levels. Provider support varies.
 - Streaming is SSE with content/reasoning/tool-call deltas, a finish reason, optional
   reported usage, and `[DONE]`. An upstream failure after streaming starts is an
-  error frame without a successful completion marker.
+  error frame without a successful completion marker. The response begins with an SSE
+  comment before compaction, so a client with a short read timeout is not dropped while
+  a long history is summarised; a failure after that point arrives as an error frame.
 - Calls require `Authorization: Bearer <connection key>`. The service binds IPv4
   `127.0.0.1` only, starts disabled, does not enable browser CORS, and limits request
   bodies to 8 MiB. Requests have a five-minute deadline including queue time.
@@ -75,15 +78,20 @@ reject input. Reported answer-request usage is shown separately in settings.
 When the input does not fit, leading system instructions and everything from the
 latest user message onward remain verbatim. Earlier completed turns are summarised
 with KiChat's existing summariser, on the same model with thinking disabled where
-supported. The full source is processed in bounded batches; large messages are
+supported, and in the language chosen in Settings → Language. The full source is processed in bounded batches; large messages are
 split at rune boundaries rather than clipped. Summaries are lossy and can omit
 facts. Current-turn evidence is deliberately not summarised: if that portion alone
-is too large, or the summary does not free enough room, the API returns an error.
+is too large, or the summary does not free enough room, the API returns
+`400 context_length_exceeded`. A summary the model fails to produce is
+`502 upstream_error` instead, and a request cancelled by its own deadline is
+`408 request_cancelled`, so a client does not shrink its input over an upstream
+failure. Batches that already succeeded are kept when compaction stops early, so a
+retry continues from the last one rather than repeating the whole history.
 The first version consequently cannot fix an oversized single tool result in
 an active tool round; clients should page or narrow that query.
 
 Up to sixteen summaries are cached in process memory. A key includes the exact
-original prefix, system instructions, upstream configuration and window. This saves
+original prefix, system instructions, upstream configuration, window and language. This saves
 repeated summary work during tool rounds. Edited histories, client-side summaries
 and changed personas do not match. The API writes no conversation into KiChat's
 chat database; cache entries disappear on process exit. The client and upstream
