@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"kichat/internal/config"
 	"kichat/internal/llm"
 )
 
@@ -159,6 +160,13 @@ func TestCompactionProtectsCurrentEvidenceAndDoesNotResurrectMemory(t *testing.T
 	if _, err = s.prepare(context.Background(), p, req, *opt, &report); err != nil || !report.CacheHit || len(p.requests) != n {
 		t.Fatalf("cache: %+v %v", report, err)
 	}
+	// The memory is written in the window's language, so a language change is a
+	// different memory: reusing one would answer the new window in the old language.
+	opt.Lang = config.LangGerman
+	report = Report{}
+	if _, err = s.prepare(context.Background(), p, req, *opt, &report); err != nil || report.CacheHit || len(p.requests) == n {
+		t.Fatalf("summary in another language reused: %v", err)
+	}
 	req.Messages[0].Content = "different persona"
 	report = Report{}
 	if _, err = s.prepare(context.Background(), p, req, *opt, &report); err != nil || report.CacheHit || len(p.requests) == n {
@@ -214,7 +222,7 @@ func TestSummaryBatchesConsumeAllUnicodeSource(t *testing.T) {
 	}}
 	source := strings.Repeat("人物：這段證據有分支條件。\n", 3000)
 	s, _ := setup(p)
-	if _, err := s.summarise(context.Background(), p, "upstream", 8192, [32]byte{}, source); err != nil {
+	if _, err := s.summarise(context.Background(), p, "upstream", 8192, "", [32]byte{}, source); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.requests) < 2 || observed.String() != source {
@@ -343,6 +351,39 @@ func TestCompactionFailureIsAnUpstreamErrorNotALengthRefusal(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "context_length_exceeded") {
 		t.Fatal("a failed summary was reported as the client's input being too long")
+	}
+}
+
+// A gateway memory is written in the language the window is set to. Without the setting the
+// summariser falls back to English, and the memory answers every later turn in English.
+func TestSummariesUseTheConfiguredLanguage(t *testing.T) {
+	for _, tc := range []struct{ lang, marker string }{
+		{config.LangGerman, "Du komprimierst den Verlauf eines Chats zu einem dauerhaften Gedächtnis."},
+		{config.LangChinese, "你将一段对话的历史压缩为持久记忆。"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			p := &fakeProvider{reply: func(_ context.Context, req llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+				if req.Messages[0].Role != llm.RoleSystem || !strings.Contains(req.Messages[0].Content, tc.marker) {
+					t.Errorf("summary system prompt was not in %s: %q", tc.lang, req.Messages[0].Content)
+				}
+				return events(llm.StreamEvent{Type: llm.EventDelta, Text: "A bounded memory."}, llm.StreamEvent{Type: llm.EventDone}), nil
+			}}
+			s, opt := setup(p)
+			opt.Lang = tc.lang
+			req := llm.ChatRequest{Model: "upstream", Messages: []llm.Message{
+				{Role: llm.RoleSystem, Content: "persona"},
+				{Role: llm.RoleUser, Content: strings.Repeat("old dialogue ", 5000)},
+				{Role: llm.RoleAssistant, Content: "old reply"},
+				{Role: llm.RoleUser, Content: "current question"},
+			}}
+			var report Report
+			if _, err := s.prepare(context.Background(), p, req, *opt, &report); err != nil {
+				t.Fatal(err)
+			}
+			if !report.Compacted || len(p.requests) == 0 {
+				t.Fatalf("no summary was taken: %+v", report)
+			}
+		})
 	}
 }
 

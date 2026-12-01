@@ -26,6 +26,9 @@ type Options struct {
 	ContextLimit  int
 	ReserveTokens int
 	Compact       bool
+	// Lang is the app's language (Settings → Language). A gateway memory becomes part of the
+	// system message of every later request, so it is written in the language the window uses.
+	Lang string
 }
 
 func (o Options) clientModel() string {
