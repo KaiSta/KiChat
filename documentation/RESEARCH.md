@@ -440,7 +440,10 @@ Fields are the form's own: `query`, `cat=web`, `t=device`, the segment, `abp`/`a
 country is set, `page` (one-based, from our offset) and `with_date` (`d`/`w`/`m`/`y`). The result
 markup is `div.result`: the target is the **first child anchor** (the one the favicon sits in — the
 title link inside the heading has no href of its own), the title is its `h2`, the description
-`p.description`, and paid placements are Google redirects and are dropped.
+`p.description`, and paid placements are dropped — two shapes are measured, Google's ad click
+redirect (`www.google.com/aclk`) and Startpage's own `/clev` redirect, which is what a sponsored hit
+carried in a live search on 2026-12-01 (`startpagePaidURL`). Dropping them at the parse means an
+advertisement cannot come back as a result, or as a citation built from one.
 
 **Why Brave's results page is not a source, measured on 2026-12-01.** A provider for it was written
 and then dropped before it shipped. The measurements are kept here so it is not rebuilt from the

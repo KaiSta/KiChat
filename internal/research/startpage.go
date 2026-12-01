@@ -270,9 +270,9 @@ func parseStartpage(body string, limit int) []SearchResult {
 		if title == "" {
 			title = cleanText(sel.ChildrenFiltered("a").First().Text())
 		}
-		// Paid placements are google.com redirects on this page; they are not what was searched
-		// for, and the same rule is what the Python package applies.
-		if href == "" || title == "" || strings.Contains(href, "www.google.com/") {
+		// A paid placement is an advertisement's address rather than a page's: it is dropped
+		// here, so it can never come back as a result or as a citation built from one.
+		if href == "" || title == "" || startpagePaidURL(href) {
 			return true
 		}
 		snippet := cleanText(sel.Find("p.description").First().Text())
@@ -295,6 +295,28 @@ func parseStartpage(body string, limit int) []SearchResult {
 		return nil
 	}
 	return out
+}
+
+// startpagePaidURL reports whether a link is a paid placement rather than a destination. Two
+// shapes are measured: Google's ad click redirect (`www.google.com/aclk`), and Startpage's own
+// `/clev` redirect, which is what a sponsored hit carries — measured on 2026-12-01, the first hit
+// of a live search pointed at `www.startpage.com/clev?event=…&sc=…&payload=…`. Both are dropped for
+// the same reason: the address belongs to an advertisement, so it is neither a result nor a
+// citation.
+func startpagePaidURL(href string) bool {
+	if strings.Contains(href, "www.google.com/") {
+		return true
+	}
+	target, err := url.Parse(href)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(target.Hostname())
+	if host != "startpage.com" && !strings.HasSuffix(host, ".startpage.com") {
+		return false
+	}
+	path := strings.ToLower(target.Path)
+	return path == "/clev" || strings.HasPrefix(path, "/clev/")
 }
 
 // absoluteStartpageURL resolves a link the page carries. The measured page hands back absolute

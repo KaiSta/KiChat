@@ -13,7 +13,9 @@ import (
 )
 
 // startpageResultsPage is the measured shape of a results page (2026-12-01): `div.result`, the
-// target in the first child anchor, the title in the h2, the description in `p.description`.
+// target in the first child anchor, the title in the h2, the description in `p.description`. Both
+// paid shapes are in it: a Google ad redirect, and Startpage's own `/clev` redirect, which is what
+// a live search returned as its first hit on 2026-12-01.
 const startpageResultsPage = `<!doctype html><html><head><title>Startpage Search Results</title></head><body>
 <div class="result css-1lr2kir-WGl">
   <div class="upper css-5dfb0l">
@@ -34,6 +36,12 @@ const startpageResultsPage = `<!doctype html><html><head><title>Startpage Search
     <div class="wgl-title-link-container"><h2>Sponsored placement</h2></div>
   </div>
   <p class="description">An advertisement.</p>
+</div>
+<div class="result css-1lr2kir-WGl">
+  <div class="upper"><a href="https://www.startpage.com/clev?event=Sp_x9&amp;sc=gQhKyhqUu348&amp;payload=JTdCJTIycCUyMiUzQSUyMmglMjIlMkMlMjJocCUyMiUzQSUyMmF1eCUyMiU3RA%3D%3D"><div class="favicon"></div></a>
+    <div class="wgl-title-link-container"><h2>Gesponserter Treffer</h2></div>
+  </div>
+  <p class="description">An advertisement behind Startpage's click redirect.</p>
 </div>
 </body></html>`
 
@@ -74,8 +82,37 @@ func TestStartpageParsesTheResultsPage(t *testing.T) {
 	if first.Rank != 1 || results[1].Rank != 2 {
 		t.Errorf("ranks = %d, %d", first.Rank, results[1].Rank)
 	}
-	if strings.Contains(results[1].URL, "google.com") {
-		t.Errorf("the ad survived as %q", results[1].URL)
+	for _, result := range results {
+		if startpagePaidURL(result.URL) {
+			t.Errorf("an ad survived as a result: %q", result.URL)
+		}
+	}
+}
+
+// TestStartpagePaidURLsAreRecognised pins both ad shapes and the near misses: an organic result is
+// never dropped because a site happens to use a path like /clev on its own host.
+func TestStartpagePaidURLsAreRecognised(t *testing.T) {
+	paid := []string{
+		"https://www.google.com/aclk?sa=L&adurl=x",
+		"https://www.startpage.com/clev?event=Sp_x9&sc=gQhKyhqUu348&payload=JTdC",
+		"https://startpage.com/clev?event=Sp_x9",
+		"https://eu.startpage.com/clev?event=Sp_x9",
+	}
+	for _, href := range paid {
+		if !startpagePaidURL(href) {
+			t.Errorf("%q was not recognised as a paid placement", href)
+		}
+	}
+	organic := []string{
+		"https://www.startpage.com/privacy",
+		"https://clev.example.com/clev?event=x",
+		"https://example.com/clever/answer",
+		"https://notstartpage.com/clev?event=x",
+	}
+	for _, href := range organic {
+		if startpagePaidURL(href) {
+			t.Errorf("%q was dropped as a paid placement", href)
+		}
 	}
 }
 
