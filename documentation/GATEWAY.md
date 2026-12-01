@@ -77,7 +77,7 @@ reject input. Reported answer-request usage is shown separately in settings.
 When the input does not fit, leading system instructions and everything from the
 latest user message onward remain verbatim. Earlier completed turns are summarised
 with KiChat's existing summariser, on the same model with thinking disabled where
-supported. The full source is processed in bounded batches; large messages are
+supported, and in the language chosen in Settings → Language. The full source is processed in bounded batches; large messages are
 split at rune boundaries rather than clipped. Summaries are lossy and can omit
 facts. Current-turn evidence is deliberately not summarised: if that portion alone
 is too large, or the summary does not free enough room, the API returns
@@ -90,7 +90,7 @@ The first version consequently cannot fix an oversized single tool result in
 an active tool round; clients should page or narrow that query.
 
 Up to sixteen summaries are cached in process memory. A key includes the exact
-original prefix, system instructions, upstream configuration and window. This saves
+original prefix, system instructions, upstream configuration, window and language. This saves
 repeated summary work during tool rounds. Edited histories, client-side summaries
 and changed personas do not match. The API writes no conversation into KiChat's
 chat database; cache entries disappear on process exit. The client and upstream

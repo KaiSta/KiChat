@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -49,6 +50,28 @@ func TestGatewayKeyStaysOutOfSettingsAndDiagnostics(t *testing.T) {
 	status, err := a.GetGatewayStatus()
 	if err != nil || status.Running || status.Last != nil {
 		t.Fatalf("empty status: %+v %v", status, err)
+	}
+}
+
+// Settings → Language reaches the gateway, so compaction writes its memory in the window's
+// language instead of the summariser's English default.
+func TestGatewayOptionsCarryTheSettingsLanguage(t *testing.T) {
+	s := config.Default()
+	s.Language = config.LangGerman
+	s.Gateway.Enabled = true
+	s.Gateway.Model = llm.Ref{Backend: "external", Model: "qwen"}
+	s.Backends = []llm.BackendConfig{{ID: "external", Kind: "custom", BaseURL: "http://127.0.0.1:1234/v1", Enabled: true}}
+	a := newSettingsTestApp(t, s, t.TempDir())
+	a.rebuildServices(s)
+	if _, err := a.GetGatewayKey(); err != nil {
+		t.Fatal(err)
+	}
+	_, opt, err := a.resolveGateway(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opt.Lang != config.LangGerman {
+		t.Fatalf("gateway language %q, want %q", opt.Lang, config.LangGerman)
 	}
 }
 
