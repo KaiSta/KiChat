@@ -47,9 +47,9 @@ const ddgChallengeFixture = `<!DOCTYPE html><html lang="en"><head>
 func newTestDDGProvider(endpoint, lite string) *DuckDuckGoProvider {
 	p := NewDuckDuckGoProvider(endpoint)
 	p.LiteURL = lite
-	p.pacer = newDDGPacer(0, 0)
-	p.retryBase = time.Millisecond
-	p.jitter = nil
+	p.policy.pacer = newScrapePacer(0, 0)
+	p.policy.retryBase = time.Millisecond
+	p.policy.jitter = nil
 	return p
 }
 
@@ -111,7 +111,7 @@ func TestDuckDuckGoPausesAfterABlock(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestDDGProvider(srv.URL, srv.URL)
-	p.cooldown = time.Minute
+	p.policy.cooldown = time.Minute
 
 	if _, err := p.Search(context.Background(), SearchRequest{Query: "Mietvertrag", Count: 10}); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("first err = %v, want ErrBlocked", err)
@@ -143,7 +143,7 @@ func TestDuckDuckGoResumesAfterTheCooldown(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestDDGProvider(srv.URL, srv.URL)
-	p.cooldown = 20 * time.Millisecond
+	p.policy.cooldown = 20 * time.Millisecond
 
 	if _, err := p.Search(context.Background(), SearchRequest{Query: "Mietvertrag", Count: 10}); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("first err = %v, want ErrBlocked", err)
@@ -208,7 +208,7 @@ func TestDuckDuckGoSpacesAParallelBurst(t *testing.T) {
 
 	p := newTestDDGProvider(srv.URL, srv.URL)
 	// Pacing back on, at a scale a test can afford: 40 ms apart.
-	p.pacer = newDDGPacer(40*time.Millisecond, 120*time.Millisecond)
+	p.policy.pacer = newScrapePacer(40*time.Millisecond, 120*time.Millisecond)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 3; i++ {
@@ -256,7 +256,7 @@ func TestDuckDuckGoStopsAskingAfterARefusal(t *testing.T) {
 	defer srv.Close()
 
 	p := newTestDDGProvider(srv.URL, srv.URL)
-	p.cooldown = time.Minute
+	p.policy.cooldown = time.Minute
 
 	const searches = 4
 	var wg sync.WaitGroup
@@ -360,7 +360,7 @@ func TestDuckDuckGoRunsParallelSearchesOneAtATime(t *testing.T) {
 // one base gap behind the request it repeated — inside the window that request was refused
 // for — so a search refused once was refused again and gave up.
 func TestDDGPacerGrowsTheGapAndPutsItBack(t *testing.T) {
-	p := newDDGPacer(20*time.Millisecond, 80*time.Millisecond)
+	p := newScrapePacer(20*time.Millisecond, 80*time.Millisecond)
 	p.Blocked()
 	if p.gap != 40*time.Millisecond {
 		t.Errorf("gap after one refusal = %v, want the doubled 40ms", p.gap)
@@ -392,7 +392,7 @@ func TestDDGPacerGrowsTheGapAndPutsItBack(t *testing.T) {
 // cooldown anyway. Booking the slot when it was asked for, rather than when it is
 // used, made the grown gap apply only to searches that had not started yet.
 func TestDDGPacerHoldsACallerThatIsAlreadyWaiting(t *testing.T) {
-	p := newDDGPacer(100*time.Millisecond, 400*time.Millisecond)
+	p := newScrapePacer(100*time.Millisecond, 400*time.Millisecond)
 	// The first search takes the first slot; the second is asleep on the next one.
 	if err := p.Wait(context.Background()); err != nil {
 		t.Fatalf("first Wait: %v", err)
@@ -426,11 +426,11 @@ func TestDDGPacerHoldsACallerThatIsAlreadyWaiting(t *testing.T) {
 // must leave the queue where it found it. Reserving the slot and then declining made a busy
 // pacer busier, so a burst could starve the search that came last for no reason of its own.
 func TestDDGPacerDoesNotSpendASlotItDeclines(t *testing.T) {
-	p := newDDGPacer(time.Minute, time.Minute)
+	p := newScrapePacer(time.Minute, time.Minute)
 	p.Blocked()
 	before := p.next
-	if err := p.Wait(context.Background()); !errors.Is(err, errDDGBusy) {
-		t.Fatalf("err = %v, want errDDGBusy", err)
+	if err := p.Wait(context.Background()); !errors.Is(err, errScrapeBusy) {
+		t.Fatalf("err = %v, want errScrapeBusy", err)
 	}
 	if !p.next.Equal(before) {
 		t.Errorf("a declined wait moved the next slot from %v to %v", before, p.next)
@@ -440,10 +440,10 @@ func TestDDGPacerDoesNotSpendASlotItDeclines(t *testing.T) {
 // TestDDGPacerRefusesToQueueForMinutes: the wait is bounded, because a search that queues
 // behind a long cooldown spends the turn to learn what the cooldown already said.
 func TestDDGPacerRefusesToQueueForMinutes(t *testing.T) {
-	p := newDDGPacer(time.Minute, time.Minute)
+	p := newScrapePacer(time.Minute, time.Minute)
 	p.Blocked()
-	if err := p.Wait(context.Background()); !errors.Is(err, errDDGBusy) {
-		t.Fatalf("err = %v, want errDDGBusy", err)
+	if err := p.Wait(context.Background()); !errors.Is(err, errScrapeBusy) {
+		t.Fatalf("err = %v, want errScrapeBusy", err)
 	}
 }
 
