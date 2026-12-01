@@ -319,6 +319,25 @@ func TestConfiguredAliasIsListedValidatedAndReturned(t *testing.T) {
 	}
 }
 
+// An omitted max_tokens is the backend's choice, not the configured reserve: the reserve
+// budgets the input, and using it as an answer cap ended every answer at its size.
+func TestOmittedMaxTokensIsLeftToTheBackend(t *testing.T) {
+	p := &fakeProvider{}
+	s, _ := setup(p)
+	if w := send(s, `{"model":"kichat","messages":[{"role":"user","content":"hi"}]}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := p.requests[len(p.requests)-1].MaxTokens; got != 0 {
+		t.Fatalf("omitted max_tokens became %d instead of the backend's own limit", got)
+	}
+	if w := send(s, `{"model":"kichat","max_tokens":64,"messages":[{"role":"user","content":"hi"}]}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if got := p.requests[len(p.requests)-1].MaxTokens; got != 64 {
+		t.Fatalf("client max_tokens %d, want 64", got)
+	}
+}
+
 // Exercise the actual OpenAI-compatible provider as well as the public server:
 // a Mod receives a split tool call, executes it, and sends the result back.
 func TestOpenAIProviderBridgeWithClientExecutedTool(t *testing.T) {
