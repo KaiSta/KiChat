@@ -294,11 +294,15 @@ func (c *browserClient) postFormFollowTraced(ctx context.Context, endpoint strin
 	return page, posted, err
 }
 
-// get performs one browser navigation and follows redirects. guard is called for the URL named
-// and for every hop: a fallback that skipped it would be a way around the scraper's own SSRF
-// checks. One request per connection, as in postForm — a redirect chain is a handful of
-// navigations, not a session.
-func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, guard func(*url.URL) error) (*http.Response, error) {
+// walk runs one request per hop and follows redirects. It is the whole redirect policy — how many
+// hops are allowed, which schemes are refused, and when the connection is released — in the one
+// place a navigation and a picture both go through, so the two cannot drift apart on it.
+//
+// build renders a hop's request from that hop and the one before it. A picture passes the page it
+// belongs to instead of the previous hop, because a subresource redirect keeps the document as the
+// referrer: no browser refers a picture to the picture before it.
+func (c *browserClient) walk(ctx context.Context, target *url.URL, guard func(*url.URL) error,
+	build func(current, previous *url.URL) string) (*http.Response, error) {
 	ctx, cancel := c.withTimeout(ctx)
 	current := target
 	var previous *url.URL
@@ -309,7 +313,7 @@ func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, g
 				return nil, err
 			}
 		}
-		resp, err := c.do(ctx, current, c.navigationText(current, previous, lang))
+		resp, err := c.do(ctx, current, build(current, previous))
 		if err != nil {
 			cancel()
 			return nil, err
@@ -338,6 +342,16 @@ func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, g
 	}
 }
 
+// get performs one browser navigation and follows redirects. guard is called for the URL named
+// and for every hop: a fallback that skipped it would be a way around the scraper's own SSRF
+// checks. One request per connection, as in postForm — a redirect chain is a handful of
+// navigations, not a session.
+func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, guard func(*url.URL) error) (*http.Response, error) {
+	return c.walk(ctx, target, guard, func(current, previous *url.URL) string {
+		return c.navigationText(current, previous, lang)
+	})
+}
+
 // getImage fetches a picture the way the page at page asks for it: an image request, not a
 // navigation.
 //
@@ -347,37 +361,9 @@ func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, g
 // row is a script reading a page rather than a reader looking at it. The answer is judged with the
 // session that produced it, so the squares are fetched the way the page fetches them.
 func (c *browserClient) getImage(ctx context.Context, target *url.URL, lang string, page *url.URL) (*http.Response, error) {
-	ctx, cancel := c.withTimeout(ctx)
-	current := target
-	referer := page
-	for hop := 0; ; hop++ {
-		resp, err := c.do(ctx, current, c.imageText(current, referer, lang))
-		if err != nil {
-			cancel()
-			return nil, err
-		}
-		resp.Request = &http.Request{Method: http.MethodGet, URL: current}
-		location := resp.Header.Get("Location")
-		if !isRedirect(resp.StatusCode) || location == "" {
-			resp.Body = &cancelBody{ReadCloser: resp.Body, cancel: cancel}
-			return resp, nil
-		}
-		_ = resp.Body.Close()
-		if hop >= maxRedirects {
-			cancel()
-			return nil, fmt.Errorf("research: too many redirects")
-		}
-		next, err := current.Parse(location)
-		if err != nil {
-			cancel()
-			return nil, fmt.Errorf("research: bad redirect target: %w", err)
-		}
-		if next.Scheme != "https" && next.Scheme != "http" {
-			cancel()
-			return nil, fmt.Errorf("research: unsupported redirect scheme %q", next.Scheme)
-		}
-		referer, current = current, next
-	}
+	return c.walk(ctx, target, nil, func(current, _ *url.URL) string {
+		return c.imageText(current, page, lang)
+	})
 }
 
 // withTimeout applies the client's per-request bound. The cancel is handed to the response
@@ -552,8 +538,10 @@ func escapeQuery(query string) string {
 	return out.String()
 }
 
-// formFetchSite describes the hop a form submission makes. Nil from is the search form's own
-// shape, where the post names the site as its origin and the endpoint is one of its subdomains.
+// formFetchSite describes the hop from a page to what it asks for: a form on that page being
+// posted, or the page's pictures being loaded. Nil from is the search form's own shape, where the
+// post names the site as its origin and the endpoint is one of its subdomains; a check that was
+// kept without a page makes the same claim.
 func formFetchSite(target, from *url.URL) string {
 	if from == nil || from.Host == "" {
 		return "same-site"
@@ -678,15 +666,13 @@ func (c *browserClient) imageText(target, page *url.URL, lang string) string {
 	fmt.Fprintf(&b, "User-Agent: %s\r\n", c.profile.userAgent)
 	b.WriteString("Accept: image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8\r\n")
 	// A picture is always requested by a document, so there is no "none" here: the page that
-	// carries the check is the one asking, and its own host is the usual answer.
-	site := "same-origin"
-	if page != nil {
-		site = formFetchSite(target, page)
-	}
-	fmt.Fprintf(&b, "Sec-Fetch-Site: %s\r\n", site)
+	// carries the check is the one asking, and formFetchSite answers for a page that is not known
+	// with the same-site claim the search path makes.
+	fmt.Fprintf(&b, "Sec-Fetch-Site: %s\r\n", formFetchSite(target, page))
 	b.WriteString("Sec-Fetch-Mode: no-cors\r\n")
 	b.WriteString("Sec-Fetch-Dest: image\r\n")
-	if page != nil {
+	// A page that did not parse is no page, and then no Referer is sent — as in requestText.
+	if page != nil && page.Host != "" {
 		fmt.Fprintf(&b, "Referer: %s\r\n", page.String())
 	}
 	b.WriteString("Accept-Encoding: gzip, deflate, br, zstd\r\n")

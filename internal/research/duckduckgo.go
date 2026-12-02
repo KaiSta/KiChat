@@ -585,21 +585,16 @@ func (d *DuckDuckGoProvider) fetchTile(ctx context.Context, name string) ([]byte
 	if !ok {
 		return nil, "", ErrNoChallenge
 	}
-	// The square is a picture on the page that served the check, fetched as that page would
-	// fetch it: its address as the Referer, its language, an image request rather than a
-	// navigation. The answer is judged with the session that produced it, and nine document
-	// navigations to .jpg files is not a session any reader has.
-	lang := challenge.Lang
-	if lang == "" {
-		lang = defaultLang("")
-	}
+	// The square is a picture on the page that served the check, fetched as that page fetches it:
+	// its own address as the Referer and an image request, never a navigation. The answer is judged
+	// with the session that produced it, and nine document navigations to .jpg files is not a
+	// session any reader has. The check's own language is passed on, and an unset one is answered
+	// by acceptLanguage, which is where the default already lives.
 	var page *url.URL
-	if challenge.Page != "" {
-		if parsed, err := url.Parse(challenge.Page); err == nil {
-			page = parsed
-		}
+	if parsed, err := url.Parse(challenge.Page); err == nil {
+		page = parsed
 	}
-	resp, err := d.client.getImage(ctx, target, lang, page)
+	resp, err := d.client.getImage(ctx, target, challenge.Lang, page)
 	if err != nil {
 		return nil, "", err
 	}
