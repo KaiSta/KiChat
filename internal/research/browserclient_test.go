@@ -941,3 +941,49 @@ func TestBrowserClientPostsTheAnswerAsTheSearchPage(t *testing.T) {
 		t.Errorf("fetch site with no page = %q, want same-site", site)
 	}
 }
+
+// TestBrowserClientFetchesATileAsAPicture pins the request the check's squares are fetched with.
+// The squares are the page's pictures, and the answer is judged with the session that produced
+// them: nine document navigations to .jpg files — no Referer, `Sec-Fetch-Dest: document`,
+// `Sec-Fetch-Site: none` — is a session no reader has, which is what this client used to send.
+func TestBrowserClientFetchesATileAsAPicture(t *testing.T) {
+	client := newBrowserClient(chromeWindows)
+	page, err := url.Parse("https://html.duckduckgo.com/html/")
+	if err != nil {
+		t.Fatalf("parse page: %v", err)
+	}
+	tile, err := url.Parse("https://html.duckduckgo.com/assets/anomaly/images/challenge/abc.jpg")
+	if err != nil {
+		t.Fatalf("parse tile: %v", err)
+	}
+	request := client.imageText(tile, page, "de")
+	if !strings.HasPrefix(request, "GET /assets/anomaly/images/challenge/abc.jpg HTTP/1.1\r\n") {
+		t.Errorf("the tile's request line is not its own address:\n%s", request)
+	}
+	for _, want := range []string{
+		"Sec-Fetch-Site: same-origin\r\n",
+		"Sec-Fetch-Mode: no-cors\r\n",
+		"Sec-Fetch-Dest: image\r\n",
+		"Referer: https://html.duckduckgo.com/html/\r\n",
+		"Accept-Language: de-DE,de;q=0.9,en;q=0.8\r\n",
+		"Accept: image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8\r\n",
+	} {
+		if !strings.Contains(request, want) {
+			t.Errorf("the tile's request has no %q:\n%s", want, request)
+		}
+	}
+	for _, unwanted := range []string{"Origin:", "Content-Type:", "Sec-Fetch-User:",
+		"Upgrade-Insecure-Requests:", "Cache-Control:", "Content-Length:"} {
+		if strings.Contains(request, unwanted) {
+			t.Errorf("the tile's request carries %q, which no picture request does:\n%s", unwanted, request)
+		}
+	}
+	// A tile served by the site's other host is a same-site picture, not a navigation off the site.
+	other, err := url.Parse("https://duckduckgo.com/assets/anomaly/images/challenge/abc.jpg")
+	if err != nil {
+		t.Fatalf("parse other tile: %v", err)
+	}
+	if got := client.imageText(other, page, "de"); !strings.Contains(got, "Sec-Fetch-Site: same-site\r\n") {
+		t.Errorf("a tile on the site's other host is not same-site:\n%s", got)
+	}
+}

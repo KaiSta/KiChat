@@ -109,6 +109,10 @@ KICHAT_LIVE=1 go test ./ -run TestLiveAppUpdate -v
 # reply in scratch/ (ddg-interstitial.html, ddg-answer.html, ddg-answer.txt). It skips when the
 # host is serving results rather than a check.
 KICHAT_LIVE=1 go test ./internal/research/ -run TestLiveDDGInterstitialMarkup -v
+
+# The same capture for a check that has to be waited for: it searches until the host serves one
+# (up to eight times), then answers and writes the same scratch/ddg-answer.* files.
+KICHAT_LIVE=1 go test ./internal/research/ -run TestLiveDDGChallengeAnswer -v
 ```
 
 ## What each one buys
@@ -130,6 +134,7 @@ KICHAT_LIVE=1 go test ./internal/research/ -run TestLiveDDGInterstitialMarkup -v
 | `TestLiveSDInstall` | the release's own sha256 matches the bytes that arrive, the archive unpacks to both programs with the executable bit, and its own libraries say Vulkan — the pinned table and the release are compared rather than trusted |
 | `TestLiveESRGAN` | the released Vulkan build starts on this machine, its weights load, and a real 4× comes back — the three things a stand-in program cannot say, and the one archive trap (a build with no `models/` that exits 0 writing a black picture) reported as `ErrUpscalerNoModels` |
 | `TestLiveAppUpdate` | the release endpoint, the headers and the field names still agree with the real API, the tag is one `Newer` can order, and the reading the panel receives is coherent — one request out of GitHub's anonymous hourly budget |
+| `TestLiveDDGChallengeAnswer` | the same answer capture for the case the one-search test skips on: it asks until the host draws a check, because a check is served per client and per burst rather than on demand, and records the reply's status, modal, new-or-same squares and the headers the answer really sends. Skips when no check comes back at all |
 | `TestLiveDDGInterstitialMarkup` | the interstitial's real markup: the answer form is an id rather than a class, the tiles are paths relative to the page, the parse finds nine of them plus the form's hidden field, a tile comes back as image bytes over the same client, and the answer is posted as the search page posts it (the page's Origin and address, `Sec-Fetch-Site: same-site`) with its whole reply captured to `scratch/ddg-answer.html` and summarised in `scratch/ddg-answer.txt` — new squares mean the host judged the ticks, the same squares mean the answer was not taken. Skips with the page dumped when the host is serving results, so no check exists to answer |
 
 ## Rules

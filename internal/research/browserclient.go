@@ -322,6 +322,48 @@ func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, g
 	}
 }
 
+// getImage fetches a picture the way the page at page asks for it: an image request, not a
+// navigation.
+//
+// It matters for the bot check. Its squares are pictures on the page that served the check, and
+// this client used to ask for each of them as a document navigation — no Referer, `Sec-Fetch-Dest:
+// document`, `Sec-Fetch-Site: none`. No browser walks to a .jpg like that, and nine of them in a
+// row is a script reading a page rather than a reader looking at it. The answer is judged with the
+// session that produced it, so the squares are fetched the way the page fetches them.
+func (c *browserClient) getImage(ctx context.Context, target *url.URL, lang string, page *url.URL) (*http.Response, error) {
+	ctx, cancel := c.withTimeout(ctx)
+	current := target
+	referer := page
+	for hop := 0; ; hop++ {
+		resp, err := c.do(ctx, current, c.imageText(current, referer, lang))
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		resp.Request = &http.Request{Method: http.MethodGet, URL: current}
+		location := resp.Header.Get("Location")
+		if !isRedirect(resp.StatusCode) || location == "" {
+			resp.Body = &cancelBody{ReadCloser: resp.Body, cancel: cancel}
+			return resp, nil
+		}
+		_ = resp.Body.Close()
+		if hop >= maxRedirects {
+			cancel()
+			return nil, fmt.Errorf("research: too many redirects")
+		}
+		next, err := current.Parse(location)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("research: bad redirect target: %w", err)
+		}
+		if next.Scheme != "https" && next.Scheme != "http" {
+			cancel()
+			return nil, fmt.Errorf("research: unsupported redirect scheme %q", next.Scheme)
+		}
+		referer, current = current, next
+	}
+}
+
 // withTimeout applies the client's per-request bound. The cancel is handed to the response
 // body rather than deferred here, because the body is read after this call returns.
 func (c *browserClient) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -599,6 +641,37 @@ func (c *browserClient) navigationText(target, previous *url.URL, lang string) s
 	b.WriteString("Sec-Fetch-Dest: document\r\n")
 	if previous != nil {
 		fmt.Fprintf(&b, "Referer: %s\r\n", previous.String())
+	}
+	b.WriteString("Accept-Encoding: gzip, deflate, br, zstd\r\n")
+	fmt.Fprintf(&b, "Accept-Language: %s\r\n", acceptLanguage(lang))
+	c.writeCookies(&b, target)
+	b.WriteString("\r\n")
+	return b.String()
+}
+
+// imageText renders the request a browser makes for a picture inside a page: no Origin, no
+// Content-Type, no upgrade claim, an Accept that asks for a picture, and the fetch metadata of a
+// subresource the page loads rather than of a document the reader opened.
+func (c *browserClient) imageText(target, page *url.URL, lang string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "GET %s HTTP/1.1\r\n", requestURI(target))
+	fmt.Fprintf(&b, "Host: %s\r\n", target.Host)
+	fmt.Fprintf(&b, "sec-ch-ua: %s\r\n", c.profile.secChUa)
+	b.WriteString("sec-ch-ua-mobile: ?0\r\n")
+	fmt.Fprintf(&b, "sec-ch-ua-platform: %s\r\n", c.profile.secChUaPlatform)
+	fmt.Fprintf(&b, "User-Agent: %s\r\n", c.profile.userAgent)
+	b.WriteString("Accept: image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8\r\n")
+	// A picture is always requested by a document, so there is no "none" here: the page that
+	// carries the check is the one asking, and its own host is the usual answer.
+	site := "same-origin"
+	if page != nil {
+		site = formFetchSite(target, page)
+	}
+	fmt.Fprintf(&b, "Sec-Fetch-Site: %s\r\n", site)
+	b.WriteString("Sec-Fetch-Mode: no-cors\r\n")
+	b.WriteString("Sec-Fetch-Dest: image\r\n")
+	if page != nil {
+		fmt.Fprintf(&b, "Referer: %s\r\n", page.String())
 	}
 	b.WriteString("Accept-Encoding: gzip, deflate, br, zstd\r\n")
 	fmt.Fprintf(&b, "Accept-Language: %s\r\n", acceptLanguage(lang))
