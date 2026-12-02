@@ -255,27 +255,43 @@ func (c *browserClient) postFormFromPage(ctx context.Context, endpoint string, f
 // follows it once as the browser would. The bot check's answer is a 303 back to the results, so
 // without this the reply would be an empty redirect to the caller.
 func (c *browserClient) postFormFollow(ctx context.Context, endpoint string, form url.Values, lang string, from *url.URL) (*http.Response, error) {
+	resp, _, err := c.postFormFollowTraced(ctx, endpoint, form, lang, from)
+	return resp, err
+}
+
+// postFormFollowTraced is postFormFollow with the answer's own reply kept: the status it was
+// answered with and the Location it redirected to, before the redirect was followed.
+//
+// The bot check's record needs them. A refused answer can arrive as a 202 with nothing to follow,
+// and a page that was redirected to cannot say what the post itself was told — which is exactly the
+// difference a reader reporting "it was refused again" needs to have written down.
+func (c *browserClient) postFormFollowTraced(ctx context.Context, endpoint string, form url.Values, lang string, from *url.URL) (*http.Response, answerReply, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
-		return nil, err
+		return nil, answerReply{}, err
 	}
 	resp, err := c.postFormFromPage(ctx, endpoint, form, lang, from)
 	if err != nil {
-		return nil, err
+		return nil, answerReply{}, err
 	}
-	location := resp.Header.Get("Location")
-	if !isRedirect(resp.StatusCode) || location == "" {
-		return resp, nil
+	posted := answerReply{
+		Status:     resp.StatusCode,
+		StatusText: resp.Status,
+		Location:   resp.Header.Get("Location"),
 	}
-	next, err := target.Parse(location)
+	if !isRedirect(resp.StatusCode) || posted.Location == "" {
+		return resp, posted, nil
+	}
+	next, err := target.Parse(posted.Location)
 	_ = resp.Body.Close()
 	if err != nil {
-		return nil, fmt.Errorf("research: bad redirect target: %w", err)
+		return nil, posted, fmt.Errorf("research: bad redirect target: %w", err)
 	}
 	if next.Scheme != "https" && next.Scheme != "http" {
-		return nil, fmt.Errorf("research: unsupported redirect scheme %q", next.Scheme)
+		return nil, posted, fmt.Errorf("research: unsupported redirect scheme %q", next.Scheme)
 	}
-	return c.get(ctx, next, lang, nil)
+	page, err := c.get(ctx, next, lang, nil)
+	return page, posted, err
 }
 
 // get performs one browser navigation and follows redirects. guard is called for the URL named

@@ -170,6 +170,10 @@ export function GetSDInstall() {
   return window['go']['main']['App']['GetSDInstall']();
 }
 
+export function GetSearchChallengeRecord() {
+  return window['go']['main']['App']['GetSearchChallengeRecord']();
+}
+
 export function GetSearchStatus() {
   return window['go']['main']['App']['GetSearchStatus']();
 }

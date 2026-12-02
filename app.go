@@ -560,6 +560,9 @@ func (a *App) init() error {
 	}
 	a.trace = trace.New(a.dataDir)
 	a.trace.Record(trace.Event{Event: trace.EvAppStart, Version: version.Version})
+	// The bot check's answer is filed for whoever reads a bug report: the reply that explains a
+	// refusal is otherwise shown once in a dialog and gone.
+	research.SetAnswerRecorder(a.recordDuckDuckGoAnswer)
 
 	a.dbPath = filepath.Join(a.dataDir, "kichat.db")
 	if a.newKeys == nil {

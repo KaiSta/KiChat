@@ -600,6 +600,18 @@ now an image request from the page that carries the check (`getImage`, `imageTex
 check's language rather than a hardcoded `en`, and none of the navigation's headers (no `Origin`,
 no `Content-Type`, no `Sec-Fetch-User`, no `Cache-Control`).
 
+**The refusal is recorded by the app itself.** The verdict is the one thing that cannot be seen
+afterwards — it arrives as another check, the dialog shows it once, and every diagnosis so far has
+been a reader describing what it said. Each answer now writes two files into the data directory
+beside the trace: `ddg-answer.txt` — when, the query, the headers the request really sent, the
+status and Location the answer itself was answered with, the page it followed to, the cookies, the
+modal's own words and whether the squares changed — and `ddg-answer.html`, the reply itself. They
+are files of their own rather than lines in the trace because the trace promises never to hold
+content (`internal/trace`); they are owner-only, overwritten by the next answer (the one just
+refused is the one being reported), and Settings lists the path beside the trace with a copy button
+(`GetSearchChallengeRecord`). The trace receives one content-free event, `search.answer`, that says
+only whether the record was written.
+
 A verdict and an automation refusal both arrive as the check's own markup, so the live check
 does not infer which one it got: it captures the reply whole — `scratch/ddg-answer.html`, with a
 one-screen summary in `scratch/ddg-answer.txt` — and records what separates them. The summary's
@@ -614,7 +626,9 @@ failing.
 `TestParseDDGChallengeGrid`, `TestDuckDuckGoOffersTheCheckToTheWindow`,
 `TestSolveChallengePostsTheTickedTilesAndReturnsTheResults` (which also fetches a tile by name and
 asserts the answer's Origin, Referer and `Sec-Fetch-Site`),
-`TestSolveChallengeSaysWhenTheAnswerWasNotAccepted`,
+`TestSolveChallengeSaysWhenTheAnswerWasNotAccepted`, `TestSolveChallengeRecordsTheAnswer`,
+`TestAnswerRecordSaysWhetherTheSquaresChanged` (with `TestRecordDuckDuckGoAnswerWritesBothFiles`
+at the root, for the files and the path Settings shows),
 `TestBrowserClientPostsTheAnswerAsTheSearchPage`, `TestBrowserClientFetchesATileAsAPicture` and
 `TestBrowserClientCarriesTheSitesCookies` pin
 the parse, the offer, the answer, its wording, the squares' request and the jar;

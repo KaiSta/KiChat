@@ -63,6 +63,9 @@ const (
 	EvLLMResponse = "llm.response"
 	EvToolCall    = "tool.call"
 	EvSearch      = "search"
+	// EvSearchAnswer is a bot check answered and the reply filed. The reply itself cannot be a
+	// line here (this file holds no content), so the event only says whether it was written.
+	EvSearchAnswer = "search.answer"
 )
 
 // Levels, from the smallest set that still lets a reader filter for trouble.

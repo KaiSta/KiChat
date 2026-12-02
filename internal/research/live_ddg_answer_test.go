@@ -6,12 +6,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/PuerkitoBio/goquery"
 )
 
 // liveAnswerProbes is how many searches the capture may spend waiting for a check. The check is
@@ -183,58 +180,6 @@ func TestRequestHeaderReadsTheRequestText(t *testing.T) {
 	if value, ok := requestHeader(head, "Not-A-Header"); ok {
 		t.Errorf("a header the request does not send was read as %q", value)
 	}
-}
-
-// requestHeader reads one header out of a rendered request head, so a capture can state what the
-// request carries rather than what the test believed it carried.
-func requestHeader(head, name string) (string, bool) {
-	for _, line := range strings.Split(head, "\r\n") {
-		if value, ok := strings.CutPrefix(line, name+": "); ok {
-			return value, true
-		}
-	}
-	return "", false
-}
-
-// modalText is every word the check's modal says, in reading order. The capture needs it because
-// the instruction alone does not say whether an answer was refused.
-func modalText(body string) string {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
-	if err != nil {
-		return ""
-	}
-	var parts []string
-	doc.Find(".anomaly-modal__title, .anomaly-modal__description, .anomaly-modal__instructions").
-		Each(func(_ int, selection *goquery.Selection) {
-			if text := cleanText(selection.Text()); text != "" {
-				parts = append(parts, text)
-			}
-		})
-	return strings.Join(parts, " / ")
-}
-
-// sameTiles reports whether two checks are the same puzzle: the squares are named by the hash of
-// the picture they carry, so the same names are the same squares.
-func sameTiles(a, b Challenge) bool {
-	if len(a.Tiles) != len(b.Tiles) || len(a.Tiles) == 0 {
-		return false
-	}
-	left := make([]string, 0, len(a.Tiles))
-	for _, tile := range a.Tiles {
-		left = append(left, tile.Name)
-	}
-	right := make([]string, 0, len(b.Tiles))
-	for _, tile := range b.Tiles {
-		right = append(right, tile.Name)
-	}
-	sort.Strings(left)
-	sort.Strings(right)
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
 }
 
 // parseURLOrFail parses a URL the test already holds as text.
