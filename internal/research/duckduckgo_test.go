@@ -706,6 +706,113 @@ func TestSolveChallengeSaysWhenTheAnswerWasNotAccepted(t *testing.T) {
 	}
 }
 
+// TestSolveChallengeRecordsTheAnswer pins the record a refusal leaves behind in the running app.
+// The verdict arrives as another check and nothing about it survives the dialog, so the answer is
+// written down where it can be handed over: the headers it really sent, the reply's status, the
+// modal's own words and whether the squares changed.
+func TestSolveChallengeRecordsTheAnswer(t *testing.T) {
+	ClearPendingChallenge()
+	t.Cleanup(ClearPendingChallenge)
+	SetAnswerRecorder(nil)
+	t.Cleanup(func() { SetAnswerRecorder(nil) })
+
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, strings.ReplaceAll(ddgGridFixture, "//duckduckgo.com", srv.URL))
+	}))
+	defer srv.Close()
+
+	p := newTestDDGProvider(srv.URL, srv.URL+"/lite")
+	p.client.jar, _ = cookiejar.New(nil)
+	p.client.insecure = true
+
+	var records []AnswerRecord
+	SetAnswerRecorder(func(record AnswerRecord) { records = append(records, record) })
+
+	rememberChallenge(Challenge{
+		Query:  "Mietrecht",
+		Action: srv.URL + "/anomaly.js?ct=x",
+		Page:   srv.URL + "/html/",
+		Fields: map[string]string{"ct": "x"},
+		Tiles:  []Tile{{Name: "image-check_1a", URL: srv.URL + "/assets/anomaly/images/challenge/1a.jpg"}},
+		Lang:   config.LangGerman,
+	})
+	if _, err := p.SolveChallenge(context.Background(), []string{"image-check_1a"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("err = %v, want the refusal", err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("records = %d, want the answer recorded once", len(records))
+	}
+	record := records[0]
+	if record.Status != http.StatusAccepted {
+		t.Errorf("record.Status = %d, want the status the answer was answered with", record.Status)
+	}
+	if record.Query != "Mietrecht" {
+		t.Errorf("record.Query = %q, want the query the check belonged to", record.Query)
+	}
+	if !strings.Contains(string(record.Reply), "anomaly-modal") {
+		t.Errorf("the reply itself was not kept: %q", record.Reply)
+	}
+	for _, want := range []string{
+		"request: POST " + srv.URL + "/anomaly.js?ct=x",
+		"Origin: " + srv.URL,
+		"Referer: " + srv.URL + "/html/",
+		"status: 202 Accepted",
+		"modal: Unfortunately, bots use DuckDuckGo too.",
+		"squares: a different set of 9 squares",
+		"query: Mietrecht",
+	} {
+		if !strings.Contains(record.Summary, want) {
+			t.Errorf("the record has no %q:\n%s", want, record.Summary)
+		}
+	}
+}
+
+// TestAnswerRecordSaysWhetherTheSquaresChanged pins the one sentence that separates a verdict from
+// a refusal: a reader reporting "it was refused again" needs to know whether the puzzle changed,
+// and the two cases read the same in the dialog.
+func TestAnswerRecordSaysWhetherTheSquaresChanged(t *testing.T) {
+	first, ok := parseDDGChallenge(ddgGridFixture, "Mietrecht", config.LangGerman, ddgHTMLEndpoint)
+	if !ok {
+		t.Fatal("the fixture did not parse")
+	}
+	cases := []struct {
+		name    string
+		reply   string
+		next    Challenge
+		nextOK  bool
+		isCheck bool
+		want    string
+	}{
+		{
+			name: "a verdict", reply: ddgGridFixture, next: first, nextOK: true, isCheck: true,
+			want: "the same 9 squares came back — the answer was not taken",
+		},
+		{
+			name: "a new puzzle", reply: ddgGridFixture, nextOK: true, isCheck: true,
+			next: Challenge{Tiles: []Tile{{Name: "image-check_neu"}}},
+			want: "a different set of 1 squares — the host read and judged the ticks",
+		},
+		{
+			name: "not a check", reply: ddgResultsAfterCheck, isCheck: false,
+			want: "the reply is not a check",
+		},
+		{
+			name: "a check that cannot be read", reply: ddgGridFixture, isCheck: true,
+			want: "a check that could not be read",
+		},
+	}
+	for _, c := range cases {
+		detail := answerDetail{
+			challenge: first, reply: c.reply, next: c.next, nextOK: c.nextOK, isCheck: c.isCheck,
+		}
+		if got := detail.summary(); !strings.Contains(got, c.want) {
+			t.Errorf("%s: the record does not say %q:\n%s", c.name, c.want, got)
+		}
+	}
+}
+
 // TestSolveChallengePostsTheTickedTilesAndReturnsTheResults covers the whole answer: the ticks and
 // the form's own fields are posted to the form's action over the same client, the redirect is
 // followed, the cookies the check and the answer set come along, the results are returned, and the

@@ -513,6 +513,12 @@ const de = {
   'settings.terminalNone': 'keins gefunden',
   'settings.trace': 'Diagnose-Protokoll',
   'settings.traceNote': 'Abläufe, Zeiten und Fehlerarten – keine Inhalte.',
+  'settings.ddgRecord': 'DuckDuckGo-Prüfung',
+  'settings.ddgRecordNote':
+    'Die letzte Antwort auf eine Bot-Prüfung: was sie gesendet hat, welchen Status die Antwort ' +
+    'hatte, was der Hinweis sagt und ob sich die Kästchen geändert haben. Die Seite daneben ist ' +
+    'die Antwort selbst.',
+  'settings.copyDDGRecord': 'Pfad kopieren',
   'settings.copyTrace': 'Protokollpfad kopieren',
   'settings.language': 'Sprache',
   'settings.languageHint':
@@ -2391,6 +2397,11 @@ const en: Record<keyof typeof de, string> = {
   'settings.terminalNone': 'none found',
   'settings.trace': 'Diagnostic trace',
   'settings.traceNote': 'Flow, timings and failure kinds – never content.',
+  'settings.ddgRecord': 'DuckDuckGo check',
+  'settings.ddgRecordNote':
+    'The last answer to a bot check: what it sent, the status the reply carried, what the notice ' +
+    'said and whether the squares changed. The page beside it is the reply itself.',
+  'settings.copyDDGRecord': 'Copy path',
   'settings.copyTrace': 'Copy trace path',
   'settings.language': 'Language',
   'settings.languageHint':
@@ -4191,6 +4202,10 @@ const zh: Record<keyof typeof de, string> = {
   'settings.terminalNone': '未找到',
   'settings.trace': '诊断日志',
   'settings.traceNote': '记录流程、耗时和故障类型，不记录内容。',
+  'settings.ddgRecord': 'DuckDuckGo 验证',
+  'settings.ddgRecordNote':
+    '最近一次机器人验证的回答：发送了什么、回复的状态、提示文字以及方格是否改变。旁边的页面就是回复本身。',
+  'settings.copyDDGRecord': '复制路径',
   'settings.copyTrace': '复制日志路径',
   'settings.language': '语言',
   'settings.languageHint': '界面语言。内置的系统提示词也会随之切换；你修改过的提示词保持不变。',

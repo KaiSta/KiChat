@@ -4730,6 +4730,9 @@ Available tools: {{tool_list}}`,
     // The diagnostic trace's location, as Settings -> About shows it. A mock path,
     // because the harness never writes one.
     GetTracePath: () => Promise.resolve('/home/mock/.config/kichat/kichat-trace.jsonl'),
+    // The last answer to DuckDuckGo's bot check, as the same panel lists it. A mock path in the
+    // same directory, because the harness never writes one.
+    GetSearchChallengeRecord: () => Promise.resolve('/home/mock/.config/kichat/ddg-answer.txt'),
     SetBraveKey: (key) => {
       braveKeySet = Boolean(key && key.trim())
       searchStatus.providers.brave = braveKeySet

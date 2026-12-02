@@ -204,6 +204,10 @@ function AboutSection({
   const [copied, setCopied] = useState(false)
   const [copiedTrace, setCopiedTrace] = useState(false)
   const [tracePath, setTracePath] = useState('')
+  const [copiedRecord, setCopiedRecord] = useState(false)
+  // Where the last answer to DuckDuckGo's bot check was written. It only exists once a check has
+  // been answered, which is exactly when somebody has something to report.
+  const [recordPath, setRecordPath] = useState('')
   // The terminal the coding hand-off would open. Asked for here because this is the one
   // screen a person opens to check that their platform's launcher resolves to something:
   // the list that picks it can only be exercised on the operating system it belongs to.
@@ -215,6 +219,7 @@ function AboutSection({
   // and shown even when no model is configured yet.
   useEffect(() => {
     void App.GetTracePath().then(setTracePath).catch(() => undefined)
+    void App.GetSearchChallengeRecord().then(setRecordPath).catch(() => undefined)
     void App.DetectTerminal()
       .then(setTerm)
       .catch(() => setTermFailed(true))
@@ -419,6 +424,35 @@ function AboutSection({
             }}
           >
             {copiedTrace ? t('chat.copied') : t('settings.copyTrace')}
+          </button>
+        </div>
+      )}
+
+      {recordPath && (
+        <div className="mt-3 border-t pt-3 text-[12px]" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-center gap-3">
+            <span className="faint w-24 shrink-0">{t('settings.ddgRecord')}</span>
+            <span className="mono min-w-0 flex-1 truncate" title={recordPath}>
+              {recordPath}
+            </span>
+          </div>
+          {/* What it holds, said plainly: this one does carry content — the reply that explains a
+              refusal — which is why it is a file of its own and not a line in the trace. */}
+          <p className="faint mt-1">{t('settings.ddgRecordNote')}</p>
+          <button
+            type="button"
+            className="btn btn-sm mt-2"
+            onClick={() => {
+              navigator.clipboard?.writeText(recordPath).then(
+                () => {
+                  setCopiedRecord(true)
+                  window.setTimeout(() => setCopiedRecord(false), 1500)
+                },
+                () => undefined,
+              )
+            }}
+          >
+            {copiedRecord ? t('chat.copied') : t('settings.copyDDGRecord')}
           </button>
         </div>
       )}

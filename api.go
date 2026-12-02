@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"kichat/internal/llm"
 	"kichat/internal/research"
 	"kichat/internal/secret"
+	"kichat/internal/trace"
 	"kichat/internal/uimsg"
 	"kichat/internal/version"
 )
@@ -457,6 +460,59 @@ func (a *App) SolveSearchChallenge(names []string) (research.SearchOutcome, erro
 func (a *App) DismissSearchChallenge() error {
 	research.ClearPendingChallenge()
 	return nil
+}
+
+// Names of the record an answer to DuckDuckGo's bot check leaves in the data directory.
+const (
+	ddgAnswerRecordName = "ddg-answer.txt"
+	ddgAnswerReplyName  = "ddg-answer.html"
+)
+
+// recordDuckDuckGoAnswer writes one answer to the bot check into the data directory: the
+// one-screen record, and the reply page itself beside it.
+//
+// It is a file of its own rather than a line in the trace because the trace promises never to hold
+// content (internal/trace), and this is content — the only content that explains a refusal. Both
+// files are overwritten by the next answer, because the one just refused is the one being
+// reported. A write that fails is a failed event in the trace and nothing more: losing a
+// diagnostic must never cost the answer.
+func (a *App) recordDuckDuckGoAnswer(record research.AnswerRecord) {
+	if a.dataDir == "" {
+		return
+	}
+	err := os.WriteFile(filepath.Join(a.dataDir, ddgAnswerRecordName), []byte(record.Summary), 0o600)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(a.dataDir, ddgAnswerReplyName), record.Reply, 0o600)
+	}
+	ev := trace.Event{
+		Event: trace.EvSearchAnswer, Provider: "duckduckgo", Status: record.Status,
+		Bytes: int64(len(record.Reply)),
+	}
+	if err != nil {
+		ev.Level = trace.LevelError
+		ev.Kind = trace.KindOf(err)
+		a.trace.Record(ev)
+		return
+	}
+	written := true
+	ev.OK = &written
+	a.trace.Record(ev)
+}
+
+// GetSearchChallengeRecord returns the file the last answer to DuckDuckGo's bot check was recorded
+// in, or "" when no check has been answered yet.
+//
+// Settings shows it and copies it, beside the trace, because the record only helps if it can be
+// handed over whole: every diagnosis of a refusal so far has been a reader describing the dialog.
+func (a *App) GetSearchChallengeRecord() string {
+	if a.dataDir == "" {
+		return ""
+	}
+	path := filepath.Join(a.dataDir, ddgAnswerRecordName)
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
 }
 
 // --- backends and models ---------------------------------------------------

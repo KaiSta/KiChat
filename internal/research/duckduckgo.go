@@ -464,7 +464,8 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 	if lang == "" {
 		lang = defaultLang("")
 	}
-	if _, ok := parseHTTPS(challenge.Action); !ok {
+	target, ok := parseHTTPS(challenge.Action)
+	if !ok {
 		return nil, errors.New(text(lang,
 			"keine gültige DuckDuckGo-Prüfung – bitte die Suche wiederholen",
 			"not a valid DuckDuckGo check — please run the search again"))
@@ -491,7 +492,7 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 			from = page
 		}
 	}
-	resp, err := d.client.postFormFollow(answerCtx, challenge.Action, form, lang, from)
+	resp, posted, err := d.client.postFormFollowTraced(answerCtx, challenge.Action, form, lang, from)
 	if err != nil {
 		return nil, err
 	}
@@ -500,17 +501,39 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 	if err != nil {
 		return nil, err
 	}
-	if isDDGChallenge(string(body)) {
+	reply := string(body)
+	next, nextOK := parseDDGChallenge(reply, challenge.Query, lang, challenge.Action)
+	isCheck := isDDGChallenge(reply)
+	// The record is taken before the reply is judged. A refusal is the one outcome this app cannot
+	// see afterwards, and what explains it is the request that carried the answer together with the
+	// page that came back — so both are written down, whether the answer was taken or not.
+	recordAnswer(AnswerRecord{
+		Query:    challenge.Query,
+		Status:   posted.Status,
+		Location: posted.Location,
+		Reply:    body,
+		Summary: answerDetail{
+			challenge: challenge,
+			head:      d.client.requestText(target, form, lang, from),
+			posted:    posted,
+			page:      resp,
+			reply:     reply,
+			next:      next,
+			nextOK:    nextOK,
+			isCheck:   isCheck,
+		}.summary(),
+	})
+	if isCheck {
 		// A refused answer draws another check; it replaces the one on screen rather than
 		// leaving the reader ticking tiles over a verdict that has already been given.
-		if next, ok := parseDDGChallenge(string(body), challenge.Query, lang, challenge.Action); ok {
+		if nextOK {
 			d.offer(next)
 		}
 		return nil, ddgAnswerRefusedErr(lang)
 	}
-	results, parseErr := parseDDGHtml(string(body), 0)
+	results, parseErr := parseDDGHtml(reply, 0)
 	if parseErr != nil || len(results) == 0 {
-		if lite, liteErr := parseDDGLite(string(body), 0); liteErr == nil && len(lite) > 0 {
+		if lite, liteErr := parseDDGLite(reply, 0); liteErr == nil && len(lite) > 0 {
 			results = lite
 		} else {
 			results = nil

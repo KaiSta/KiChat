@@ -96,6 +96,8 @@ export function GetRuntimeStatus():Promise<main.RuntimeStatus>;
 
 export function GetSDInstall():Promise<main.SDInstall>;
 
+export function GetSearchChallengeRecord():Promise<string>;
+
 export function GetSearchStatus():Promise<main.SearchStatus>;
 
 export function GetSecretStatus():Promise<main.SecretStatus>;
