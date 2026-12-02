@@ -876,6 +876,72 @@ func TestBrowserClientEscapesTheQueryOnTheRequestLine(t *testing.T) {
 	}
 }
 
+// TestBrowserClientKeepsThePageAcrossAPictureRedirect pins the hop a redirected picture makes: it
+// stays an image request, and its referrer is still the page that loaded it. A picture that refers
+// itself to the picture before it is a request no browser makes, and the tile fetch follows
+// redirects like any other hop.
+func TestBrowserClientKeepsThePageAcrossAPictureRedirect(t *testing.T) {
+	type hop struct{ path, site, dest, referer string }
+	var mu sync.Mutex
+	var hops []hop
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hops = append(hops, hop{
+			path: r.URL.Path, site: r.Header.Get("Sec-Fetch-Site"),
+			dest: r.Header.Get("Sec-Fetch-Dest"), referer: r.Header.Get("Referer"),
+		})
+		mu.Unlock()
+		if r.URL.Path != "/cdn/a.jpg" {
+			http.Redirect(w, r, "/cdn/a.jpg", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("jpeg"))
+	}))
+	defer srv.Close()
+
+	client := newBrowserClient(chromeWindows)
+	client.insecure = true
+	page, err := url.Parse(srv.URL + "/html/")
+	if err != nil {
+		t.Fatalf("parse page: %v", err)
+	}
+	tile, err := url.Parse(srv.URL + "/assets/a.jpg")
+	if err != nil {
+		t.Fatalf("parse tile: %v", err)
+	}
+	resp, err := client.getImage(context.Background(), tile, "de", page)
+	if err != nil {
+		t.Fatalf("fetch the tile: %v", err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read the tile: %v", err)
+	}
+	if string(body) != "jpeg" {
+		t.Errorf("body = %q, want the picture the redirect led to", body)
+	}
+
+	mu.Lock()
+	seen := append([]hop(nil), hops...)
+	mu.Unlock()
+	if len(seen) != 2 {
+		t.Fatalf("hops = %d, want the redirect and the picture: %+v", len(seen), seen)
+	}
+	for index, h := range seen {
+		if h.dest != "image" {
+			t.Errorf("hop %d (%s) has Sec-Fetch-Dest %q, want image", index, h.path, h.dest)
+		}
+		if h.site != "same-origin" {
+			t.Errorf("hop %d (%s) has Sec-Fetch-Site %q, want same-origin", index, h.path, h.site)
+		}
+		if h.referer != srv.URL+"/html/" {
+			t.Errorf("hop %d (%s) refers %q, want the page that loaded it", index, h.path, h.referer)
+		}
+	}
+}
+
 // TestBrowserClientPostsTheAnswerAsTheSearchPage pins the hop the bot check's answer makes. The
 // form lives on html.duckduckgo.com and posts to duckduckgo.com; a browser carries the search page's
 // own origin and address across that hop and calls it same-site. An answer that names the site
