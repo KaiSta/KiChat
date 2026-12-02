@@ -589,6 +589,17 @@ itself as the origin is a hop no browser makes, and an answer shaped like that i
 automation rather than as an answer. The check therefore remembers the page it was served on, and
 the answer's request is built from it (`postFormFromPage`, `formFetchSite`).
 
+The squares are pictures on that page, and they are fetched the way it fetches them. Report in use
+(a check that drew nine pictures, took the ticks and answered with yet another check, every time):
+the client had been asking for each square as a **document navigation** — no `Referer`,
+`Sec-Fetch-Dest: document`, `Sec-Fetch-Site: none`, `Accept-Language: en` on a German check — which
+is a request no browser makes, and nine of them in a row is a script walking a page rather than a
+reader looking at one. The answer is judged with the session that produced it, so each square is
+now an image request from the page that carries the check (`getImage`, `imageText`): the page as the
+`Referer`, `Sec-Fetch-Dest: image`, `Sec-Fetch-Mode: no-cors`, the hop to the tile's own host, the
+check's language rather than a hardcoded `en`, and none of the navigation's headers (no `Origin`,
+no `Content-Type`, no `Sec-Fetch-User`, no `Cache-Control`).
+
 A verdict and an automation refusal both arrive as the check's own markup, so the live check
 does not infer which one it got: it captures the reply whole — `scratch/ddg-answer.html`, with a
 one-screen summary in `scratch/ddg-answer.txt` — and records what separates them. The summary's
@@ -604,10 +615,14 @@ failing.
 `TestSolveChallengePostsTheTickedTilesAndReturnsTheResults` (which also fetches a tile by name and
 asserts the answer's Origin, Referer and `Sec-Fetch-Site`),
 `TestSolveChallengeSaysWhenTheAnswerWasNotAccepted`,
-`TestBrowserClientPostsTheAnswerAsTheSearchPage` and `TestBrowserClientCarriesTheSitesCookies` pin
-the parse, the offer, the answer, its wording and the jar; `TestLiveDDGInterstitialMarkup` is the
+`TestBrowserClientPostsTheAnswerAsTheSearchPage`, `TestBrowserClientFetchesATileAsAPicture` and
+`TestBrowserClientCarriesTheSitesCookies` pin
+the parse, the offer, the answer, its wording, the squares' request and the jar;
+`TestLiveDDGInterstitialMarkup` is the
 one that reaches the real page, and it leaves the bodies in `scratch/` when the parse stops matching
-the markup.
+the markup. `TestLiveDDGChallengeAnswer` is the same measurement for a check that has to be waited
+for: it searches up to eight times until one is served, because the host draws a check per client
+and per burst rather than on demand, and records the same summary when one arrives.
 
 ---
 
