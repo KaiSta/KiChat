@@ -89,6 +89,20 @@ type Ref struct {
 
 func (r Ref) String() string { return r.Backend + "/" + r.Model }
 
+// ParseRef reads the "backend/model" form Ref.String writes. The first slash is
+// the separator: a model id may contain slashes (a Hugging Face id does) and a
+// backend id may not, so splitting on the last one would attribute a model to a
+// backend that does not exist.
+func ParseRef(s string) (Ref, bool) {
+	s = strings.TrimSpace(s)
+	backend, model, ok := strings.Cut(s, "/")
+	backend, model = strings.TrimSpace(backend), strings.TrimSpace(model)
+	if !ok || backend == "" || model == "" {
+		return Ref{}, false
+	}
+	return Ref{Backend: backend, Model: model}, true
+}
+
 // Usage is the token accounting reported by a backend for one request.
 type Usage struct {
 	PromptTokens       int `json:"promptTokens"`
@@ -151,6 +165,15 @@ const (
 	EventDone      StreamEventType = "done"
 	EventError     StreamEventType = "error"
 	EventModelInfo StreamEventType = "model_info"
+	// EventQueued reports a request waiting behind another on a backend that
+	// answers one at a time, and carries how many are ahead in Text.
+	//
+	// It exists because a peer's shared model has one generation slot: the default
+	// llama.cpp configuration has one, and a guest that is third in line otherwise
+	// sees exactly what a hung server looks like — a turn that produced nothing.
+	// Text is a decimal count rather than a sentence because the window writes the
+	// sentence, in its own language.
+	EventQueued StreamEventType = "queued"
 )
 
 // StreamEvent is a single increment of a streamed generation.

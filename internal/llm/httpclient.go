@@ -457,6 +457,16 @@ func postStreamOnce(ctx context.Context, url string, headers map[string]string, 
 	return resp.Body, nil
 }
 
+// SSEReader is the text/event-stream parser, exported for the peer link.
+//
+// It is shared rather than copied because its whole value is being tolerant of
+// payloads split at arbitrary byte boundaries, and a second implementation in
+// another package would be the one that is subtly less so.
+type SSEReader struct{ *sseReader }
+
+// NewSSEReader wraps a body in the shared event-stream parser.
+func NewSSEReader(r io.Reader) *SSEReader { return &SSEReader{newSSEReader(r)} }
+
 // sseReader parses a text/event-stream body. It is deliberately tolerant of
 // payloads split at arbitrary byte boundaries, which is the failure mode that
 // breaks naive streaming clients.

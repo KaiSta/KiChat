@@ -25,6 +25,7 @@ import (
 	"kichat/internal/images"
 	"kichat/internal/ingest"
 	"kichat/internal/llm"
+	"kichat/internal/peer"
 	"kichat/internal/research"
 	rt "kichat/internal/runtime"
 	"kichat/internal/secret"
@@ -79,6 +80,25 @@ type App struct {
 	// read under the same lock, for the same reason: a settings save replaces it
 	// while a bound call may be using it.
 	imageProvider images.Provider
+
+	// peerServer is this instance's sharing listener, nil when the switch is off or
+	// the start failed. peerStarted is what it was started from: a settings save
+	// replaces the services wholesale, and a save that changed nothing about
+	// sharing must not drop a guest's running generation by restarting the
+	// listener. peerErr is why it is not running, for the panel.
+	peerServer  *peer.Server
+	peerStarted *peerStart
+	peerErr     error
+
+	// peerTokens is the guest list the listener authenticates against, read from
+	// the secret store once rather than once per request: that Get is a keyring
+	// round trip on Linux and can prompt on macOS. peerVersion is what a writer of
+	// the guest list bumps to drop the cache (see invalidatePeerTokens), so a
+	// revocation or a re-pairing is read the next time a request is authorised.
+	peerTokensMu sync.Mutex
+	peerTokens   []peer.Client
+	peerTokensAt uint64
+	peerVersion  uint64
 
 	// servicesMu guards the six services above that a settings save replaces
 	// wholesale: registry, chain, scraper, toolSvc, engine and imageProvider. A bound method can be
@@ -323,8 +343,125 @@ func (a *App) startup(ctx context.Context) {
 	a.startUpdateCheck()
 }
 
+// peerStart is the part of the sharing settings the listener is started from.
+//
+// Only these four fields restart it. The allowlist and the guest list are read
+// per request, so changing either takes effect at once without a restart — and
+// restarting on every settings save would cut a guest's answer because somebody
+// changed the theme.
+type peerStart struct {
+	enabled bool
+	id      string
+	name    string
+	port    int
+}
+
+// applyPeer starts, restarts or stops the sharing listener for one settings
+// snapshot. It is called on every save and at start; see peerStart for why most
+// saves do nothing.
+func (a *App) applyPeer(settings config.Settings) {
+	want := peerStart{
+		enabled: settings.Peer.Enabled,
+		id:      strings.TrimSpace(settings.Peer.ID),
+		name:    strings.TrimSpace(settings.Peer.Name),
+		port:    settings.Peer.Port,
+	}
+	a.servicesMu.RLock()
+	previous := a.peerServer
+	started := a.peerStarted
+	a.servicesMu.RUnlock()
+	// Running() is part of the comparison: a listener whose Serve() returned is
+	// stopped, and the next save is the moment to try again rather than keep a
+	// dead one that the panel correctly reports as off.
+	if previous != nil && started != nil && *started == want && previous.Running() {
+		return
+	}
+	a.servicesMu.Lock()
+	a.peerServer = nil
+	a.peerStarted = nil
+	a.peerErr = nil
+	a.servicesMu.Unlock()
+	if previous != nil {
+		previous.Stop()
+	}
+	if !want.enabled {
+		return
+	}
+	// An installation that has never been paired has no identity yet. It is
+	// written here as well as on save, because a hand-edited blob that switches
+	// sharing on must not present a new identity on every launch.
+	if want.id == "" {
+		want.id = uuid.New().String()
+		if a.store != nil {
+			persisted := a.Settings()
+			persisted.Peer.ID = want.id
+			if err := a.sanitize(persisted).Save(a.store); err == nil {
+				a.settingsMu.Lock()
+				a.settings.Peer.ID = want.id
+				a.settingsMu.Unlock()
+			}
+		}
+	}
+	name := want.name
+	if name == "" {
+		if host, err := os.Hostname(); err == nil {
+			name = strings.TrimSpace(host)
+		}
+		if name == "" {
+			name = "KiChat"
+		}
+	}
+	server := peer.New(peer.Options{
+		Dir:      a.dataDir,
+		ID:       want.id,
+		Name:     name,
+		Version:  version.Version,
+		Port:     want.port,
+		Resolver: peerResolver{a},
+		Logf: func(format string, args ...any) {
+			if a.ctx != nil {
+				runtime.LogWarningf(a.ctx, format, args...)
+			}
+		},
+	})
+	if err := server.Start(); err != nil {
+		// Not fatal to the app: the panel shows the reason beside the switch, the
+		// same way a managed model that will not start reports on its own row.
+		a.servicesMu.Lock()
+		a.peerErr = err
+		a.servicesMu.Unlock()
+		if a.ctx != nil {
+			runtime.LogErrorf(a.ctx, "Peer-Listener starten: %v", err)
+		}
+		return
+	}
+	startedFrom := want
+	a.servicesMu.Lock()
+	a.peerServer = server
+	a.peerStarted = &startedFrom
+	a.servicesMu.Unlock()
+}
+
+// currentPeerServer is the running listener, or nil, with the start error beside
+// it so the panel can say why sharing is on but not listening.
+func (a *App) currentPeerServer() (*peer.Server, error) {
+	a.servicesMu.RLock()
+	defer a.servicesMu.RUnlock()
+	return a.peerServer, a.peerErr
+}
+
 func (a *App) shutdown(ctx context.Context) {
 	a.stopGateway()
+	// The sharing listener is stopped before the database closes: it answers from
+	// the settings snapshot and the secret store, and a request landing after the
+	// store is gone would fail in a goroutine nothing is watching.
+	a.servicesMu.Lock()
+	peerListener := a.peerServer
+	a.peerServer = nil
+	a.servicesMu.Unlock()
+	if peerListener != nil {
+		peerListener.Stop()
+	}
 	// Cancelling is not enough on its own: a turn that is between two writes would
 	// go on to write to a database that is about to be closed. The wait is short
 	// because it is a courtesy, not a guarantee — a tool call stuck in a syscall
@@ -458,6 +595,9 @@ func (a *App) finishInit() error {
 	a.servers = map[string]*rt.Server{}
 	a.turns = chat.NewTurnState()
 	a.rebuildServices(settings)
+	// Sharing is off unless the user turned it on, so this does nothing on most
+	// installs; see PeerSettings for why it ships that way.
+	a.applyPeer(settings)
 	// Callers own dbMu (init runs under initOnce, the unlock path holds it for the
 	// whole switch), so this only clears the state it was waiting on.
 	a.locked = false
@@ -1064,7 +1204,7 @@ type managedStatus struct {
 // so a reply that is streaming right now keeps its claim on its chat: Stop still
 // finds it and a second message is still refused.
 func (a *App) rebuildServices(settings config.Settings) {
-	registry := llm.NewRegistry(settings.Backends)
+	registry := llm.NewRegistry(settings.Backends, peer.ProviderFor)
 	chain := research.NewChain(a.store, research.Options{
 		ProviderOrder: settings.Search.ProviderOrder,
 		BraveAPIKey:   settings.Search.BraveAPIKey,

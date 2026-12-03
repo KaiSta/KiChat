@@ -859,6 +859,10 @@ func (e *Engine) consume(ctx context.Context, chatID, messageID string,
 		shown        int
 		reasoningBuf strings.Builder
 		lastFlush    = time.Now()
+		// queued marks a peer request that was told it is waiting. The first token that
+		// arrives is what ends that wait, and the line has to go with it: a "waiting for
+		// the peer" sentence beside text that is already streaming is a contradiction.
+		queued bool
 	)
 
 	flush := func(force bool) {
@@ -890,10 +894,21 @@ func (e *Engine) consume(ctx context.Context, chatID, messageID string,
 
 	for ev := range stream {
 		switch ev.Type {
+		case llm.EventQueued:
+			queued = true
+			e.emitQueued(chatID, ev.Text)
 		case llm.EventDelta:
+			if queued {
+				e.emitStatus(chatID, "idle")
+				queued = false
+			}
 			text += ev.Text
 			flush(false)
 		case llm.EventReasoning:
+			if queued {
+				e.emitStatus(chatID, "idle")
+				queued = false
+			}
 			reasoning += ev.Text
 			reasoningBuf.WriteString(ev.Text)
 			flush(false)
@@ -908,6 +923,12 @@ func (e *Engine) consume(ctx context.Context, chatID, messageID string,
 		case llm.EventError:
 			err = fmt.Errorf("%s", ev.Error)
 		}
+	}
+	// Whatever ends the wait ends it here too: a turn that fails before its first
+	// token (the peer went away, the model was unshared, the queue was full) must
+	// not leave "waiting for the peer" standing over an error.
+	if queued {
+		e.emitStatus(chatID, "idle")
 	}
 	flush(true)
 	return text, reasoning, calls, stats, usage, err

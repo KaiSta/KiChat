@@ -3,6 +3,7 @@
 import {main} from '../models';
 import {store} from '../models';
 import {chat} from '../models';
+import {peer} from '../models';
 import {gateway} from '../models';
 import {llm} from '../models';
 import {config} from '../models';
@@ -14,6 +15,8 @@ import {images} from '../models';
 export function ActiveGenerations():Promise<Array<string>>;
 
 export function AddAttachment(arg1:main.AttachmentInput):Promise<store.Attachment>;
+
+export function BeginPeerPairing():Promise<main.PeerStatus>;
 
 export function CancelHubDownload(arg1:string):Promise<main.HubDownload>;
 
@@ -38,6 +41,8 @@ export function DeleteChat(arg1:string):Promise<void>;
 export function DeleteCompaction(arg1:string,arg2:string):Promise<void>;
 
 export function DetectTerminal():Promise<main.TerminalStatus>;
+
+export function DiscoverPeers():Promise<Array<peer.Discovered>>;
 
 export function DismissSearchChallenge():Promise<void>;
 
@@ -76,6 +81,8 @@ export function GetImageCache():Promise<main.ImageCache>;
 export function GetImageStatus():Promise<main.ImageStatus>;
 
 export function GetModelCheckStatus():Promise<main.ModelCheckStatus>;
+
+export function GetPeerStatus():Promise<main.PeerStatus>;
 
 export function GetPromptVariables():Promise<Array<main.PromptVariable>>;
 
@@ -127,6 +134,8 @@ export function OpenExternal(arg1:string):Promise<void>;
 
 export function OpenProjectTerminal(arg1:string):Promise<void>;
 
+export function PairPeer(arg1:string,arg2:string,arg3:string):Promise<main.PeerStatus>;
+
 export function PauseHubDownload(arg1:string):Promise<main.HubDownload>;
 
 export function PickFiles():Promise<Array<string>>;
@@ -148,6 +157,8 @@ export function PickSaveFolder():Promise<string>;
 export function PickUpscalerBinary(arg1:string):Promise<string>;
 
 export function PreviewSystemPrompt(arg1:string):Promise<string>;
+
+export function ProbePeer(arg1:string):Promise<peer.Remote>;
 
 export function ProjectFileChanges(arg1:string):Promise<Array<main.FileChange>>;
 
@@ -180,6 +191,8 @@ export function ResumeHubDownload(arg1:string):Promise<main.HubDownload>;
 export function RevertFileChange(arg1:string,arg2:string):Promise<void>;
 
 export function RevokeChatConsent(arg1:string,arg2:string):Promise<main.ChatConsent>;
+
+export function RevokePeerGuest(arg1:string):Promise<void>;
 
 export function SaveAttachmentAs(arg1:string):Promise<string>;
 

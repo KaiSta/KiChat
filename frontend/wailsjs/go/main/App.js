@@ -10,6 +10,10 @@ export function AddAttachment(arg1) {
   return window['go']['main']['App']['AddAttachment'](arg1);
 }
 
+export function BeginPeerPairing() {
+  return window['go']['main']['App']['BeginPeerPairing']();
+}
+
 export function CancelHubDownload(arg1) {
   return window['go']['main']['App']['CancelHubDownload'](arg1);
 }
@@ -56,6 +60,10 @@ export function DeleteCompaction(arg1, arg2) {
 
 export function DetectTerminal() {
   return window['go']['main']['App']['DetectTerminal']();
+}
+
+export function DiscoverPeers() {
+  return window['go']['main']['App']['DiscoverPeers']();
 }
 
 export function DismissSearchChallenge() {
@@ -132,6 +140,10 @@ export function GetImageStatus() {
 
 export function GetModelCheckStatus() {
   return window['go']['main']['App']['GetModelCheckStatus']();
+}
+
+export function GetPeerStatus() {
+  return window['go']['main']['App']['GetPeerStatus']();
 }
 
 export function GetPromptVariables() {
@@ -234,6 +246,10 @@ export function OpenProjectTerminal(arg1) {
   return window['go']['main']['App']['OpenProjectTerminal'](arg1);
 }
 
+export function PairPeer(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PairPeer'](arg1, arg2, arg3);
+}
+
 export function PauseHubDownload(arg1) {
   return window['go']['main']['App']['PauseHubDownload'](arg1);
 }
@@ -276,6 +292,10 @@ export function PickUpscalerBinary(arg1) {
 
 export function PreviewSystemPrompt(arg1) {
   return window['go']['main']['App']['PreviewSystemPrompt'](arg1);
+}
+
+export function ProbePeer(arg1) {
+  return window['go']['main']['App']['ProbePeer'](arg1);
 }
 
 export function ProjectFileChanges(arg1) {
@@ -340,6 +360,10 @@ export function RevertFileChange(arg1, arg2) {
 
 export function RevokeChatConsent(arg1, arg2) {
   return window['go']['main']['App']['RevokeChatConsent'](arg1, arg2);
+}
+
+export function RevokePeerGuest(arg1) {
+  return window['go']['main']['App']['RevokePeerGuest'](arg1);
 }
 
 export function SaveAttachmentAs(arg1) {

@@ -28,6 +28,11 @@ func settingsWithEveryContainerFilled() Settings {
 		{Name: "second"},
 	}
 	s.Search.ProviderOrder = []string{"brave", "duckduckgo"}
+	// The sharing section's two lists: the allowlist this instance offers and the
+	// guests that paired with it. Both are written while a snapshot may be
+	// marshalled, so both have to be copied.
+	s.Peer.Shared = []string{"llamacpp/qwen3-8b"}
+	s.Peer.Guests = []PeerGuest{{ID: "guest-1", Name: "Laptop"}}
 	s.Runtime.ModelDirs = []string{"/models", "/more"}
 	s.Runtime.Models = map[string]ManagedModel{"one": {
 		Enabled: true, ModelPath: "/models/a.gguf",
@@ -115,7 +120,7 @@ func TestCloneSharesNothingWithTheOriginal(t *testing.T) {
 	// The number of containers the value holds, counted: a walk that stopped matching — a
 	// renamed field, a struct that is no longer reached — would otherwise pass without
 	// having looked at anything. Move it together with the fixture when the schema gains one.
-	const containers = 13
+	const containers = 15
 	if walked != containers {
 		t.Errorf("walked %d containers, want %d: the fixture, this number and Clone() have to "+
 			"move together when the schema gains a map or a slice", walked, containers)
