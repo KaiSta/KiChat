@@ -140,7 +140,10 @@ export function ChatView() {
     useShallow((s) => (s.activeChatId ? s.queued[s.activeChatId] : undefined) ?? NO_QUEUE),
   )
   const phase = useStore((s) => (s.activeChatId ? s.phase[s.activeChatId] : undefined))
-  const phaseWaitMs = useStore((s) => (s.activeChatId ? (s.phaseWaitMs[s.activeChatId] ?? 0) : 0))
+  	const phaseWaitMs = useStore((s) => (s.activeChatId ? (s.phaseWaitMs[s.activeChatId] ?? 0) : 0))
+	// How many requests are ahead of this one, when the phase is a queue. It is a
+	// reading from the backend rather than a number this window counts.
+	const phaseAhead = useStore((s) => (s.activeChatId ? (s.phaseAhead[s.activeChatId] ?? '') : ''))
   const send = useStore((s) => s.send)
   const stop = useStore((s) => s.stop)
   const toast = useStore((s) => s.toast)
@@ -654,11 +657,13 @@ export function ChatView() {
                       ? t('chat.paced', {
                           seconds: formatNumber(Math.max(1, Math.round(phaseWaitMs / 1000))),
                         })
-                      : phase === 'spread'
-                        ? t('chat.spread', {
-                            seconds: formatNumber(Math.max(1, Math.round(phaseWaitMs / 1000))),
-                          })
-                        : phase}
+                      							: phase === 'spread'
+							  ? t('chat.spread', {
+								  seconds: formatNumber(Math.max(1, Math.round(phaseWaitMs / 1000))),
+								})
+							  : phase === 'peerQueued'
+							    ? t('chat.peerQueued', { count: phaseAhead })
+							    : phase}
           </div>
         )}
 

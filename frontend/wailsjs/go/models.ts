@@ -509,6 +509,62 @@ export namespace config {
 		    return a;
 		}
 	}
+	export class PeerGuest {
+	    id: string;
+	    name: string;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PeerGuest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	export class PeerSettings {
+	    enabled: boolean;
+	    name: string;
+	    id: string;
+	    port: number;
+	    shared?: string[];
+	    guests?: PeerGuest[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PeerSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.name = source["name"];
+	        this.id = source["id"];
+	        this.port = source["port"];
+	        this.shared = source["shared"];
+	        this.guests = this.convertValues(source["guests"], PeerGuest);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class PromptPreset {
 	    id: string;
 	    name: string;
@@ -671,6 +727,7 @@ export namespace config {
 	    imageProfiles?: ImageProfile[];
 	    autoApprove: AutoApproveSettings;
 	    updates: UpdateSettings;
+	    peer: PeerSettings;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -703,6 +760,7 @@ export namespace config {
 	        this.imageProfiles = this.convertValues(source["imageProfiles"], ImageProfile);
 	        this.autoApprove = this.convertValues(source["autoApprove"], AutoApproveSettings);
 	        this.updates = this.convertValues(source["updates"], UpdateSettings);
+	        this.peer = this.convertValues(source["peer"], PeerSettings);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -853,6 +911,7 @@ export namespace llm {
 	    baseUrl: string;
 	    apiKey: string;
 	    enabled: boolean;
+	    pin?: string;
 	    digest: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -867,6 +926,7 @@ export namespace llm {
 	        this.baseUrl = source["baseUrl"];
 	        this.apiKey = source["apiKey"];
 	        this.enabled = source["enabled"];
+	        this.pin = source["pin"];
 	        this.digest = source["digest"];
 	    }
 	}
@@ -1744,6 +1804,80 @@ export namespace main {
 	        this.reason = source["reason"];
 	    }
 	}
+	export class PeerSharedModel {
+	    ref: string;
+	    backend: string;
+	    model: string;
+	    available: boolean;
+	    loaded: boolean;
+	    contextLimit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PeerSharedModel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ref = source["ref"];
+	        this.backend = source["backend"];
+	        this.model = source["model"];
+	        this.available = source["available"];
+	        this.loaded = source["loaded"];
+	        this.contextLimit = source["contextLimit"];
+	    }
+	}
+	export class PeerStatus {
+	    enabled: boolean;
+	    running: boolean;
+	    name: string;
+	    id: string;
+	    port: number;
+	    addresses: string[];
+	    fingerprint: string;
+	    pairingCode?: string;
+	    pairingExpiresAt?: number;
+	    shared: PeerSharedModel[];
+	    guests: config.PeerGuest[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PeerStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.running = source["running"];
+	        this.name = source["name"];
+	        this.id = source["id"];
+	        this.port = source["port"];
+	        this.addresses = source["addresses"];
+	        this.fingerprint = source["fingerprint"];
+	        this.pairingCode = source["pairingCode"];
+	        this.pairingExpiresAt = source["pairingExpiresAt"];
+	        this.shared = this.convertValues(source["shared"], PeerSharedModel);
+	        this.guests = this.convertValues(source["guests"], config.PeerGuest);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class PromptVariable {
 	    name: string;
 	    key: string;
@@ -2004,6 +2138,51 @@ export namespace main {
 	        this.error = source["error"];
 	        this.unsupported = source["unsupported"];
 	        this.size = source["size"];
+	        this.version = source["version"];
+	    }
+	}
+
+}
+
+export namespace peer {
+	
+	export class Discovered {
+	    id: string;
+	    name: string;
+	    address: string;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Discovered(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.address = source["address"];
+	        this.version = source["version"];
+	    }
+	}
+	export class Remote {
+	    address: string;
+	    fingerprint: string;
+	    wire: number;
+	    id: string;
+	    name: string;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Remote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.address = source["address"];
+	        this.fingerprint = source["fingerprint"];
+	        this.wire = source["wire"];
+	        this.id = source["id"];
+	        this.name = source["name"];
 	        this.version = source["version"];
 	    }
 	}

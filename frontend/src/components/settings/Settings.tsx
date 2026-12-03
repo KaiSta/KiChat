@@ -5,6 +5,7 @@ import { GeneralTab } from './GeneralTab'
 import { BackendsTab } from './BackendsTab'
 import { ImagesTab } from './ImagesTab'
 import { PromptTab } from './PromptTab'
+import { PeersTab } from './PeersTab'
 import { CodingTab } from './CodingTab'
 import { ResearchTab } from './ResearchTab'
 import { PayloadTab } from './PayloadTab'
@@ -22,6 +23,7 @@ type Tab =
   | 'research'
   | 'context'
   | 'payload'
+  | 'peers'
   | 'data'
 
 export function Settings() {
@@ -88,6 +90,9 @@ export function Settings() {
     // Next to the chat backends, because it is the other server a user has to run
     // themselves — but a tab of its own, because the setup does not fit beside one.
     { id: 'images', label: t('settings.images') },
+    // Next to the backends, because it is the same models seen from the other side:
+    // this is what another instance may use, and what this one may borrow.
+    { id: 'peers', label: t('settings.peers') },
     { id: 'prompt', label: t('settings.prompt') },
     // Beside the prompts rather than with the general settings: this is what the coding
     // mode's tools may do unasked, which is the other half of how a project chat behaves.
@@ -149,6 +154,7 @@ export function Settings() {
           {tab === 'research' && <ResearchTab draft={draft} patch={patch} />}
           {tab === 'context' && <ContextTab draft={draft} patch={patch} />}
           {tab === 'payload' && <PayloadTab draft={draft} patch={patch} />}
+          {tab === 'peers' && <PeersTab draft={draft} patch={patch} />}
           {tab === 'data' && <DataTab />}
         </div>
       </div>

@@ -14,6 +14,7 @@ import (
 	"kichat/internal/images"
 	ilang "kichat/internal/lang"
 	"kichat/internal/llm"
+	"kichat/internal/peer"
 	"kichat/internal/secret"
 	"kichat/internal/store"
 )
@@ -127,6 +128,104 @@ type Settings struct {
 	// cheap and silent — one unauthenticated request a day, no account, nothing about the
 	// user sent — with a switch in Settings -> About for anyone who disagrees.
 	Updates UpdateSettings `json:"updates"`
+	// Peer is what this instance offers to other KiChat instances on the network,
+	// and who may use it. It ships off: listening on an interface is the one thing
+	// in this app that another machine can reach, and an install that starts out
+	// silent about it is an install whose first surprise is a port somebody did not
+	// open.
+	Peer PeerSettings `json:"peer"`
+}
+
+// PeerSettings is the sharing side of the peer feature: the models this instance
+// offers, its identity on the network, and the guests that have paired with it.
+//
+// The guest side is not here: a paired host is a backend entry like any other,
+// because that is what it is — one more provider in the picker — and putting it
+// somewhere else would mean a second place that decides which models exist.
+type PeerSettings struct {
+	// Enabled starts the listener. Nothing listens while it is off, and switching
+	// it off stops the listener immediately rather than at the next launch.
+	Enabled bool `json:"enabled"`
+	// Name is what a guest sees in its picker. Empty means the machine's hostname,
+	// read when the listener starts rather than stored — a laptop that is renamed
+	// should not go on advertising the old name.
+	Name string `json:"name"`
+	// ID is this instance's stable identity. It is generated the first time sharing
+	// is switched on and never edited in the panel: a guest stores it with the
+	// pairing, and a value that changed would look like a different machine.
+	ID string `json:"id"`
+	// Port is the listener's port. It is carried in the pairing and advertised over
+	// mDNS, so a non-default one still works.
+	Port int `json:"port"`
+	// Shared is the allowlist, as "backend/model" references. It is a list of models
+	// rather than of backends because that is the decision a person makes: lending
+	// one model on a card that holds it is a different act from lending everything
+	// a server can load.
+	Shared []string `json:"shared,omitempty"`
+	// Guests are the paired instances. Their tokens are not here — they live in the
+	// secret store, under a name derived from the id, exactly like a backend key.
+	Guests []PeerGuest `json:"guests,omitempty"`
+}
+
+// PeerGuest is one paired instance, as the host lists it.
+type PeerGuest struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt int64  `json:"createdAt"` // Unix seconds, 0 when unknown
+}
+
+// DefaultPeerSettings is the sharing section an installation starts with.
+func DefaultPeerSettings() PeerSettings {
+	return PeerSettings{Port: peer.DefaultPort}
+}
+
+// PeerGuestTokenName is the secret-store name a guest's token lives under. It is
+// spelled like a backend key's name for the same reason: one place decides how a
+// credential is addressed, and the settings blob never holds one.
+func PeerGuestTokenName(id string) string { return "peer-guest:" + strings.TrimSpace(id) }
+
+// normalisePeer repairs the sharing section: a port outside the range, duplicate
+// or empty entries, and a guest named twice. Nothing is generated here — a
+// normalise runs while loading a blob and in tests, and an identity minted on
+// every load would be a new peer each launch.
+func normalisePeer(p *PeerSettings) {
+	p.Name = strings.TrimSpace(p.Name)
+	p.ID = strings.TrimSpace(p.ID)
+	if p.Port < 1 || p.Port > 65535 {
+		p.Port = peer.DefaultPort
+	}
+	shared := make([]string, 0, len(p.Shared))
+	seen := make(map[string]bool, len(p.Shared))
+	for _, ref := range p.Shared {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || seen[ref] {
+			continue
+		}
+		if _, ok := llm.ParseRef(ref); !ok {
+			continue
+		}
+		seen[ref] = true
+		shared = append(shared, ref)
+	}
+	if len(shared) == 0 {
+		shared = nil
+	}
+	p.Shared = shared
+	guests := make([]PeerGuest, 0, len(p.Guests))
+	seenGuests := make(map[string]bool, len(p.Guests))
+	for _, guest := range p.Guests {
+		guest.ID = strings.TrimSpace(guest.ID)
+		guest.Name = strings.TrimSpace(guest.Name)
+		if guest.ID == "" || seenGuests[guest.ID] {
+			continue
+		}
+		seenGuests[guest.ID] = true
+		guests = append(guests, guest)
+	}
+	if len(guests) == 0 {
+		guests = nil
+	}
+	p.Guests = guests
 }
 
 // UpdateSettings is the app's own release check: whether it looks on its own, and when
@@ -1662,6 +1761,7 @@ func Default() Settings {
 			// On, once a day, and nothing checked yet: see UpdateSettings.
 			CheckDaily: true,
 		},
+		Peer:                DefaultPeerSettings(),
 		DefaultSystemPrompt: PromptBody(PresetResearch, LangEnglish),
 		PromptPresets:       DefaultPresets(LangEnglish), // Both modes name a prompt from the list above, so everything a conversation can start
 		// on is one of the named prompts the settings view shows.
@@ -1792,6 +1892,8 @@ func (s Settings) Clone() Settings {
 	out.PromptPresets = cloneSlice(s.PromptPresets)
 	out.HiddenModels = cloneSlice(s.HiddenModels)
 	out.ImageProfiles = cloneSlice(s.ImageProfiles)
+	out.Peer.Shared = cloneSlice(s.Peer.Shared)
+	out.Peer.Guests = cloneSlice(s.Peer.Guests)
 	out.Search.ProviderOrder = cloneSlice(s.Search.ProviderOrder)
 	out.Runtime.ModelDirs = cloneSlice(s.Runtime.ModelDirs)
 	if s.ModelOverrides != nil {
@@ -1888,6 +1990,7 @@ func (s *Settings) normalise() {
 	if strings.TrimSpace(s.Images.BaseURL) == "" {
 		s.Images.BaseURL = DefaultImageBaseURL
 	}
+	normalisePeer(&s.Peer)
 	// A crawled or hand-edited blob can carry a size or a step count no local
 	// machine should be asked for; clamping here means the request builder never
 	// has to trust the stored number.

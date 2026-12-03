@@ -157,6 +157,19 @@ func (e *Engine) emitStatus(chatID, phase string) {
 	e.Emit(events.Status, map[string]any{"chatId": chatID, "phase": phase})
 }
 
+// emitQueued reports a request waiting behind another on the backend, and how
+// many are ahead of it.
+//
+// The count travels beside the phase rather than inside it: a phase is a word the
+// window translates, and "peerQueued:2" is not a word. It is a string because it
+// arrives as the backend's own reading and nothing here does arithmetic on it.
+func (e *Engine) emitQueued(chatID, ahead string) {
+	if e.Emit == nil {
+		return
+	}
+	e.Emit(events.Status, map[string]any{"chatId": chatID, "phase": "peerQueued", "ahead": ahead})
+}
+
 func (e *Engine) emit(name string, payload any) {
 	if e.Emit != nil {
 		e.Emit(name, payload)

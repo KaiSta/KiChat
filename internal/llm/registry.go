@@ -41,10 +41,19 @@ func newCustomProvider(id, name, baseURL, apiKey string) *openAICompatProvider {
 type BackendConfig struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
-	Kind    string `json:"kind"` // lmstudio | ollama | custom | deepseek | mistral | nvidia | groq | llamacpp
+	Kind    string `json:"kind"` // lmstudio | ollama | custom | deepseek | mistral | nvidia | groq | llamacpp | mlx | peer
 	BaseURL string `json:"baseUrl"`
 	APIKey  string `json:"apiKey"`
 	Enabled bool   `json:"enabled"`
+	// Pin is the fingerprint of a peer's certificate, as the user confirmed it
+	// during pairing. It is public data — the value identifies the host and
+	// protects nothing by itself — which is why it lives here rather than in the
+	// secret store beside the token.
+	//
+	// Empty for every kind but `peer`, and for a peer it is not optional: a
+	// self-signed certificate with nothing pinned is no authentication at all, so
+	// a peer entry without one is refused rather than trusted.
+	Pin string `json:"pin,omitempty"`
 	// Digest asks for oversized tool results on this backend to be condensed before
 	// this backend's model reads them (config.DigestSettings names the model).
 	//
@@ -98,6 +107,17 @@ type HealthStatus struct {
 	Models  int    `json:"models"`
 }
 
+// KindFactory builds a provider for a backend kind this package does not
+// implement itself. It returns nil for a kind it does not own, so several can be
+// offered without any of them having to know the others.
+//
+// The peer backend is why it exists. Its implementation lives in
+// internal/peer, which imports this package for the provider interface and the
+// request vocabulary — so this package cannot import it back. A factory handed
+// in at construction keeps the dependency pointing one way, and a test can pass
+// its own without the real package being involved.
+type KindFactory func(BackendConfig) Provider
+
 // Registry owns the configured providers and a short-lived catalogue of every
 // model across all of them.
 type Registry struct {
@@ -106,13 +126,15 @@ type Registry struct {
 	configs   []BackendConfig
 	catalog   []ModelInfo
 	catalogAt time.Time
+	kinds     []KindFactory
 }
 
 const catalogTTL = 30 * time.Second
 
-// NewRegistry builds providers from configuration.
-func NewRegistry(configs []BackendConfig) *Registry {
-	r := &Registry{}
+// NewRegistry builds providers from configuration. The factories are asked about
+// every kind this package's own switch does not handle; see KindFactory.
+func NewRegistry(configs []BackendConfig, kinds ...KindFactory) *Registry {
+	r := &Registry{kinds: kinds}
 	r.Reconfigure(configs)
 	return r
 }
@@ -184,6 +206,17 @@ func (r *Registry) Reconfigure(configs []BackendConfig) {
 			providers = append(providers, newLlamaCppProvider(c.ID, c.Name, c.BaseURL, c.APIKey))
 		case "mlx":
 			providers = append(providers, newMLXProvider(c.ID, c.Name, c.BaseURL, c.APIKey))
+		default:
+			// A kind this package does not own, e.g. `peer`. A factory answers nil
+			// for anything it does not build, which is what a peer without a pinned
+			// key is: it could only speak TLS to a certificate it has no way to
+			// recognise, and building it would be trusting it.
+			for _, build := range r.kinds {
+				if p := build(c); p != nil {
+					providers = append(providers, p)
+					break
+				}
+			}
 		}
 	}
 	// Only a provider whose configuration still names the deployment the measurement

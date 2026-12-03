@@ -206,8 +206,14 @@ interface State {
    * chatId -> how long the current phase is waiting, in ms, for the phases that carry
    * a duration. Zero for every other phase, including the ones that are merely set.
    */
-  phaseWaitMs: Record<string, number>
-  toasts: Toast[]
+  	phaseWaitMs: Record<string, number>
+	/**
+	 * chatId -> how many requests are ahead of this one on the backend, for the phase
+	 * that names a queue (`peerQueued`). Empty for every other phase, for the same
+	 * reason the wait is: it belongs to the phase it arrived with.
+	 */
+	phaseAhead: Record<string, string>
+	toasts: Toast[]
 
   /**
    * Model to use for the *next* message only, leaving the chat's default
@@ -396,8 +402,9 @@ export const useStore = create<State>((set, get) => {
     fileChanges: {},
     running: {},
     queued: {},
-    phase: {},
-    phaseWaitMs: {},
+    		phase: {},
+		phaseWaitMs: {},
+		phaseAhead: {},
     toasts: [],
     nextModel: null,
 
@@ -1032,15 +1039,16 @@ function wireEvents(
     }
   })
 
-  on<{ chatId: string; phase: string; waitMs?: number }>(EV.status, (p) => {
-    if (p.chatId !== active()) return
-    set((s) => ({
-      phase: { ...s.phase, [p.chatId]: p.phase },
-      // The wait belongs to the phase it arrived with: a later phase that names
-      // none must not keep showing a stale number beside different words.
-      phaseWaitMs: { ...s.phaseWaitMs, [p.chatId]: p.waitMs ?? 0 },
-    }))
-  })
+  	on<{ chatId: string; phase: string; waitMs?: number; ahead?: string }>(EV.status, (p) => {
+		if (p.chatId !== active()) return
+		set((s) => ({
+			phase: { ...s.phase, [p.chatId]: p.phase },
+			// The wait belongs to the phase it arrived with: a later phase that names
+			// none must not keep showing a stale number beside different words.
+			phaseWaitMs: { ...s.phaseWaitMs, [p.chatId]: p.waitMs ?? 0 },
+			phaseAhead: { ...s.phaseAhead, [p.chatId]: p.ahead ?? '' },
+		}))
+	})
 
   on<{ chatId: string; budget: chat.ContextBudget }>(EV.budget, (p) => {
     if (p.chatId !== active()) return

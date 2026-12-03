@@ -8,6 +8,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -106,6 +107,18 @@ func (a *App) SaveSettings(s config.Settings) (config.Settings, error) {
 	// last sweep would otherwise put every hidden model back into the picker on the
 	// next unrelated save.
 	s.HiddenModels = recorded.HiddenModels
+	// The paired guests and this instance's peer identity are written outside this
+	// form — by the listener when a guest redeems a code — so a draft that predates
+	// that pairing must not put the old list back. The id is not editable in the
+	// panel either, and an installation that has just switched sharing on gets one
+	// here, once, rather than a new identity on every launch.
+	s.Peer.Guests = recorded.Peer.Guests
+	if strings.TrimSpace(s.Peer.ID) == "" {
+		s.Peer.ID = recorded.Peer.ID
+	}
+	if s.Peer.Enabled && strings.TrimSpace(s.Peer.ID) == "" {
+		s.Peer.ID = uuid.New().String()
+	}
 	// The time of the last release check is the app's record in the same way: a draft
 	// read before one would otherwise put the older time back and make the next start
 	// ask GitHub again. The switch beside it is the draft's, because that is a control.
@@ -141,8 +154,15 @@ func (a *App) SaveSettings(s config.Settings) (config.Settings, error) {
 	a.settingsMu.Lock()
 	a.settings = s
 	a.settingsMu.Unlock()
+	// The guest list in a saved draft is the recorded one, but a save is still a
+	// settings change: the listener's cached tokens are rebuilt from the new
+	// snapshot rather than carried across it.
+	a.invalidatePeerTokens()
 	a.rebuildServices(s)
 	a.applyGateway()
+	// Sharing is applied by a save like every other switch here: turning it on starts
+	// the listener now, and turning it off stops it now.
+	a.applyPeer(s)
 	// Saving is also what applies this switch, in both directions: without it, turning
 	// the daily check on would wait for the next start to show its badge, and turning it
 	// off would leave a look already under way in place. A check that is off, or not due,
