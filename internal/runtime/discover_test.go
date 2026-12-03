@@ -129,7 +129,7 @@ func TestScanModelFolderFindsTheGgufsAndSkipsTheProjectors(t *testing.T) {
 		t.Fatalf("sizes wrong: %+v", scan.Files)
 	}
 	for _, f := range scan.Files {
-		if isProjector(f.Name) {
+		if IsProjector(f.Name) {
 			t.Errorf("a projector was offered as a model: %+v", f)
 		}
 	}

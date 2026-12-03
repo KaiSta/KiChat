@@ -1081,6 +1081,11 @@ func (a *App) PickManagedModelFile(title string) (string, error) {
 // straight into the text box — is offered too, so no stored settings loses the folder
 // it names. A folder the user picked that is also one of LM Studio's stays one entry,
 // under the name the user gave it.
+//
+// The model store's own folder comes last, as `FolderStore`: it is where a Hub download
+// lands and what `defaultModelDir()` falls back to, so the field and the row name one
+// path. It is reported as it is rather than assumed, because the first install makes it
+// and not the launch (documentation/STORE.md §3).
 func (a *App) ModelFolders() []rt.ModelFolder {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -1097,8 +1102,8 @@ func (a *App) ModelFolders() []rt.ModelFolder {
 			dirs = append([]string{chosen}, dirs...)
 		}
 	}
-	folders := make([]rt.ModelFolder, 0, len(dirs)+4)
-	listed := make(map[string]bool, len(dirs)+4)
+	folders := make([]rt.ModelFolder, 0, len(dirs)+5)
+	listed := make(map[string]bool, len(dirs)+5)
 	for _, dir := range dirs {
 		dir = strings.TrimSpace(dir)
 		if dir == "" || listed[dir] {
@@ -1113,6 +1118,17 @@ func (a *App) ModelFolders() []rt.ModelFolder {
 		}
 		listed[folder.Path] = true
 		folders = append(folders, folder)
+	}
+	// Without a data directory there is no folder to name: `hubDownloadDir` would be a
+	// path relative to the working directory, which is not where anything is saved.
+	if a.dataDir != "" {
+		if store := a.hubDownloadDir(); !listed[store] {
+			folders = append(folders, rt.ModelFolder{
+				Path:   store,
+				Kind:   rt.FolderStore,
+				Exists: rt.IsDir(store),
+			})
+		}
 	}
 	return folders
 }
@@ -1144,13 +1160,18 @@ func (a *App) PickModelFolder(title string) (string, error) {
 }
 
 // defaultModelDir is the folder to look in when nothing was chosen: the first
-// remembered folder that is actually there, and failing that the first place LM
-// Studio keeps models.
+// remembered folder that is actually there, then the first place LM Studio keeps models,
+// and last the model store's own folder.
 //
 // A remembered folder wins because the row offers it: it is the head of the chips,
 // and it is what the empty field's placeholder names. Falling back to LM Studio's
 // directory instead would make the panel say one folder and scan another, which is
 // the one way an empty field can lie about which models are being listed.
+//
+// The store's folder is last and only when it is there (documentation/STORE.md §3): it is
+// the path `StartHubDownload` saves to, so a model downloaded from the Hub is one the
+// empty field has to scan without the user being sent to a folder picker first — and one
+// the user has never downloaded anything into leaves no empty directory to name.
 func (a *App) defaultModelDir() string {
 	settings := a.Settings()
 	for _, dir := range settings.Runtime.ModelDirs {
@@ -1158,13 +1179,16 @@ func (a *App) defaultModelDir() string {
 			return dir
 		}
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, folder := range rt.LMStudioFolders(home) {
+			if folder.Exists {
+				return folder.Path
+			}
+		}
 	}
-	for _, folder := range rt.LMStudioFolders(home) {
-		if folder.Exists {
-			return folder.Path
+	if a.dataDir != "" {
+		if store := a.hubDownloadDir(); rt.IsDir(store) {
+			return store
 		}
 	}
 	return ""

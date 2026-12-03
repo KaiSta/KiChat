@@ -9,8 +9,8 @@ import (
 	rt "kichat/internal/runtime"
 )
 
-// customFolder finds one of the folders the row offers, by path.
-func customFolder(folders []rt.ModelFolder, path string) (rt.ModelFolder, bool) {
+// folderAt finds one of the folders the row offers, by path.
+func folderAt(folders []rt.ModelFolder, path string) (rt.ModelFolder, bool) {
 	for _, f := range folders {
 		if f.Path == path {
 			return f, true
@@ -65,7 +65,7 @@ func TestPickingASecondFolderRemembersTheFirst(t *testing.T) {
 		positions[f.Path] = i
 	}
 	for _, dir := range []string{first, second} {
-		f, ok := customFolder(folders, dir)
+		f, ok := folderAt(folders, dir)
 		if !ok {
 			t.Fatalf("folder %s is not offered at all: %+v", dir, folders)
 		}
@@ -92,7 +92,7 @@ func TestTheFolderInUseIsOfferedEvenWhenTheListIsEmpty(t *testing.T) {
 	settings.Runtime.ModelDir = dir
 	a := newSettingsTestApp(t, settings, t.TempDir())
 
-	if _, ok := customFolder(a.ModelFolders(), dir); !ok {
+	if _, ok := folderAt(a.ModelFolders(), dir); !ok {
 		t.Errorf("the folder in use is not offered: %+v", a.ModelFolders())
 	}
 
@@ -123,12 +123,42 @@ func TestARememberedFolderThatIsGoneIsStillNamed(t *testing.T) {
 	settings.Runtime.ModelDirs = []string{dir}
 	a := newSettingsTestApp(t, settings, t.TempDir())
 
-	f, ok := customFolder(a.ModelFolders(), dir)
+	f, ok := folderAt(a.ModelFolders(), dir)
 	if !ok {
 		t.Fatalf("the remembered folder was dropped: %+v", a.ModelFolders())
 	}
 	if f.Exists {
 		t.Errorf("folder %s reported as there, want the missing reading", dir)
+	}
+}
+
+// TestAnEmptyFieldFindsTheStoresOwnFolder: a model downloaded from the Hub lands in
+// `<dataDir>/models`, a folder nothing else on the machine names — not the remembered
+// list, not LM Studio's. The empty field has to resolve to it, or a freshly installed
+// model is one the user can only reach by typing a path they were never shown.
+//
+// The home directory is emptied because LM Studio's folder is the fallback this one sits
+// behind, and reading the filesystem of whoever runs the suite is the one thing a test
+// must not do: with a real `~/.lmstudio` the order could not be observed at all.
+func TestAnEmptyFieldFindsTheStoresOwnFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	a := newSettingsTestApp(t, config.Default(), t.TempDir())
+	a.dataDir = t.TempDir()
+
+	// Before the store has downloaded anything there is no folder to name: answering one
+	// would put a path in the empty field whose scan can only fail.
+	if got := a.defaultModelDir(); got != "" {
+		t.Fatalf("fallback folder = %q, want none before the store has saved anything", got)
+	}
+
+	store := a.hubDownloadDir()
+	if err := os.MkdirAll(filepath.Join(store, "org", "repo"), 0o755); err != nil {
+		t.Fatalf("make the store folder: %v", err)
+	}
+	if got := a.defaultModelDir(); got != store {
+		t.Errorf("fallback folder = %q, want the store's own (%q)", got, store)
 	}
 }
 
@@ -145,5 +175,73 @@ func TestAnEmptyFieldUsesTheRememberedLibrary(t *testing.T) {
 
 	if got := a.defaultModelDir(); got != library {
 		t.Errorf("fallback folder = %q, want the first remembered folder that is there (%q)", got, library)
+	}
+}
+
+// TestTheStoresOwnFolderIsOfferedLast: a model downloaded from the Hub lands in
+// `<dataDir>/models`, which the empty field already scans — so the row has to offer the
+// same path, or the field names a folder no chip can click and the only way back to a
+// downloaded model is to type a data directory the user was never shown. It comes last,
+// after LM Studio's, so a machine whose models are there is untouched, and its reading is
+// the truth: the first install makes the folder, not the launch.
+func TestTheStoresOwnFolderIsOfferedLast(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	a := newSettingsTestApp(t, config.Default(), t.TempDir())
+	a.dataDir = t.TempDir()
+	store := a.hubDownloadDir()
+
+	folders := a.ModelFolders()
+	f, ok := folderAt(folders, store)
+	if !ok {
+		t.Fatalf("the store's folder is not offered at all: %+v", folders)
+	}
+	if f.Kind != rt.FolderStore {
+		t.Errorf("store folder kind = %q, want %q", f.Kind, rt.FolderStore)
+	}
+	if f.Exists {
+		t.Errorf("store folder %s reported as there before the first install", store)
+	}
+	if last := folders[len(folders)-1]; last.Path != store {
+		t.Errorf("the row ends with %q, want the store's folder last (%q)", last.Path, store)
+	}
+
+	// The first install makes it, and the same call now says so — which is what turns the
+	// entry into a chip.
+	if err := os.MkdirAll(filepath.Join(store, "org", "repo"), 0o755); err != nil {
+		t.Fatalf("make the store folder: %v", err)
+	}
+	f, ok = folderAt(a.ModelFolders(), store)
+	if !ok || !f.Exists {
+		t.Errorf("store folder after the first install = %+v (found %v), want it there", f, ok)
+	}
+}
+
+// TestAStoreFolderTheUserPickedStaysTheirOwn: the store's folder is one entry whatever
+// else names it. A user who picked it in the dialog has it in the remembered list, and a
+// second entry for the same path would be the same folder under two names — one of them
+// the `custom` chip that offers a forget button which could not make it go away.
+func TestAStoreFolderTheUserPickedStaysTheirOwn(t *testing.T) {
+	dataDir := t.TempDir()
+	store := filepath.Join(dataDir, "models")
+	settings := config.Default()
+	settings.Runtime.ModelDir = store
+	settings.Runtime.ModelDirs = []string{store}
+	a := newSettingsTestApp(t, settings, t.TempDir())
+	a.dataDir = dataDir
+
+	offered := 0
+	for _, f := range a.ModelFolders() {
+		if f.Path != store {
+			continue
+		}
+		offered++
+		if f.Kind != rt.FolderCustom {
+			t.Errorf("store folder kind = %q, want it under the user's own name (%q)", f.Kind, rt.FolderCustom)
+		}
+	}
+	if offered != 1 {
+		t.Errorf("the store's folder is offered %d times, want once", offered)
 	}
 }

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 // The bound bridge is imported under a different name because this file exports the
 // component called App; `Api.PickProjectFolder` reads as the binding it is.
-import { modelLabel, timeAgo, App as Api, type store as storeTypes } from './lib/api'
+import { formatNumber, modelLabel, timeAgo, App as Api, type store as storeTypes } from './lib/api'
 import { LANGS } from './lib/i18n'
 import { errText, useStore } from './store'
 import { ChatView, permissionBadge } from './components/ChatView'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SearchChallenge } from './components/SearchChallenge'
 import { Settings } from './components/settings/Settings'
+import { StoreView } from './components/store/StoreView'
+import { useHubDownloadCount } from './components/store/StoreQueue'
 import { UnlockScreen } from './components/UnlockScreen'
 
 export default function App() {
@@ -76,12 +78,17 @@ export default function App() {
   )
 }
 
-function ViewSwitch({ view }: { view: 'chat' | 'settings' }) {
-  return view === 'settings' ? <Settings /> : <ChatView />
+function ViewSwitch({ view }: { view: 'chat' | 'settings' | 'store' }) {
+  if (view === 'settings') return <Settings />
+  if (view === 'store') return <StoreView />
+  return <ChatView />
 }
 
 function Sidebar() {
   const t = useStore((s) => s.t)
+  // How many downloads are running, for the Store button. It polls only while there is
+  // work and no store surface is open to notice it end (see useHubDownloadCount).
+  const pending = useHubDownloadCount()
   const view = useStore((s) => s.view)
   const setView = useStore((s) => s.setView)
   const chats = useStore((s) => s.chats)
@@ -396,7 +403,31 @@ function Sidebar() {
         {conversations.map(renderRow)}
       </nav>
 
-      <div className="border-t px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+      <div className="space-y-1 border-t px-3 py-2" style={{ borderColor: 'var(--border)' }}>
+        {/* The store is a place to get models, so it sits beside Settings rather than
+            inside it: the panel configures backends, and this one installs what they
+            load. It toggles back to the chat like Settings does, so a second press is
+            never a dead end. */}
+        <button
+          type="button"
+          className={`btn w-full justify-center ${view === 'store' ? 'btn-primary' : ''}`}
+          onClick={() => setView(view === 'store' ? 'chat' : 'store')}
+        >
+          ◫ {t('nav.store')}
+          {/* A count rather than a dot: how many files are on their way is the thing the
+              button is for while a download runs, and the sentence is what a screen
+              reader gets instead of a bare number. */}
+          {pending > 0 && (
+            <span
+              className="badge badge-accent ml-2"
+              role="img"
+              aria-label={t('nav.storeActive', { count: formatNumber(pending) })}
+              title={t('nav.storeActive', { count: formatNumber(pending) })}
+            >
+              {formatNumber(pending)}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           className={`btn w-full justify-center ${view === 'settings' ? 'btn-primary' : ''}`}

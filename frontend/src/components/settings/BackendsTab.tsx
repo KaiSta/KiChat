@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { App, defaultManagedModel, folderName, formatBytes, formatNumber, isAppleSilicon, modelLabel, timeAgo, type config, type llm, type main, type runtime } from '../../lib/api'
 import { errText, useStore } from '../../store'
 import { ModelPicker, type ModelRef } from '../ModelPicker'
+import { StoreOverlay } from '../store/StoreOverlay'
 import { Section, Field } from './shared'
 
 function LocalModelSection({
@@ -64,6 +65,10 @@ function LocalModelSection({
   // is the only place a GGUF states it, and the row that acts on it is one click
   // away from this list.
   const [fileTraits, setFileTraits] = useState<Record<string, main.ManagedModelTraits>>({})
+  // Whether the store's overlay is open. It is the card's own door into a search: the
+  // user is already choosing a folder, and leaving Settings for the sidebar view would
+  // throw away the draft they are editing (documentation/STORE.md §2).
+  const [findModels, setFindModels] = useState(false)
 
   const refresh = async () => {
     try {
@@ -430,18 +435,19 @@ function LocalModelSection({
   const expertLabel = (id: string) =>
     tDynamic(`settings.managed.expert${id.charAt(0).toUpperCase()}${id.slice(1)}`)
 
+  // The kinds the backend detects are named by the backend; a picked folder is named by
+  // its own last segment, which is what tells two libraries on two drives apart.
+  const folderKindLabels: Record<string, string> = {
+    'lmstudio-configured': t('settings.managed.folderLmStudioConfigured'),
+    lmstudio: t('settings.managed.folderLmStudio'),
+    'lmstudio-legacy': t('settings.managed.folderLmStudioLegacy'),
+    'lmstudio-bundled': t('settings.managed.folderLmStudioBundled'),
+    store: t('settings.managed.folderStore'),
+  }
   const folderLabel = (kind: string, path: string) =>
     kind === 'custom'
       ? folderName(path)
-      : kind === 'lmstudio-configured'
-        ? t('settings.managed.folderLmStudioConfigured')
-        : kind === 'lmstudio'
-          ? t('settings.managed.folderLmStudio')
-          : kind === 'lmstudio-legacy'
-            ? t('settings.managed.folderLmStudioLegacy')
-            : kind === 'lmstudio-bundled'
-              ? t('settings.managed.folderLmStudioBundled')
-              : t('settings.managed.folderCustom')
+      : (folderKindLabels[kind] ?? t('settings.managed.folderCustom'))
 
   const start = async () => {
     // The fields are saved first: starting with a context size the panel does not
@@ -995,7 +1001,16 @@ function LocalModelSection({
           what turns "pick a GGUF from anywhere" into "use the one you already
           downloaded", without KiChat copying or re-downloading anything. */}
       <div className="mb-2 rounded-md p-2" style={{ background: 'var(--surface-2)' }}>
-        <div className="mb-1 text-[11px]">{t('settings.managed.folder')}</div>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <div className="text-[11px]">{t('settings.managed.folder')}</div>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setFindModels(true)}
+          >
+            {t('settings.managed.findModels')}
+          </button>
+        </div>
         <div className="mb-1 flex items-center gap-2">
           <input
             className="input mono flex-1"
@@ -1507,6 +1522,7 @@ function LocalModelSection({
           {mine.log.join('\n')}
         </pre>
       ) : null}
+      {findModels && <StoreOverlay onClose={() => setFindModels(false)} />}
     </div>
   )
 }

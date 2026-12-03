@@ -21,6 +21,7 @@ import (
 	"kichat/internal/dbkey"
 	"kichat/internal/events"
 	"kichat/internal/gateway"
+	"kichat/internal/hub"
 	"kichat/internal/images"
 	"kichat/internal/ingest"
 	"kichat/internal/llm"
@@ -125,6 +126,14 @@ type App struct {
 	// is what the window gets; a test sets it to record the folder without opening
 	// anything on the machine running the suite.
 	openTerminal func(dir string) error
+
+	// hubMu guards the model store's client and its download queue. Both are built on
+	// first use, because the queue's rows live in the database and the window starts
+	// before it is open (see hubServices). A nil hubAPI is the real client; a test sets
+	// it to one pointed at an httptest server, which is the only reason it is a field.
+	hubMu    sync.Mutex
+	hubAPI   *hub.Client
+	hubQueue *hub.Manager
 
 	dataDir string
 	// trace is the content-free diagnostic log beside the encrypted database. It is
@@ -329,6 +338,9 @@ func (a *App) shutdown(ctx context.Context) {
 	// a llama-server left behind holds its model in memory with nothing left in
 	// the UI to stop it.
 	a.stopAllManaged()
+	// Before the store: closing the queue is what pauses what is running and writes its
+	// rows through that store.
+	a.closeHub()
 	if a.store != nil {
 		a.store.Close()
 	}

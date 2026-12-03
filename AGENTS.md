@@ -161,6 +161,7 @@ check are [`verify-ui`](.claude/skills/verify-ui/SKILL.md).
 | [`MLX.md`](documentation/MLX.md) | the MLX provider and the mlx-lm environment KiChat installs on Apple silicon |
 | [`GROQ.md`](documentation/GROQ.md), [`NVIDIA.md`](documentation/NVIDIA.md), [`MISTRAL.md`](documentation/MISTRAL.md), [`DEEPSEEK.md`](documentation/DEEPSEEK.md) | a hosted backend each: listing, window, ceiling, pacing, refusals |
 | [`ENCRYPTION.md`](documentation/ENCRYPTION.md) | the encrypted database: page encryption, the key and its recovery copy |
+| [`STORE.md`](documentation/STORE.md) | the model store: the view and its doors, the models folder, placement tiers, resumable downloads, the recommendation table and its rules |
 | [`CODE_MAP.md`](documentation/CODE_MAP.md) | where the code is, and the extension points |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | pull requests, the CLA, commit style |
 

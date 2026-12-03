@@ -3663,6 +3663,10 @@ Available tools: {{tool_list}}`,
    * both. Files are named and sized like real ones so the list is readable at a
    * glance and a 5 GB row looks like a 5 GB row.
    */
+  // The model store's own folder: where a Hub download lands, the backend's last fallback
+  // for an empty field, and a chip of its own (kind 'store') once it exists.
+  const storeFolder = '/home/mock/.config/kichat/models'
+
   const lmStudioFolders = [
     { path: '/mnt/models/lmstudio', kind: 'lmstudio-configured' },
     { path: '/home/mock/.lmstudio/models', kind: 'lmstudio' },
@@ -3708,6 +3712,11 @@ Available tools: {{tool_list}}`,
       { model: 'unsloth/Qwen3-14B-GGUF', name: 'Qwen3-14B-Q8_0.gguf', size: 15603171328 },
     ],
     '/home/mock/.lmstudio/models': [],
+    // Exactly the file the store's queue is downloading, so choosing the KiChat chip and
+    // scanning it finds the model the store just fetched.
+    [storeFolder]: [
+      { model: 'unsloth/Qwen3-8B-GGUF', name: 'Qwen3-8B-Q4_K_M.gguf', size: 5033000000 },
+    ],
     '/home/mock/.lmstudio/.internal/bundled-models': [
       { model: 'nomic-ai/nomic-embed-text-v1.5-GGUF', name: 'nomic-embed-text-v1.5.Q4_K_M.gguf', size: 84106624 },
     ],
@@ -3723,6 +3732,8 @@ Available tools: {{tool_list}}`,
     for (const f of lmStudioFolders) {
       if (!rows.some((r) => r.path === f.path)) rows.push(f)
     }
+    // Last, like the backend: the store's folder is where a download lands.
+    if (!rows.some((r) => r.path === storeFolder)) rows.push({ path: storeFolder, kind: 'store' })
     return rows.map((f) => ({ ...f, exists: folderExists(f.path) }))
   }
 
@@ -3737,6 +3748,61 @@ Available tools: {{tool_list}}`,
       ''
     )
   }
+
+  /* ------------------------------------------------------------------------
+   * The model store (documentation/STORE.md). Modelled rather than answered with an
+   * empty list, because the view's whole job is watching the queue change: one row
+   * advances on a timer, a second waits behind it, and the buttons move them.
+   * --------------------------------------------------------------------- */
+
+  const hubDir = storeFolder
+  const hubRepos = [
+    { id: 'unsloth/Qwen3-8B-GGUF', author: 'unsloth', downloads: 1284933, likes: 412, lastModified: Date.parse('2026-11-05T09:12:00Z') / 1000, gated: false, needsAccess: false, tags: ['gguf'] },
+    { id: 'prism-ml/Ternary-Bonsai-2-27B-gguf', author: 'prism-ml', downloads: 84120, likes: 96, lastModified: Date.parse('2026-10-28T15:40:00Z') / 1000, gated: false, needsAccess: false, tags: ['gguf'] },
+    { id: 'meta-llama/Llama-3.3-70B-Instruct', author: 'meta-llama', downloads: 55310, likes: 812, lastModified: Date.parse('2026-09-14T08:00:00Z') / 1000, gated: true, needsAccess: true, tags: ['gguf', 'gated'] },
+  ]
+  const hubFiles = {
+    'unsloth/Qwen3-8B-GGUF': [
+      { path: 'Qwen3-8B-Q4_K_M.gguf', name: 'Qwen3-8B-Q4_K_M.gguf', size: 5033000000, digest: `sha256:${'a'.repeat(64)}`, projector: false },
+      { path: 'Qwen3-8B-Q8_0.gguf', name: 'Qwen3-8B-Q8_0.gguf', size: 8920000000, digest: `sha256:${'b'.repeat(64)}`, projector: false },
+      { path: 'mmproj-Qwen3-8B-f16.gguf', name: 'mmproj-Qwen3-8B-f16.gguf', size: 892000000, digest: `sha256:${'c'.repeat(64)}`, projector: true },
+    ],
+    'prism-ml/Ternary-Bonsai-2-27B-gguf': [
+      { path: 'Ternary-Bonsai-2-27B-Q4_0.gguf', name: 'Ternary-Bonsai-2-27B-Q4_0.gguf', size: 16200000000, digest: `sha256:${'d'.repeat(64)}`, projector: false },
+      { path: 'Ternary-Bonsai-2-27B-mmproj-BF16.gguf', name: 'Ternary-Bonsai-2-27B-mmproj-BF16.gguf', size: 1120000000, digest: '', projector: true },
+    ],
+    // Gated: the file is there and its Install button is what says a token is needed,
+    // because the store has no token field yet.
+    'meta-llama/Llama-3.3-70B-Instruct': [
+      { path: 'Llama-3.3-70B-Instruct-Q4_K_M.gguf', name: 'Llama-3.3-70B-Instruct-Q4_K_M.gguf', size: 42500000000, digest: `sha256:${'e'.repeat(64)}`, projector: false },
+    ],
+  }
+
+  // One paused row, which is what a restart leaves a half-finished download in — and
+  // the state that puts the queue's *empty* case one Cancel away, while Resume shows the
+  // bar moving.
+  let hubRows = [{
+    id: 'unsloth/Qwen3-8B-GGUF:Qwen3-8B-Q4_K_M.gguf',
+    repo: 'unsloth/Qwen3-8B-GGUF', revision: 'main', path: 'Qwen3-8B-Q4_K_M.gguf',
+    targetDir: hubDir, target: `${hubDir}/unsloth/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf`,
+    size: 5033000000, done: 2000000000, digest: `sha256:${'a'.repeat(64)}`, state: 'paused',
+  }]
+
+  // One twelfth per tick, so a screenshot after a couple of seconds shows a bar that has
+  // obviously moved rather than one that is either empty or finished.
+  const stepHubQueue = () => {
+    const running = hubRows.find((r) => r.state === 'downloading')
+    if (!running) return
+    running.done = Math.min(running.size, running.done + Math.round(running.size / 12))
+    if (running.done < running.size) return
+    running.state = 'done'
+    const next = hubRows.find((r) => r.state === 'queued')
+    if (next) next.state = 'downloading'
+  }
+  setInterval(stepHubQueue, 1200)
+
+  const hubStatus = () => ({ downloads: hubRows.map((r) => ({ ...r })), dir: hubDir, persistError: '' })
+  const hubRow = (id) => hubRows.find((r) => r.id === id)
 
   const App = {
     GetGatewayKey: () => Promise.resolve('mock-gateway-key'),
@@ -4932,6 +4998,55 @@ Available tools: {{tool_list}}`,
       console.log('[harness] OpenExternal', url)
       return Promise.resolve(null)
     },
+    HubSearch: (query, sort, limit) => {
+      const needle = String(query || '').trim().toLowerCase()
+      const found = hubRepos.filter((r) => !needle || r.id.toLowerCase().includes(needle))
+      return Promise.resolve(found.slice(0, limit > 0 ? limit : 25).map((r) => ({ ...r })))
+    },
+    HubRepoFiles: (repo) => Promise.resolve((hubFiles[repo] || []).map((f) => ({ ...f }))),
+    StartHubDownload: (spec) => {
+      const id = `${spec.repo}:${spec.path}`
+      const existing = hubRow(id)
+      if (existing) return Promise.resolve({ ...existing })
+      const row = {
+        id,
+        repo: spec.repo,
+        revision: spec.revision || 'main',
+        path: spec.path,
+        targetDir: spec.targetDir || hubDir,
+        target: `${spec.targetDir || hubDir}/${spec.repo}/${spec.path}`,
+        size: spec.size || 0,
+        done: 0,
+        digest: spec.digest || '',
+        state: hubRows.some((r) => r.state === 'downloading') ? 'queued' : 'downloading',
+      }
+      hubRows.push(row)
+      return Promise.resolve({ ...row })
+    },
+    PauseHubDownload: (id) => {
+      const row = hubRow(id)
+      if (row && (row.state === 'downloading' || row.state === 'queued')) row.state = 'paused'
+      return Promise.resolve(row ? { ...row } : {})
+    },
+    ResumeHubDownload: (id) => {
+      const row = hubRow(id)
+      if (row && (row.state === 'paused' || row.state === 'failed')) {
+        row.state = hubRows.some((r) => r.state === 'downloading') ? 'queued' : 'downloading'
+      }
+      return Promise.resolve(row ? { ...row } : {})
+    },
+    CancelHubDownload: (id) => {
+      const row = hubRow(id)
+      hubRows = hubRows.filter((r) => r.id !== id)
+      // The slot the cancelled row held goes to whatever was waiting behind it, which is
+      // what the Go queue does.
+      if (row && row.state === 'downloading') {
+        const next = hubRows.find((r) => r.state === 'queued')
+        if (next) next.state = 'downloading'
+      }
+      return Promise.resolve(row ? { ...row, state: 'cancelled' } : {})
+    },
+    GetHubStatus: () => Promise.resolve(hubStatus()),
     RedactSecrets: (text) => Promise.resolve(String(text)),
     ListenEvents: () => null,
   }

@@ -15,6 +15,8 @@ export function ActiveGenerations():Promise<Array<string>>;
 
 export function AddAttachment(arg1:main.AttachmentInput):Promise<store.Attachment>;
 
+export function CancelHubDownload(arg1:string):Promise<main.HubDownload>;
+
 export function CheckAppUpdate():Promise<main.AppUpdate>;
 
 export function CheckLlamaRuntimeUpdate():Promise<main.RuntimeUpdate>;
@@ -67,6 +69,8 @@ export function GetGatewayStatus():Promise<gateway.Status>;
 
 export function GetHealth():Promise<Array<llm.HealthStatus>>;
 
+export function GetHubStatus():Promise<main.HubStatus>;
+
 export function GetImageCache():Promise<main.ImageCache>;
 
 export function GetImageStatus():Promise<main.ImageStatus>;
@@ -88,6 +92,10 @@ export function GetTracePath():Promise<string>;
 export function GetUpscalerInstall():Promise<main.UpscalerInstall>;
 
 export function GetUpscalerStatus():Promise<tools.UpscalerStatus>;
+
+export function HubRepoFiles(arg1:string,arg2:string):Promise<Array<main.HubFile>>;
+
+export function HubSearch(arg1:string,arg2:string,arg3:number):Promise<Array<main.HubRepo>>;
 
 export function ImportBackup(arg1:Array<string>):Promise<main.BackupImportResult>;
 
@@ -118,6 +126,8 @@ export function OpenBackup(arg1:string,arg2:string):Promise<main.BackupPreview>;
 export function OpenExternal(arg1:string):Promise<void>;
 
 export function OpenProjectTerminal(arg1:string):Promise<void>;
+
+export function PauseHubDownload(arg1:string):Promise<main.HubDownload>;
 
 export function PickFiles():Promise<Array<string>>;
 
@@ -165,6 +175,8 @@ export function ResolveToolApprovalWith(arg1:string,arg2:string,arg3:string):Pro
 
 export function RestoreDatabase(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function ResumeHubDownload(arg1:string):Promise<main.HubDownload>;
+
 export function RevertFileChange(arg1:string,arg2:string):Promise<void>;
 
 export function RevokeChatConsent(arg1:string,arg2:string):Promise<main.ChatConsent>;
@@ -204,6 +216,8 @@ export function Settings():Promise<config.Settings>;
 export function SolveSearchChallenge(arg1:Array<string>):Promise<research.SearchOutcome>;
 
 export function StartFreshDatabase():Promise<void>;
+
+export function StartHubDownload(arg1:main.HubDownloadSpec):Promise<main.HubDownload>;
 
 export function StartImageServer():Promise<void>;
 

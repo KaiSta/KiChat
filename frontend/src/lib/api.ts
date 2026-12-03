@@ -92,6 +92,14 @@ export namespace runtime {
   export type MLXScan = Plain<Gen.runtime.MLXScan>
 }
 
+export namespace hub {
+  export type Repo = Plain<Gen.main.HubRepo>
+  export type File = Plain<Gen.main.HubFile>
+  export type Download = Plain<Gen.main.HubDownload>
+  export type DownloadSpec = Plain<Gen.main.HubDownloadSpec>
+  export type Status = Plain<Gen.main.HubStatus>
+}
+
 export namespace main {
   export type AppInfo = Plain<Gen.main.AppInfo>
   /** Whether a newer release exists, and the release page its download is on. */
