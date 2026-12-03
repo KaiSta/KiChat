@@ -124,7 +124,14 @@ interface State {
 
   lang: Lang
   theme: 'dark' | 'light'
-  view: 'chat' | 'settings'
+  view: 'chat' | 'settings' | 'store'
+  /**
+   * How many store downloads are queued or on their way, as the last poll of whichever
+   * surface was open read it. The sidebar's Store button counts from this field rather
+   * than from a poll of its own: that button is on screen for the whole session, and a
+   * timer behind it would be too.
+   */
+  hubPending: number
   /**
    * The last look at KiChat's own releases, from the daily background check or from the
    * panel's own Check. Null means none has been made in this session.
@@ -278,7 +285,9 @@ interface State {
   bootstrap: () => Promise<void>
   setLang: (lang: Lang) => void
   setTheme: (theme: 'dark' | 'light') => void
-  setView: (view: 'chat' | 'settings') => void
+  setView: (view: 'chat' | 'settings' | 'store') => void
+  /** Publish what a store surface just read, so the sidebar's count follows it. */
+  setHubPending: (pending: number) => void
   /** Show a bot check, or clear it (null) once it was answered or dismissed. */
   setSearchChallenge: (challenge: research.Challenge | null) => void
 
@@ -365,6 +374,7 @@ export const useStore = create<State>((set, get) => {
     lang: 'en',
     theme: 'dark',
     view: 'chat',
+    hubPending: 0,
     appUpdate: null,
     searchChallenge: null,
 
@@ -508,6 +518,8 @@ export const useStore = create<State>((set, get) => {
     },
 
     setView: (view) => set({ view }),
+
+    setHubPending: (pending) => set({ hubPending: pending }),
 
     refreshModels: async (force = false) => {
       set({ modelsLoading: true })

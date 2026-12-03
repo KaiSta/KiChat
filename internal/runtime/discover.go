@@ -27,6 +27,11 @@ const (
 	FolderLMStudioBundled = "lmstudio-bundled"
 	// FolderCustom is a folder the user named.
 	FolderCustom = "custom"
+	// FolderStore is KiChat's own models folder, `<dataDir>/models`: where the model
+	// store downloads to and the last place an empty field falls back to. It has a kind
+	// of its own so the UI can name it, rather than print a data directory at someone
+	// who never chose one.
+	FolderStore = "store"
 )
 
 // Limits on one scan.
@@ -124,7 +129,12 @@ func lmStudioDownloadsFolder(home string) string {
 	return ""
 }
 
-// isProjector reports whether a GGUF is a model projector rather than a model.
+// IsProjector reports whether a GGUF is a model projector rather than a model.
+//
+// It is exported because the model store's bridge classifies a repository's tree with
+// the same rule (api_hub.go): a second predicate beside it would be a second spelling
+// test, and the one that read `mmproj` as a substring listed the model `mmproject-7B`
+// as a projector.
 //
 // `mmproj` is looked for as a *token* and not as a prefix, because publishers spell it
 // two ways and only one of them starts the file name: LM Studio's own downloads are
@@ -133,7 +143,7 @@ func lmStudioDownloadsFolder(home string) string {
 // `Ternary-Bonsai-2-27B-mmproj-BF16.gguf`, which a prefix test offered as a model that
 // llama.cpp then refuses to load ("the current context does not support logits
 // computation"). Measured on that folder, on the user's own download.
-func isProjector(name string) bool {
+func IsProjector(name string) bool {
 	lower := strings.ToLower(name)
 	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
@@ -202,7 +212,7 @@ func ScanModelFolder(dir string) (ModelFolderScan, error) {
 			if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
 				continue
 			}
-			if isProjector(name) {
+			if IsProjector(name) {
 				continue
 			}
 			fileInfo, err := entry.Info()
@@ -293,7 +303,7 @@ func ProjectorsBeside(modelPath string) []string {
 	found := []string{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".gguf") || !isProjector(name) {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".gguf") || !IsProjector(name) {
 			continue
 		}
 		found = append(found, filepath.Join(dir, name))

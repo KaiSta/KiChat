@@ -61,6 +61,8 @@ Two rules keep this useful:
 | `internal/dbkey` | The database key: generation, the OS keyring entry, and `kichat.key` wrapped under an Argon2id-derived key | `dbkey.go` (`New`, `KeyringKey`, `SaveRecovery`, `OpenRecovery`) | `dbkey_test.go` |
 | `internal/images` | Picture generation: the `Provider` interface, the WebUI client, `sd-cli`, the managed `sd-server`, and the one hosted kind (NVIDIA NIM). Enlarging: the Lanczos kernel, EXIF orientation, Real-ESRGAN | `images.go` (`Provider`), `sdwebui.go`, `cli.go`, `sdserver.go`, `nim.go` (hosted), `locate.go`, `limits.go`, `upscale.go` (`Upscale`, `Fit`), `resample.go`, `exif.go`, `esrgan.go`, `upscaler_install.go` (the pinned archives) | `*_test.go` + `live_test.go`, `live_sdserver_test.go`, `live_esrgan_test.go` |
 | `internal/runtime` | llama.cpp as a thing KiChat installs and supervises: releases, GPU families, model folders, projector pairing, offload reading — plus the user's terminal, started in a folder for the hand-off (`terminal.go` and one `terminal_<os>.go` per platform) | `install.go`, `builds.go`/`distribution.go`, `supervise.go`, `discover.go`, `libs.go`, `offload.go`, `terminal*.go` | `*_test.go` + `live_prism_test.go` |
+| `api_hub.go` | The model store over `internal/hub`: `HubSearch`, `HubRepoFiles` (GGUFs only, projectors marked), the download controls (`StartHubDownload`, `PauseHubDownload`, `ResumeHubDownload`, `CancelHubDownload`) and the polled `GetHubStatus` |
+| `internal/hub` | The model store's engine: Hugging Face search and tree listings (sizes, LFS digests, cursor pages) and the resumable download queue (one slot, pause, cancel, `If-Range` resumes, verified placement) | `client.go` (`Search`, `Tree`, `ResolveURL`), `manager.go` (`Add`, `Pause`, `Resume`, `Cancel`), `target.go` (`TargetPath`) | `client_test.go`, `manager_test.go`, `target_test.go` |
 | `internal/research` | Brave and DuckDuckGo, the search-first context route, the scraper and its guards | `search.go`, `chain.go`, `brave.go`, `brave_context.go`, `duckduckgo.go`, `scrape.go` | `*_test.go` + `live_test.go` |
 | `internal/ingest` | Attachments to text: PDF, office, chunking | `ingest.go` (dispatch), `pdf.go`, `office.go`, `chunk.go` | `ingest_test.go` |
 | `internal/tools` | What the model can call, native schema *and* text protocol, plus `generate_image`, the project reads (`read_file`, `list_dir`, `search_files`, `find_files`), the changes (`write_file`, `edit_file`) and the terminal (`run_command`, which can be stopped without ending the turn) — the last three stop for the user's confirmation | `tools.go` (`Result`/`Summary`, `argumentAliases` — the field names another convention uses for these tools), `image.go`, `project.go` (reads), `find.go` (the glob), `reads.go` (the per-turn read shortcut and its invalidation), `change.go` (writes, the guarded list and the question), `snapshot.go` (the undo record), `command.go` (the terminal: caps, timeout, result, `StopCommand`) with `command_unix.go`/`command_windows.go` (the shell) | `tools_test.go`, `arguments_test.go`, `image_test.go`, `project_test.go`, `find_test.go`, `reads_test.go`, `change_test.go`, `snapshot_test.go`, `command_test.go` |
@@ -105,7 +107,9 @@ passphrase-wrapped recovery copy, and `internal/dbkey` owns both.
 `chats`, `messages`, `compactions`, `tool_calls`, `file_snapshots` (what a project's
 files looked like before this chat changed them, for the undo), `attachments`,
 `documents`, `chunks` (+ `chunks_fts`, FTS5/BM25), `search_cache`, `scrape_cache`,
-`settings` (one JSON row — see `internal/config`), `model_overrides`, `counters`.
+`settings` (one JSON row — see `internal/config`), `model_overrides`, `counters`,
+`hub_downloads` (the model store's queue: the intent, while the bytes sit in a `.part`
+beside the target — see `STORE.md`).
 
 Export and import of a chat is `internal/store/bundle.go` (`LoadChatBundle`,
 `SaveChatBundle`, one transaction per chat), wrapped in the archive format by

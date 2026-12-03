@@ -1310,6 +1310,140 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class HubDownload {
+	    id: string;
+	    repo: string;
+	    revision: string;
+	    path: string;
+	    targetDir: string;
+	    target: string;
+	    size: number;
+	    done: number;
+	    digest: string;
+	    state: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubDownload(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.repo = source["repo"];
+	        this.revision = source["revision"];
+	        this.path = source["path"];
+	        this.targetDir = source["targetDir"];
+	        this.target = source["target"];
+	        this.size = source["size"];
+	        this.done = source["done"];
+	        this.digest = source["digest"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	    }
+	}
+	export class HubDownloadSpec {
+	    repo: string;
+	    revision: string;
+	    path: string;
+	    targetDir: string;
+	    size: number;
+	    digest: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubDownloadSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repo = source["repo"];
+	        this.revision = source["revision"];
+	        this.path = source["path"];
+	        this.targetDir = source["targetDir"];
+	        this.size = source["size"];
+	        this.digest = source["digest"];
+	    }
+	}
+	export class HubFile {
+	    path: string;
+	    name: string;
+	    size: number;
+	    digest: string;
+	    projector: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.size = source["size"];
+	        this.digest = source["digest"];
+	        this.projector = source["projector"];
+	    }
+	}
+	export class HubRepo {
+	    id: string;
+	    author: string;
+	    downloads: number;
+	    likes: number;
+	    lastModified: number;
+	    gated: boolean;
+	    needsAccess: boolean;
+	    tags: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new HubRepo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.author = source["author"];
+	        this.downloads = source["downloads"];
+	        this.likes = source["likes"];
+	        this.lastModified = source["lastModified"];
+	        this.gated = source["gated"];
+	        this.needsAccess = source["needsAccess"];
+	        this.tags = source["tags"];
+	    }
+	}
+	export class HubStatus {
+	    downloads: HubDownload[];
+	    dir: string;
+	    persistError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.downloads = this.convertValues(source["downloads"], HubDownload);
+	        this.dir = source["dir"];
+	        this.persistError = source["persistError"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ImageCache {
 	    count: number;
 	    bytes: number;

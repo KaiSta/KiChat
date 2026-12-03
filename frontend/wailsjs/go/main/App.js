@@ -10,6 +10,10 @@ export function AddAttachment(arg1) {
   return window['go']['main']['App']['AddAttachment'](arg1);
 }
 
+export function CancelHubDownload(arg1) {
+  return window['go']['main']['App']['CancelHubDownload'](arg1);
+}
+
 export function CheckAppUpdate() {
   return window['go']['main']['App']['CheckAppUpdate']();
 }
@@ -114,6 +118,10 @@ export function GetHealth() {
   return window['go']['main']['App']['GetHealth']();
 }
 
+export function GetHubStatus() {
+  return window['go']['main']['App']['GetHubStatus']();
+}
+
 export function GetImageCache() {
   return window['go']['main']['App']['GetImageCache']();
 }
@@ -156,6 +164,14 @@ export function GetUpscalerInstall() {
 
 export function GetUpscalerStatus() {
   return window['go']['main']['App']['GetUpscalerStatus']();
+}
+
+export function HubRepoFiles(arg1, arg2) {
+  return window['go']['main']['App']['HubRepoFiles'](arg1, arg2);
+}
+
+export function HubSearch(arg1, arg2, arg3) {
+  return window['go']['main']['App']['HubSearch'](arg1, arg2, arg3);
 }
 
 export function ImportBackup(arg1) {
@@ -216,6 +232,10 @@ export function OpenExternal(arg1) {
 
 export function OpenProjectTerminal(arg1) {
   return window['go']['main']['App']['OpenProjectTerminal'](arg1);
+}
+
+export function PauseHubDownload(arg1) {
+  return window['go']['main']['App']['PauseHubDownload'](arg1);
 }
 
 export function PickFiles() {
@@ -310,6 +330,10 @@ export function RestoreDatabase(arg1, arg2, arg3) {
   return window['go']['main']['App']['RestoreDatabase'](arg1, arg2, arg3);
 }
 
+export function ResumeHubDownload(arg1) {
+  return window['go']['main']['App']['ResumeHubDownload'](arg1);
+}
+
 export function RevertFileChange(arg1, arg2) {
   return window['go']['main']['App']['RevertFileChange'](arg1, arg2);
 }
@@ -388,6 +412,10 @@ export function SolveSearchChallenge(arg1) {
 
 export function StartFreshDatabase() {
   return window['go']['main']['App']['StartFreshDatabase']();
+}
+
+export function StartHubDownload(arg1) {
+  return window['go']['main']['App']['StartHubDownload'](arg1);
 }
 
 export function StartImageServer() {

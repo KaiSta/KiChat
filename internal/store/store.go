@@ -566,6 +566,36 @@ CREATE INDEX IF NOT EXISTS idx_file_snapshots_chat ON file_snapshots(chat_id, up
 	// before this column existed. Appended here for the reason migrations 4–15 are: the
 	// runner resumes at the version a database is already at.
 	`ALTER TABLE attachments ADD COLUMN project_path TEXT NOT NULL DEFAULT ''`,
+	// 17: the model store's download queue.
+	//
+	// One row per file the user asked for, so a 20 GB download survives a restart and a
+	// paused one can be continued rather than fetched again. The bytes are not here: they
+	// live in the `<file>.part` beside the target, and this row is the *intent* — which
+	// repo, which revision, where it goes, what it must hash to, and how far it got.
+	//
+	// `etag` is part of the row rather than an optimisation: a resume sends `If-Range`, and
+	// without the validator the server answered the paused request with, a file replaced
+	// upstream would be spliced onto the old bytes — a download that hashes to nothing and
+	// wastes everything already fetched. `done` is written while the download runs so a
+	// crash leaves the truth, and the loader turns an unfinished row into a paused one
+	// rather than starting a download at launch.
+	`
+CREATE TABLE IF NOT EXISTS hub_downloads (
+  id TEXT PRIMARY KEY,
+  repo TEXT NOT NULL DEFAULT '',
+  revision TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '',
+  target_dir TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  digest TEXT NOT NULL DEFAULT '',
+  etag TEXT NOT NULL DEFAULT '',
+  done INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'paused',
+  error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`,
 }
 
 // ftsMigration creates the search index. It is attempted separately because a

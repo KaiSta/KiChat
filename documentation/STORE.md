@@ -1,0 +1,604 @@
+# STORE.md
+
+A model store inside KiChat: search Hugging Face, see what actually runs on this
+machine, install a GGUF with pause and resume, and land it in a folder the rest of the
+app already understands. This document is the design behind it — the surfaces, the
+download engine, the recommendation table and the boundary of what it will not do.
+
+**Status: design, not implemented.** Nothing here exists in the tree yet. Where a
+number is *measured* it says so and names where it came from; everything else is design
+intent. The README's "KiChat does not download model weights yet" paragraph changes
+when this ships, and so does the roadmap entry that points here.
+
+**Contents:** 1 what it is · 2 where it lives in the window · 3 the folder · 4 what a
+row says about placement · 5 the list · 6 downloads · 7 recommendations · 8 the bridge ·
+9 where the code goes · 10 what is stored · 11 the trust boundary · 12 failure modes ·
+13 scope · 14 how this is verified · 15 open questions · 16 what building v1 changed
+
+---
+
+## 1. What it is
+
+Not "a browser for Hugging Face". A shop that knows the machine it is running on.
+
+The app already holds the fact no website has: how much device memory is free
+(`RuntimeStatus.DeviceFreeBytes`), and how to read a GGUF's own header
+(`internal/runtime`'s probe). So the store's default view is not "trending", it is *what
+runs here* — with a mixture of experts that outgrows the card included, because that is
+the case this app is unusually good at.
+
+The second property is that **nothing downstream knows a file came from the store**. It
+lands where `ScanModelFolder` already walks, so the folder list, the MoE/MTP badges, the
+projector pairing, the chat picker and the start path all work unchanged. There is no
+"installed models" registry and no second source of truth: the folder is the truth.
+
+Deliberately not this feature: diffusion checkpoints (`internal/images` and its three
+server kinds), datasets, Spaces, and any model format llama.cpp or mlx-lm cannot load.
+
+## 2. Where it lives in the window
+
+A **view**, like Settings, not a modal.
+
+The sidebar footer is one full-width row today (`frontend/src/App.tsx`, the `view ===
+'settings'` button). A second row above it toggles `view === 'store'`:
+
+```
+┌──────────────────────────┐
+│  ◫ Store           [2]   │   the badge counts rows queued or downloading
+├──────────────────────────┤
+│  ⚙ Settings              │
+└──────────────────────────┘
+```
+
+Why a view and not a modal:
+
+- **A download must outlive the surface that started it.** Navigating away keeps the
+  queue running with the sidebar usable. A modal makes "where did my 7 GB go?" a real
+  question.
+- **The button is the progress indicator.** Same device as the update dot already on the
+  Settings row: a count while anything is queued or downloading, nothing when idle, and
+  one click back to the store.
+- **A first-run user has a front door.** They have no reason to visit Settings → Backends
+  and no model to look for in the picker; the sidebar is the only place they are
+  guaranteed to be.
+
+One component, two mounts — never two features:
+
+| Door | Opens | Why this shape |
+| --- | --- | --- |
+| Sidebar **Store** | the full view | primary; works before anything is configured |
+| Settings → Backends, managed card: **Find models** | the same store as an **overlay** | Settings holds an unsaved draft, and navigating to another view throws it away |
+| Settings → Backends, empty folder list | the same overlay | the highest-intent moment in the app |
+| Chat picker, local model section | the same overlay, bound to that backend and folder | the panel whose job is picking a model should be able to get one |
+| The search field | — | accepts `hf.co/org/repo`, a `/blob/main/…gguf` URL, or `org/repo/file.gguf` and resolves it directly |
+
+Downloads and the queue belong to neither mount: they are the Go engine's (`internal/hub`),
+and each surface polls `GetHubStatus` while it is mounted (`useHubQueue` in
+`frontend/src/components/store/StoreQueue.tsx`). Switching between the view and the
+overlay is therefore free, and closing an overlay cancels nothing — measured by starting a
+download in the overlay and watching it advance in the view afterwards.
+
+Escape closes the overlay and, in the view, returns to the chat — the same handling the
+settings view already has.
+
+## 3. The folder
+
+On a machine where nothing has been chosen yet, `defaultModelDir()`
+(`api_runtime.go`) finds no remembered folder and no LM Studio folder and returns `""`;
+`ScanModelFolder("")` answers an empty list; the card's path field is blank; the picker
+says *"Noch kein Modellordner — in Einstellungen → Backends einen wählen"*. Sending a
+first-run user to that setting is the problem: they cannot make a good decision about a
+folder they have never filled.
+
+So the app gets a models folder of its own, beside the runtime it already owns:
+
+```
+<dataDir>/models/<org>/<repo>/<file>.gguf      llama.cpp already installs to <dataDir>/runtime/<tag>
+```
+
+- `App.ModelFolders()` (`api_runtime.go`) offers it **last**, as its own `store` entry
+  with an honest `Exists`, so the chips name *KiChat* from the first install on and a
+  machine whose models are in LM Studio is untouched. The row draws a chip only for a
+  folder that is there, so before that the entry is a name and not a click.
+- `App.defaultModelDir()` gains it as the **last** fallback: remembered folder → LM
+  Studio's folder → KiChat's own. A machine with LM Studio models is untouched.
+- It is created with `MkdirAll` at the first install, not at launch: no empty directory
+  for people who never use local models.
+
+The rule that makes this safe: **the first download names its destination before it
+starts.** The top of the sheet reads *"Saving to `~/.config/kichat/models` — Change"*,
+and *Change* is the existing folder dialog, which also records the choice in
+`Runtime.ModelDirs`. Eight gigabytes never land somewhere the user learns about
+afterwards, and the choice is made once, where it matters, instead of on a settings
+screen with no models in it.
+
+Layout matters beyond tidiness: `<org>/<repo>/` is HF's own layout, LM Studio's, and
+what `relativeModel()` already renders as `unsloth/Qwen3-8B-GGUF` in the folder list.
+Only the directory segments are sanitised for Windows; the published file name is kept,
+because the name is what tells two quants apart.
+
+## 4. What a row says about placement
+
+A file's size alone cannot answer "does this run here" — a mixture of experts is the
+counter-example, and it is the one this app is best at. So the store reads the **header
+of the remote file** before it downloads it:
+
+```
+GET /api/models/{org}/{repo}/tree/main?recursive=true          names, sizes, LFS sha256
+GET /{org}/{repo}/resolve/main/{file}.gguf    Range: bytes=0-1048575
+      → general.architecture, {arch}.block_count, expert_count,
+        expert_used_count, nextn_predict_layers
+```
+
+HF's resolver supports `Range`, the metadata table sits in the first few hundred bytes of
+every published model, and `parseGGUFInfoTolerant` already keeps what it read when the
+window ends mid-header. In `internal/runtime` this is a thin export —
+`ProbeGGUFBytes(data []byte) (GGUFInfo, error)` around the existing parse — so the header
+layout stays a vendor fact in one package and no parsing is duplicated.
+
+That one request turns a row from a file size into what the model panel already shows
+for local files: *20.4 GB, 128 experts, 8 fire per token → 3B active*.
+
+**Three placements, and only VRAM is judged**, because only VRAM is measured:
+
+| File | Free VRAM | Row says |
+| --- | --- | --- |
+| `Qwen3.6-35B-A3B-Q4_K_M`, 20.4 GB | 12 GB | **Runs here** · ~8 GB on the card, ~12 GB in system RAM · 3B active/token · suggested `--n-cpu-moe 24` |
+| `Qwen3.8-27B-IQ3_S`, 11.8 GB | 12 GB | **Fits** · dense, every layer on the card |
+| `Qwen3.8-27B-Q8_0`, 29 GB | 12 GB | **CPU only** · dense, does not fit the card |
+
+The middle case is the point, and the arithmetic is not new: it is
+`rt.SuggestForModel(info, size, freeBytes)` — the same function the panel and the chat
+picker already use — run *before* the 20 GB instead of after. A non-zero layer count
+means the model is runnable here; that is the definition of "fits" for a mixture. A dense
+model over VRAM is not "impossible" either, it is slow, so it is labelled with its cost
+rather than hidden.
+
+Two limits are stated, not papered over:
+
+- **System RAM is unknown.** The app reads no RAM figure anywhere in `internal/` today.
+  The row says how much would go to RAM (`file − free VRAM`) and leaves the verdict to
+  the user.
+- **The KV cache is not in these numbers.** Measured on a 27B: **~62 KiB per token**
+  (`documentation/LLAMACPP.md` §3.7), so a 32K window is another ~2 GB. The tier
+  therefore uses the same **1 GiB margin** llama.cpp's own `--fit` uses, and the row says
+  "weights; the context cache comes on top".
+
+An unreadable header — gated, timed out, metadata past the window — is **`not checked`**,
+never "doesn't fit". Same rule the panel follows for an unreadable local file: silence
+is not evidence.
+
+## 5. The list
+
+One row per **quant**, not per repo: a repo is a shelf, a file is the product. Each row:
+file name, size, placement, vision badge when an `mmproj` sits beside it, and *Install*.
+
+- **Recommended quant, one per repo**, badged: the largest quant in the fits tier,
+  otherwise the mixture tier with the smallest suggested layer count, otherwise the
+  smallest file. On a 35B-A3B repo that is `Q4_K_M`, not `Q8_0` — the row a user who does
+  not know what `IQ3_S` means should be able to click blind.
+- **Sort** by placement tier, then recommendation, then size. **Hide nothing by
+  default.**
+- **One chip, off by default:** *Runs on this machine* — tier 1 or 2, i.e. exactly what
+  excludes a 235B. Narrowing is then a search the user made, not a truth the app asserted.
+- **An `MoE` facet**, the inverse and just as useful: "show me mixtures", because those
+  are the models whose size is not their cost. Same header, same cache.
+- **Already on disk**: match by file name against every folder `ModelFolders()` returns,
+  including LM Studio's. *"You already have this in `/mnt/…/lmstudio`"* is a better
+  answer than a duplicate 12 GB download.
+- **Projectors are not models**: `runtime.isProjector` already learned this the hard way
+  (Bonsai's `…-mmproj-BF16.gguf` was offered as a model and refused by llama.cpp). Export
+  that rule; do not write a second one. A vision install fetches the model **and** its
+  projector, matched by the same token rule `MatchProjector` uses locally.
+
+Header probes are **lazy and cached**: per repo as it is expanded (or the first ~12
+quants of a 40-file repo), keyed by `(repo, revision, file)` for the session. The resolver
+bucket is the generous one, but a 1 MiB read per row on every keystroke is not.
+
+## 6. Downloads
+
+Pause and resume are first-class state, not "a cancel that happens to keep the file".
+
+### 6.1 The mechanics
+
+- A download writes to `<file>.gguf.part` beside its target and is renamed only after
+  verification — so the final name never exists half-written, and `ScanModelFolder`
+  (which matches `.gguf`) never lists a partial file as a model.
+- **Pause** closes the body and the file handle and keeps the `.part` and its progress.
+- **Resume** re-issues `GET /resolve/{rev}/{path}` with `Range: bytes=<have>-` **and
+  `If-Range: <etag>`**. If the file changed upstream the server answers 200 with the whole
+  body instead of a 206 splice; without that header a resume produces a file that hashes
+  to nothing and 12 GB of wasted disk. The total in `Content-Range` — not the remembered
+  one — is the truth afterwards.
+- Paths are re-checked at resume: free space has to still be there, because something else
+  may have filled the disk in between.
+
+### 6.2 The state machine
+
+```
+Queued → Downloading → Verifying → Placing → Done
+             │  ↑
+        pause│  │resume (Range + If-Range)
+             ↓  │
+           Paused
+             │
+   connection lost → auto-pause
+   error / app quit mid-write → Paused with the bytes on disk
+   retry → resumes from those bytes
+```
+
+`Paused` is a state the user chose or the app was forced into; both look the same and
+both resume. Cancel is different: it deletes the `.part`, and the confirmation names what
+is thrown away ("4.2 GB already downloaded").
+
+### 6.3 One slot
+
+One download active at a time; the rest queued with their position shown. A 5 GB card and
+one disk do not get better with three 20 GB streams fighting, and this is the same
+argument as the picture draw's one slot. Pausing a queued row is just removing it.
+
+### 6.4 What survives a restart
+
+A `hub_downloads` row per file — repo, revision, path, size, digest, target dir, bytes
+done, state — added as a **new migration** (the schema rule: a new table, never an edit of
+an old one). The bytes live only in the `.part` file; the row is the intent.
+
+On launch, any row still marked downloading becomes **paused**, with its byte count
+re-read from the file, because the database's number can be ahead of what reached the
+disk. That is what makes "quit during a 20 GB download" a shrug instead of a restart from
+zero.
+
+### 6.5 Where progress is visible
+
+A row inside the store is not enough, because pausing usually means leaving the store:
+
+- the **sidebar Store button** carries a count while anything is queued or downloading;
+- **Settings → Backends** gets a downloads row under the model path: file, `7.4 / 17.9 GB`,
+  speed, ETA, Pause/Continue, queue count — next to the runtime installer's own row,
+  which is already the place a long download reports itself;
+- the **chat picker's local section** shows the same row compactly, so the panel you go to
+  for switching models says a model is on its way;
+- reopening the **store** puts paused and active items above search.
+
+### 6.6 Progress transport
+
+Polled, not pushed: `GetHubStatus` beside `GetRuntimeStatus`, at the same 1.2 s cadence,
+for the reason `api_runtime.go` already records — a download outlives the call that
+started it, and polling cannot miss its end. Polling stops when nothing is active **or
+queued**: a paused row changes only when the user clicks. No new Wails event.
+
+### 6.7 Verification
+
+The tree reports each file's size and, for LFS blobs, a `sha256`: the digest is read from
+the source instead of measured once and baked into a table (which is what
+`internal/images/upscaler_install.go` had to do, and says so). Size is always checked.
+The digest is checked when the API gives one — some Xet-backed files do not — and the row
+says *verified* only for the checks that ran.
+
+Disk pre-flight happens before the first byte and refuses with the numbers: "this quant is
+17.9 GB, 6.1 GB free on `/`", the same shape as the panel refusing a model bigger than the
+card.
+
+## 7. Recommendations
+
+Curated, hard-coded, shipped in the binary. A newer KiChat recommends newer models; the
+list is part of the version, not fetched from a server. No phone-home, no remote list —
+the app is local-first and a store that asks a server what to like is the first exception.
+
+### 7.1 The table
+
+`internal/hub/recommended.go`, plain Go literals:
+
+```go
+type Recommendation struct {
+    ID      string   // stable id and i18n key root: "qwen38-27b"
+    Repo    string   // "Qwen/Qwen3.8-27B-GGUF"
+    Pattern string   // "*Q4_K_M.gguf" — a pattern, never an exact file name
+    MinVRAM int64    // smallest card this pick makes sense on; 0 = the CPU tier
+    Needs   []string // "mmproj", "prism", "mtp"
+    Since   string   // "0.5.4" — when it entered the list, for the release notes
+}
+```
+
+Not the frontend: it is a set of facts about a vendor's server, it needs a test, and the
+store has to read it from Go to resolve a row. A curated row never bypasses the pipeline —
+it resolves to a repo and a pattern, and then the tree, the header probe, the placement
+labels and the installer are the same ones search results use.
+
+The *why* of each pick is an i18n key (`hub.why.vision`, `hub.why.speed`,
+`hub.why.license`), because a recommendation without a reason is an advert and because
+every user-facing string lives in `frontend/src/lib/i18n.ts` in three languages.
+
+### 7.2 The tiers
+
+The starting point is the README's table ("Which local model fits your machine"), which is
+measured and dated **7 November 2026** and carries a reason per pick. As a Go table:
+
+| Memory for the GPU | Pick (README, 7 Nov 2026) | Quant | Why |
+| --- | --- | --- | --- |
+| 4–6 GB | Qwen3.5-4B — 2.7 GB + 0.7 GB projector | `Q4_K_M` + `mmproj` | vision, tool calling, 262k window in a 4B |
+| 4–6 GB | Spark-X2.5-4B — text only | `Q4_K_M` | the stronger text agent at this size |
+| 8 GB | Ornith-1.5-9B — 5.6 GB + 0.9 GB | `Q4_K_M` + `mmproj` | MIT, 262k context, strongest coding score in class |
+| 12 GB | Ornith-1.5-9B — 9.6 GB + 0.9 GB | `Q8_0` + `mmproj` | same model near-lossless; `Q6_K` trades it for context |
+| 16 GB | Qwen3.8-27B GSQ-RCO — 11.8 GB + 0.9 GB | `IQ3_S` + `mmproj` | 27B at a fifth of the size, vision included |
+| 16 GB | gpt-oss-20b — 12 GB | `Q4_K_M`-class | the same memory spent on speed: 3.6B active |
+| 24 GB | Qwen3.8-27B — 17–19 GB | `Q4_K_M` | best all-round: dense, vision, 262k, Apache 2.0 |
+| 48–64 GB | Qwen3.8-27B — 29 GB | `Q8_0` | memory into quantisation and context, not size |
+| 96 GB+ | Qwen3.8-Flash-Next — 93–120 GB | Q4 | 125B with 6B active; Qwen Community Licence |
+
+A mixture is the other way to spend 16 GB, and the store should say so on the 12–16 GB
+tiers: `Qwen/Qwen3.6-35B-A3B` at `Q4_K_M` is 20.4 GB with 3B active per token, and
+llama.cpp holds the experts in system RAM while attention and the KV cache stay on the
+card — reported at 28–35 tok/s on a 12–16 GB card with 32 GB of RAM
+(`documentation/LLAMACPP.md`).
+
+Which tier a machine gets is the **largest `MinVRAM` that fits the measured free device
+memory**, and the row is then checked against that file's own header, so a pick that has
+changed shape upstream is caught by the same probe as everything else.
+
+On a first run there is no launcher, so there is no device memory. Two rules, and neither
+guesses:
+
+- the store's **prerequisite line comes first** — install the 17.8 MB CPU build, read the
+  devices, then recommend;
+- with nothing measured, the panel says *"Install llama.cpp to see what fits your
+  machine"* and offers **Show all tiers**. An invented tier is worse than a question.
+
+### 7.3 Rows that need a runtime the user has not got
+
+- **`Needs: ["prism"]`** — a ternary model needs PrismML's fork; mainline llama.cpp
+  refuses `PQ2_0`/`PTQ1_0`. The row either offers *"Switch the runtime and install"* as one
+  action, or is hidden with a reason. Installing 7 GB of an unloadable file is the worst
+  possible first experience of a store.
+- **`Needs: ["mmproj"]`** — the projector is downloaded beside the model. A recommendation
+  that says "vision" must deliver both halves.
+- **`mtp`** needs no warning: the existing suggestion fills the entry at install.
+
+### 7.4 Keeping a hardcoded list from rotting
+
+- **Patterns, not names.** `*Q4_K_M.gguf` survives a re-upload with a new prefix; an exact
+  name does not. A pattern that matches nothing hides the row (and records a trace event)
+  instead of offering an Install that will 404.
+- **Sizes are read, not stored.** The tree is the authority; a pinned 17.9 GB would be a
+  lie a release later. A pinned digest is verification, never display.
+- **A `Since` on every row**, so the release commit can say what is new and a reader can
+  see how old the taste is.
+- **A live test that walks every row** (`KICHAT_LIVE=1`, per
+  [`live-tests`](../.claude/skills/live-tests/SKILL.md)): the repo exists, the pattern
+  matches at least one file, and each `Needs` still holds. A skip is not a pass. That test
+  is the whole maintenance story — without it the list is dead links in about six months.
+- **One authoritative table.** The README keeps the reasoning, the links and the dated
+  measurement; it stops restating quant file names and byte sizes, so the docs and the app
+  cannot recommend different things.
+
+## 8. The bridge
+
+A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
+`api_images.go`):
+
+| Method | Answers |
+| --- | --- |
+| `HubSearch(query, sort, limit)` | repos: id, downloads, likes, lastModified, gated, tags |
+| `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector candidates |
+| `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
+| `HubRecommendations(freeVRAM)` | the curated rows for a tier, each already resolved against the tree |
+| `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
+| `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it |
+| `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |
+| `HubTokenStatus()` / `SetHubToken(...)` / `ClearHubToken()` | presence only, never the value |
+
+Return-type traps that are already known here: **a nil Go slice marshals to `null`**, so
+every list is built with `make(..., 0, n)` and pinned in a root-level test, the way
+`runtime_status_test.go` pins the runtime's. Progress is polled, so `GetHubStatus` is
+cheap and must not do network I/O.
+
+Built in v1 (`api_hub.go`, `api_hub_test.go`): `HubSearch`, `HubRepoFiles`,
+`StartHubDownload`, `PauseHubDownload`, `ResumeHubDownload`, `CancelHubDownload` and
+`GetHubStatus`. Three deliberate departures from the table above: `StartHubDownload`
+takes no `withProjector` — a projector is one more file, so the view starts it with its
+own row and its own pause — `GetHubStatus` carries no speed, because the engine keeps a
+byte count and not a rate, and the rows are the bridge's own types rather than `hub.Repo`
+and `hub.Status`: `LastModified` crosses as unix seconds so the view formats a date, and
+`state` as a plain string the view looks up in its dictionary. The generator is the other
+half of that reason — it resolves a field to its type's own name, and `hub.State` is a
+named string it would reference without emitting. A file's `projector` flag comes from
+`runtime.IsProjector`, the same rule the local folder scan uses, so a repository and a
+downloaded folder classify a name the same way (`mmproject-7B` is a model). Not built:
+`HubInspect` (needs the header probe) and the token calls.
+
+New strings go into `frontend/src/lib/i18n.ts` in `de`, `en` and `zh`: at least
+`nav.store`, `hub.search`, `hub.pasteLink`, `hub.fits`, `hub.expertsInRam`, `hub.cpuOnly`,
+`hub.notChecked`, `hub.activeParams`, `hub.install`, `hub.pause`, `hub.resume`,
+`hub.cancel`, `hub.cancelKeepHint`, `hub.savingTo`, `hub.changeFolder`, `hub.startHere`,
+`hub.recommendedFor`, `hub.showAllTiers`, `hub.needRuntime`, `hub.needPrism`, `hub.why.*`,
+and the `settings.managed.findModels` label on the managed card.
+
+## 9. Where the code goes
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| HF client, search, tree, digests | `internal/hub/client.go` | `/api/models`, tree, resolve; `User-Agent` names KiChat; one 429 retry; cursor pagination; LFS `sha256` |
+| Where a file lands | `internal/hub/target.go` | `<dir>/<org>/<repo>/<path>`, and the names a filesystem refuses |
+| Resumable download and the queue | `internal/hub/manager.go` | `.part`, `Range` + `If-Range`, digest while copying, one slot, pause/cancel |
+| Queue persistence | `internal/store/hub.go`, migration 17 | `hub_downloads`, including the `etag` §16 explains |
+| Remote header read | `internal/runtime/gguf.go` | new export `ProbeGGUFBytes([]byte)`; suggest arithmetic stays `SuggestForModel` |
+| Recommendations | `internal/hub/recommended.go` | the table in §7 |
+| Bridge | `api_hub.go` | §8 |
+| Sidebar button | `frontend/src/App.tsx` | `view === 'store'`, count badge |
+| Store UI | `frontend/src/components/store/StoreView.tsx`, `HubSearch.tsx`, `HubRow.tsx`, `Downloads.tsx` | one component, `embedded` prop for the overlay |
+| State | `frontend/src/store.ts` | `hub` slice: queue, search results, probe cache |
+
+The dependency direction is one-way: `hub` imports `runtime` for the GGUF probe and the
+suggestions; `runtime` never imports `hub`. That keeps "a vendor fact in one place" —
+llama.cpp's header layout and placement arithmetic stay in `internal/runtime`.
+
+## 10. What is stored
+
+Almost nothing, on purpose:
+
+| What | Where | Why there |
+| --- | --- | --- |
+| Destination folder | `Runtime.ModelDir` / `ModelDirs` | already exists, already remembered, already what the panel scans |
+| Download queue | `hub_downloads` (new migration) | must survive a restart; the `.part` file holds the bytes |
+| HF token | `internal/secret`, name `hub:huggingface` | never in the settings blob, never in the window, never in a log |
+| Everything else | nowhere | what is installed is what is in the folder |
+
+No settings migration is needed: settings are decoded over a fully populated default, so a
+new field is simply absent on an older blob. No field changes type.
+
+## 11. The trust boundary
+
+- **A token is optional and opt-in.** It buys gated and private repos and a higher rate
+  limit; without one everything public works. `401`/`403` becomes one sentence and an
+  *Open huggingface.co* button, not an error dump.
+- **The token goes to `huggingface.co` and nowhere else.** `/resolve/` redirects to a CDN
+  (302, or 307 for Xet); the HTTP client must not carry `Authorization` across that
+  redirect. This gets a test, not an assumption — a leaked token is silent.
+- **Nothing is executed.** A GGUF is data. It is still parsed by our code and by
+  llama.cpp, so sizes and digests are verified before the rename, and a mismatch refuses
+  rather than replacing a working file.
+- **No background downloading.** Recommendations are a shelf, not a push.
+- **No usage reporting.** The only outbound requests are the ones a search or an install
+  needs.
+
+## 12. Failure modes
+
+| What happens | What the user sees |
+| --- | --- |
+| Repo gated, no token | "This repository needs access on huggingface.co" + open page |
+| 429 | "Hugging Face is rate-limiting — retrying in Ns", then the retry |
+| Pattern in a recommendation matches nothing | the row is gone; a trace event records it |
+| Header probe fails | placement reads *not checked*; Install stays available |
+| Disk full at start | refused with both numbers, before the first byte |
+| Disk fills during a download | paused, with the sentence and the bytes kept |
+| File changed upstream mid-download | `If-Range` forces a full body, so the result is one whole file |
+| App quits mid-write | paused on next launch, bytes re-read from disk, Continue |
+| `.part` deleted behind the app's back | Continue becomes a fresh download |
+| Digest mismatch | `.part` discarded, the row says verification failed |
+| Model installed but runtime absent | prerequisite line offers the 17.8 MB build |
+| Ternary pick with the wrong runtime | the row offers the source switch before downloading |
+| Model bigger than VRAM | labelled, never hidden; install still allowed |
+
+## 13. Scope
+
+**v1** — sidebar view + overlay, search and paste-a-link, quant list with placement and a
+recommended quant, resumable verified download with pause, queue, downloads rows, landing
+in the scanned folder, recommendations for the measured tier, GGUF only, no token.
+
+**v2** — the token for gated repos, "already on disk" matching across LM Studio folders,
+the CPU-tier and mixture rows of the recommendation table in the store's default view.
+
+**v3** — MLX snapshots for Apple silicon (same engine, whole-tree layout: `config.json`,
+tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "update
+available" when a repo's revision changes, and *"your peer already has this model"*
+through `documentation/PEERS.md` — the one recommendation no website can make.
+
+**Deliberately not done** — a remote recommendation feed, auto-download, ranking by HF
+downloads or likes (it answers "what is popular", not "what runs here"), datasets,
+Spaces, diffusion checkpoints, and any model format the runtime cannot load.
+
+## 14. How this is verified
+
+- **Offline, `httptest` fake hub.** The pattern `internal/runtime`'s tests already use:
+  build the archives and serve them, so no check downloads anything real. Covers: tree
+  pagination, LFS digests, `Range`/`If-Range` (including the changed-file 200), `.part`
+  naming and the rename, resume after interruption, cancel deleting the part, one slot
+  and the queue order, disk pre-flight, and the redirect that must not carry the token.
+- **Header over HTTP**: a real GGUF's first megabyte, truncated at every awkward offset,
+  must yield the same `GGUFInfo` as the file probe.
+- **Root-level bridge test** for `GetHubStatus` and every list: empty must be `[]`, not
+  `null`.
+- **Live test** (`KICHAT_LIVE=1`): every recommendation row resolves, every pattern
+  matches, every `Needs` still holds. A skip is not a pass.
+- **`tools/uiharness`** states: empty store (no runtime, no folder), recommendations with
+  a measured tier, a download in progress, paused, verification failed, gated repo. The
+  mock needs the `hub` bindings, or the console says `unmodelled binding called`.
+- **Not tested by any of this**: whether a 20 GB install looks right while it happens.
+  That is a live run on a real machine, and the doc says so rather than implying a green
+  suite covers it.
+
+## 15. Open questions
+
+1. **Tier boundaries** — the README's (4–6, 8, 12, 16, 24, 48–64, 96+) or wider, so a
+   10 GB card is not pushed into the 8 GB row? The free-memory figure picks the row, not
+   the card's nominal size, so this is only about where the boundaries sit.
+2. **"Start here" once the folder is not empty** — keep it collapsed to one line
+   ("Recommended for your machine · 3 picks"), or hide it entirely? The first-run screen
+   needs a shelf; an established user needs a hint.
+3. **The button's name** — `Store` next to `Settings` may read as a general store; *Models*
+   / *Modelle* / *模型* is plainer and matches the job. The reason to settle it early is
+   that it is the one string every user sees before they have used anything.
+4. **System RAM** — state the requirement (today) or read total RAM per platform
+   (`/proc/meminfo`, `GlobalMemoryStatusEx`, `sysctl hw.memsize`)? The judgement is only
+   worth making once it can be made.
+
+## 16. What building v1 changed
+
+The v1 engine — `internal/hub` (client, tree, queue, resumable transfer), the
+`hub_downloads` migration and their offline tests — was built after this document was
+written. Six things here were wrong or incomplete, and the code is what settled them.
+Where the two disagree, this section is the correction.
+
+| § | Said | Turned out to be |
+| --- | --- | --- |
+| 6.4 | the row is repo, revision, path, size, digest, target, bytes, state | it also needs the response's **ETag**. `If-Range` is the only thing that stops a resume splicing two versions of a file together, and the validator has to survive the pause — a download that forgets it is a 12 GB file that hashes to nothing. |
+| 6.2 | the states include `verifying` | there is no such phase to show. The digest is computed **while the bytes arrive**, and on a resume the part's prefix is rehashed once before the transfer continues, so the end of a download is a size comparison, a digest comparison and a rename — milliseconds. The engine has queued, downloading, paused, failed and done. A window that wants a "verifying" line has to invent it; better not to. |
+| 6.4 | "any row still marked downloading becomes paused" at launch | **every** unfinished row does, queued included. A queued row that starts itself when the app opens is a 20 GB download nobody asked for at that moment, on a connection that may be metered. Continuing it is one click, with the bytes already on disk. |
+| 6.4, §5 | a done row is kept | a finished download **deletes its row**. The folder is the truth; the queue is what is *not* finished, and a `done` row would either lie after the file was moved or accumulate forever. The engine keeps the item in memory for the session so the window can say a download it was watching ended. |
+| 11 | the token must not cross the resolve redirect | true, and **not** what `net/http` does by itself: Go compares redirect destinations by hostname *without the port*, so a CDN endpoint on another port is "the same host" and keeps `Authorization`. The client compares scheme and host-with-port itself, and a test asserts the header is gone. |
+| 3 | `<org>/<repo>/<file>.gguf` | a repository path that has directories keeps them (`sub/model.gguf` lands under `sub/`). Flattening to the base name would let two files of one repository overwrite each other, and a store that loses a 4 GB file to a name collision is worse than one extra directory level. |
+
+Two vendor shapes the document did not record, found while writing the client:
+
+- **`gated` is a union** — `false` for an open repository, `"auto"` or `"manual"` for one
+  whose card must be accepted — inside one response array. Decoding it as a bool fails the
+  whole listing at the first gated row.
+- **A tree page's `Link` header repeats the query** with a cursor rather than carrying
+  only the cursor, so the next URL is followed as it arrives and not rebuilt. 1 000
+  entries per page, confirmed.
+
+Two decisions the engine made that the document left open:
+
+- **The queue's id is `repo:path`, without the revision.** Two revisions of one file write
+  to the same local path, so a key that included the revision would let one download
+  overwrite the other's bytes. `Add` is idempotent on it: a double click, a reopened
+  overlay and a retried call all return the row that already exists. The exception is a
+  **finished** row, which stands for the bytes it verified rather than for the name: a
+  request naming another revision, folder or digest is downloaded again over the old file
+  (same row), because `main` moves and a re-uploaded model keeps its path.
+- **A rate limit gets exactly one retry** — `Retry-After` if it names a wait, two seconds
+  if it does not, capped at thirty. A loop against a 429 is how a client earns a longer
+  ban, and the user pressing the button again is a better signal than a machine doing it.
+
+The bridge also closed one gap the engine left open by design: `StartHubDownload` with no
+folder uses `<dataDir>/models`, so the view never has to know where models belong, and
+`GetHubStatus` reports that folder as `dir` for the one sentence that says where a
+download is going.
+
+§3 is built: `defaultModelDir()` falls back to `<dataDir>/models` when that folder is
+there, and `ModelFolders()` offers the same path last as its own `store` entry with an
+honest `Exists` — so the empty field never scans a folder the row cannot click, and a
+model fetched from the Hub is one chip away. A remembered folder that happens to be that
+path stays the user's own `custom` entry instead of becoming a second one.
+
+Two answers the bridge will read that the states list does not show: a **cancel** returns
+a snapshot marked `cancelled` — the item and its row are already gone by then, and a
+snapshot still saying "downloading" would be a lie — and a queue that has been **closed**
+refuses new work with an error rather than holding a row that can never run.
+
+Built since this document was written: the engine and its bridge (`internal/hub`,
+`api_hub.go`, §8), the sidebar view (§2, `StoreView.tsx`), §2's overlay in
+Settings → Backends (`StoreOverlay.tsx`), and the count on the sidebar button. The two
+surfaces share `StoreBrowser` and `StoreQueue` rather than one being a copy of the other.
+
+The count is a shared number plus a conditional poll, not a timer in the sidebar: the
+surface that is open publishes how many rows are queued or downloading, and the sidebar
+polls only while that number is above zero and no store view is open to see the end
+itself (`useHubDownloadCount` in `StoreQueue.tsx`). Idle means no timer at all. A paused
+row is not counted — work, not a decision.
+
+Not built, and still design: the remote GGUF header probe (`ProbeGGUFBytes`, §4), the
+recommendation table (§7), §2's other two doors (Settings' empty folder list, and the chat
+picker's overlay bound to one backend and folder), and the search field's accepting of
+`hf.co/org/repo`, a `/blob/main/…` URL or `org/repo/file.gguf` — today it is a plain query
+string.
