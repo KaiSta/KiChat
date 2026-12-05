@@ -393,7 +393,9 @@ things this section left open:
   and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
   are found with `runtime.IsProjector`, the same token rule the folder scan uses. Its
   bytes count against the card: placement weighs the model and the projector together,
-  because a card that cannot hold both does not hold the pick.
+  because a card that cannot hold both does not hold the pick — the 8 GiB ternary row
+  reads *CPU only* for that reason, its 7.21 GB of weights and 0.63 GB projector missing
+  the 7.5 GB an 8 GiB card leaves after the margin.
 - **A row with a `Need` nothing can satisfy is not offered.** `Needs: ["mmproj"]` fails
   resolution when the repository has no projector, the same way a pattern that matches
   nothing fails: half a vision model is a 404 one step later.
@@ -406,6 +408,15 @@ things this section left open:
   (`TestAStoreProjectorIsTheOneAStartWouldLoad`) pins that a downloaded pair is the pair a
   start loads, because a shelf that says "projector included" over a text-only server
   would be the worst kind of wrong.
+- **A `Needs: ["prism"]` row is marked, not offered for install.** A ternary GGUF uses the
+  fork-private GGML types `PQ2_0`/`PTQ1_0`, and a mainline build refuses the file outright
+  (documentation/LLAMACPP.md §3) — so the shelf shows the row with *Needs PrismML*, and
+  its Install stays disabled while the configured source is upstream's, with the hint
+  saying where the source is switched. That is §7.3's "hidden with a reason" with the
+  row kept visible: a 27B in 7.2 GB is a good reason to go and switch, and hiding it
+  would hide why the fork exists. The rule is `Pick.Blocked`: it compares the row's
+  `Needs` with the configured source and ships the sentence as the row's `blocked`, so
+  the window renders a decision rather than making one.
 
 The 96 GB+ pick is **not** in the table: `unsloth/Qwen3.8-Flash-Next-GGUF` publishes only
 split GGUFs (`…-00001-of-00004.gguf`), and the engine installs one file per row. A
@@ -689,6 +700,10 @@ Three things the table does **not** do, and says so rather than implying otherwi
 - **No trace event for a vanished row.** A pattern that matches nothing is dropped
   silently; recording it needs a new allowlisted event in `internal/trace`, which is a
   change of its own.
+- **No one-click source switch.** A prism pick's Install is disabled with the reason
+  rather than switching the runtime source and downloading the fork in the same press:
+  that would be a settings write plus a runtime install behind one button in a store
+  view, and the panel that owns both is one Escape away.
 
 Not built, and still design: the remote GGUF header probe (`ProbeGGUFBytes`, §4), §2's
 other two doors (Settings' empty folder list, and the chat picker's overlay bound to one

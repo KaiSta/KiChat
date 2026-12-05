@@ -1457,6 +1457,7 @@ export namespace main {
 	    inRamBytes: number;
 	    why: string;
 	    needs: string[];
+	    blocked: string;
 	    projectorPath: string;
 	    projectorName: string;
 	    projectorSize: number;
@@ -1480,6 +1481,7 @@ export namespace main {
 	        this.inRamBytes = source["inRamBytes"];
 	        this.why = source["why"];
 	        this.needs = source["needs"];
+	        this.blocked = source["blocked"];
 	        this.projectorPath = source["projectorPath"];
 	        this.projectorName = source["projectorName"];
 	        this.projectorSize = source["projectorSize"];

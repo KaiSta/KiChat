@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"kichat/internal/config"
 	"kichat/internal/hub"
 	rt "kichat/internal/runtime"
 )
@@ -519,6 +520,59 @@ func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	}
 }
 
+// shelfPick looks a row up in the shelf, failing when the tier did not produce it.
+func shelfPick(t *testing.T, shelf HubShelf, id string) HubPick {
+	t.Helper()
+	for _, group := range shelf.Groups {
+		for _, row := range group.Rows {
+			if row.ID == id {
+				return row
+			}
+		}
+	}
+	t.Fatalf("%s is not on the shelf: %s", id, hubJSON(t, shelf))
+	return HubPick{}
+}
+
+// TestHubRecommendationsMarksAPickTheRuntimeCannotLoad: the window does not work this out.
+// A ternary row arrives with the reason its Install is shut, and the same row under
+// PrismML's fork arrives installable — one rule, decided where the need is written.
+func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
+			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
+			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
+			hubTree("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000) + `,` +
+			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
+	})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	shelf, err := a.HubRecommendations(8 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if got := shelfPick(t, shelf, "ternary-bonsai-27b").Blocked; got != "hub.needPrismHint" {
+		t.Errorf("blocked = %q on upstream's build, want the reason Install is shut", got)
+	}
+	if got := shelfPick(t, shelf, "ornith-9b").Blocked; got != "" {
+		t.Errorf("a vision pick was blocked by the source: %q", got)
+	}
+
+	a.settingsMu.Lock()
+	a.settings.Runtime.Distribution = config.DistPrism
+	a.settingsMu.Unlock()
+	shelf, err = a.HubRecommendations(8 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if got := shelfPick(t, shelf, "ternary-bonsai-27b").Blocked; got != "" {
+		t.Errorf("blocked = %q under the fork it needs, want installable", got)
+	}
+}
+
 // TestHubRecommendationsDropsARowWhosePatternIsGone: a re-uploaded file hides its row,
 // and nothing claims the shelf is incomplete — the table has no row left to check.
 func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
@@ -529,20 +583,20 @@ func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
 			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
 		// The tier's other row, intact: this test is about the pattern that is gone, not
 		// about a repository the fixture never mentioned.
-		"unsloth/Qwen3.6-35B-A3B-GGUF": `[` +
-			hubTree("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", 22_130_000_000) + `,` +
-			hubTree("mmproj-BF16.gguf", 900_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
+			hubTree("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000) + `,` +
+			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
 	})
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
 
-	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	shelf, err := a.HubRecommendations(8 * hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
 	for _, group := range shelf.Groups {
 		for _, row := range group.Rows {
-			if row.ID == "ornith-9b-q8" {
+			if row.ID == "ornith-9b" {
 				t.Fatalf("a row whose file is gone was offered: %s", hubJSON(t, shelf))
 			}
 		}

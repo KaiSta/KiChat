@@ -299,6 +299,11 @@ export function StoreBrowser({
                                 <span>{t('hub.projectorIncluded')}</span>
                               </>
                             )}
+                            {pick.needs.includes('prism') && (
+                              <span className="badge badge-warn" title={t('hub.needPrismHint')}>
+                                {t('hub.needPrism')}
+                              </span>
+                            )}
                           </div>
                           {/* The table's Why values are i18n keys (hub.why.*); the bridge
                               ships the key itself, which is what keeps the reason in
@@ -308,6 +313,8 @@ export function StoreBrowser({
                         <button
                           type="button"
                           className="btn btn-sm shrink-0"
+                          disabled={pick.blocked !== ''}
+                          title={pick.blocked !== '' ? t(pick.blocked as MessageKey) : undefined}
                           onClick={() => void installPick(pick)}
                         >
                           {t('hub.install')}

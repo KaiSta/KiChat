@@ -6,6 +6,8 @@ import (
 	"path"
 	"strings"
 	"testing"
+
+	rt "kichat/internal/runtime"
 )
 
 // fakeTree serves one repository's file list, and fails the test if the table resolves a
@@ -274,22 +276,56 @@ func TestResolveWithoutAMeasurementClaimsNothing(t *testing.T) {
 	}
 }
 
-// TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file, and the
-// card has to hold both. 9.79 GB of Q8 weights plus their 0.92 GB projector is 10.71 GB
-// against the ~7.5 GB an 8 GiB card leaves after the margin, so the row may not say "fits"
-// on the strength of the weights alone.
-func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
-	const (
-		weights   = int64(9_790_000_000)
-		projector = int64(920_000_000)
-	)
+// TestResolveKeepsThePrismNeed: a ternary pick resolves like any other and carries the
+// fork's requirement with it, because that is what the view marks and the installer
+// refuses to run without.
+func TestResolveKeepsThePrismNeed(t *testing.T) {
+	const size = 7_210_000_000
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"ornith-ai/Ornith-1.5-9B-GGUF": {
-			gguf("Ornith-1.5-9B-Q8_0.gguf", weights),
-			gguf("mmproj-Ornith-1.5-9B-BF16.gguf", projector),
+		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
+			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", size),
+			gguf("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000),
+			gguf("Ternary-Bonsai-2-27B-mmproj-BF16.gguf", 930_000_000),
+			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000),
 		},
 	}}
-	pick, err := Resolve(context.Background(), lister, row(t, "ornith-9b-q8"), 8*GiB)
+	pick, err := Resolve(context.Background(), lister, row(t, "ternary-bonsai-27b"), 8*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	var prism, projector bool
+	for _, need := range pick.Needs {
+		switch need {
+		case NeedPrism:
+			prism = true
+		case NeedProjector:
+			projector = true
+		}
+	}
+	if !prism {
+		t.Fatalf("a ternary pick lost its Prism need: %v", pick.Needs)
+	}
+	if !projector || pick.ProjectorName != "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf" {
+		t.Errorf("projector = %q, want the smaller of the two", pick.ProjectorName)
+	}
+}
+
+// TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file, and the
+// card has to hold both. 7.21 GB of ternary weights plus their 0.63 GB projector is
+// 7.84 GB against the ~7.5 GB an 8 GiB card leaves after the margin, so the row may not
+// say "fits" on the strength of the weights alone.
+func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
+	const (
+		weights   = int64(7_210_000_000)
+		projector = int64(630_000_000)
+	)
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
+			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", weights),
+			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", projector),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "ternary-bonsai-27b"), 8*GiB)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -304,6 +340,29 @@ func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
 	}
 	if pick.Placement != PlacementCPU {
 		t.Errorf("placement = %q, want cpu: the projector is what pushes it over", pick.Placement)
+	}
+}
+
+// TestBlockedIsTheRuntimeTheRowNeeds: a need and the runtime it contradicts decide the
+// marking, and a pick that needs no fork is installable under either build.
+func TestBlockedIsTheRuntimeTheRowNeeds(t *testing.T) {
+	cases := []struct {
+		name         string
+		id           string
+		distribution string
+		want         string
+	}{
+		{name: "ternary on upstream", id: "ternary-bonsai-27b", distribution: rt.DistributionLlamaCPP, want: "hub.needPrismHint"},
+		{name: "ternary on the fork", id: "ternary-bonsai-27b", distribution: rt.DistributionPrism, want: ""},
+		{name: "vision on upstream", id: "ornith-9b", distribution: rt.DistributionLlamaCPP, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pick := Pick{Recommendation: row(t, tc.id)}
+			if got := pick.Blocked(tc.distribution); got != tc.want {
+				t.Errorf("Blocked = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -361,7 +420,7 @@ func TestEveryRowIsShapedLikeItsComment(t *testing.T) {
 			t.Errorf("%s has the unknown kind %q", rec.ID, rec.Kind)
 		}
 		for _, need := range rec.Needs {
-			if need != NeedProjector {
+			if need != NeedProjector && need != NeedPrism {
 				t.Errorf("%s needs %q, which no install can act on", rec.ID, need)
 			}
 		}

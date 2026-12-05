@@ -336,6 +336,10 @@ type HubPick struct {
 	Why string `json:"why"`
 	// Needs is never nil: the view maps over it.
 	Needs []string `json:"needs"`
+	// Blocked is the i18n key of what stops this row from being installed on the runtime
+	// the settings name, empty when nothing does. The view disables Install and shows the
+	// sentence; it does not work the rule out for itself (hub.Pick.Blocked).
+	Blocked string `json:"blocked"`
 	// The projector a vision pick installs beside its model, when it has one.
 	ProjectorPath   string `json:"projectorPath"`
 	ProjectorName   string `json:"projectorName"`
@@ -400,6 +404,7 @@ func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
 	}
 	shelf.Measured = true
 	shelf.MinVRAM = hub.TierFor(freeVRAM)
+	distribution := distributionFor(a.Settings()).ID
 	recs := hub.RecommendationsFor(freeVRAM)
 	dense := make([]HubPick, 0, len(recs))
 	mixture := make([]HubPick, 0, 1)
@@ -414,7 +419,7 @@ func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
 			shelf.Incomplete = true
 			continue
 		}
-		row := mapHubPick(pick)
+		row := mapHubPick(pick, distribution)
 		if pick.Placement == hub.PlacementExpertsRAM {
 			mixture = append(mixture, row)
 			continue
@@ -438,7 +443,10 @@ func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
 }
 
 // mapHubPick converts one resolved recommendation for the window.
-func mapHubPick(pick hub.Pick) HubPick {
+//
+// The distribution is what makes a row installable or not, so the answer travels as a
+// reason on the row rather than as a field the view has to compare against every pick.
+func mapHubPick(pick hub.Pick, distribution string) HubPick {
 	return HubPick{
 		ID:              pick.ID,
 		Repo:            pick.Repo,
@@ -451,6 +459,7 @@ func mapHubPick(pick hub.Pick) HubPick {
 		OnCardBytes:     pick.OnCard,
 		InRamBytes:      pick.InRAM,
 		Why:             pick.Why,
+		Blocked:         pick.Blocked(distribution),
 		Needs:           append([]string{}, pick.Needs...),
 		ProjectorPath:   pick.Projector,
 		ProjectorName:   pick.ProjectorName,
