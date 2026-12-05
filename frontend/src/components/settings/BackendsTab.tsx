@@ -271,6 +271,7 @@ function LocalModelSection({
   // picked one, and LM Studio's otherwise. That is what makes the models a user
   // already has show up without anyone configuring anything.
   const modelDir = draft.runtime?.modelDir ?? ''
+  const engramDir = draft.runtime?.engramDir ?? ''
   // The folders the user has picked, most recently first. The list is part of the
   // draft and the Save above commits it, like every other field here; the folder in
   // use heads it either way, because the backend adds it when a draft arrives without
@@ -382,6 +383,18 @@ function LocalModelSection({
   }
 
   const useFolder = (dir: string) => patch({ runtime: { ...draft.runtime, modelDir: dir } })
+
+  // A split set's read-from-disk shard can live on another disk; it is the only file
+  // that moves, and the start names it with --shard.
+  const chooseEngramFolder = async () => {
+    try {
+      const picked = await App.PickModelFolder(t('settings.managed.engramPickTitle'))
+      if (!picked) return
+      patch({ runtime: { ...draft.runtime, engramDir: picked } })
+    } catch (e) {
+      setError(String(e))
+    }
+  }
 
   // Forgetting is not deleting: the folder stays on disk and only leaves this row.
   // It needs to exist because the list is bounded — a path picked once by mistake
@@ -1021,6 +1034,23 @@ function LocalModelSection({
           <button type="button" className="btn btn-sm" onClick={() => void chooseFolder()}>
             {t('settings.managed.folderPick')}
           </button>
+        </div>
+        {/* One file per set moves: the shard llama.cpp reads per token (Qwen4's 11.5 GB
+            engram). The weights stay beside their siblings, which is where the server
+            looks for them; this folder is what --shard names at start. */}
+        <div className="mb-1 mt-2">
+          <div className="text-[11px]">{t('settings.managed.engramDir')}</div>
+          <div className="flex items-center gap-2">
+            <input
+              className="input mono flex-1"
+              placeholder={t('settings.managed.engramDirBeside')}
+              value={engramDir}
+              onChange={(e) => patch({ runtime: { ...draft.runtime, engramDir: e.target.value } })}
+            />
+            <button type="button" className="btn btn-sm" onClick={() => void chooseEngramFolder()}>
+              {t('settings.managed.folderPick')}
+            </button>
+          </div>
         </div>
         {folderChips.length > 0 && (
           <div className="mb-1 flex flex-wrap gap-1">

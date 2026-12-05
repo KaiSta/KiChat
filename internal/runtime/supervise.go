@@ -66,6 +66,11 @@ type Options struct {
 	// turn with "image input is not supported" — a 500 the user reads as this app
 	// being broken, on a model that looks like it should be able to see.
 	MMProj string
+	// Shards are the set's files that live outside the model's folder, llama.cpp's
+	// `--shard` (an alias of `--ple`, PR #31185, which shipped with Qwen4 support).
+	// llama.cpp loads a split set's siblings from the first shard's directory by name,
+	// so only a file kept elsewhere needs naming — the engram table on another disk.
+	Shards []string
 	// Args, when set, is the whole command line after the binary, built by the caller.
 	// It replaces the llama.cpp argument list this package builds, which is how a
 	// second program is supervised by the same code: everything else a start does —
@@ -797,6 +802,13 @@ func (o Options) args() []string {
 	// argument, and theirs is the one that counts.
 	if p := strings.TrimSpace(o.MMProj); p != "" {
 		args = append(args, "--mmproj", p)
+	}
+	// A shard from another folder, named as llama.cpp wants it. Before Extra, like every
+	// flag above: a `--shard` a user types themselves is the one that counts.
+	for _, shard := range o.Shards {
+		if shard = strings.TrimSpace(shard); shard != "" {
+			args = append(args, "--shard", shard)
+		}
 	}
 	return append(args, o.Extra...)
 }

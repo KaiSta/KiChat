@@ -861,6 +861,13 @@ type RuntimeSettings struct {
 	// find the folder again in every session; detection fills it when nothing was
 	// chosen, and it is never used to start anything on its own.
 	ModelDir string `json:"modelDir"`
+	// EngramDir is the folder a split set's read-from-disk shard is installed into —
+	// Qwen4's 11.5 GB n-gram table, which llama.cpp reads per token rather than
+	// holding — so a 35 GB set can keep its table on the faster or roomier disk while
+	// the weights stay with the other models. Empty means beside the model, which is
+	// what every download did before this setting existed, and what a set installed
+	// whole needs: llama.cpp finds a set's siblings from the first shard's folder.
+	EngramDir string `json:"engramDir"`
 	// ModelDirs is every folder the user has picked, most recently first, and
 	// ModelDir is always one of them. One remembered folder is not enough to make
 	// the choice cheap: the folder LM Studio downloads into and a library of the
@@ -891,6 +898,13 @@ type ManagedModel struct {
 	// beside the model": that is where every download puts the pair, and the app
 	// finds it itself. A path here pins it to that file instead.
 	MMProj string `json:"mmproj"`
+	// Engram is the read-from-disk shard this entry names with llama.cpp's `--shard`,
+	// for a table that is not beside the model. Empty means "whatever the app works
+	// out": a sibling shard is found by llama.cpp itself, and one installed into the
+	// engram folder is found there under the same repository layout (Runtime.EngramDir).
+	// A path here pins it instead, and a start refuses rather than loading the weights
+	// first and failing at the shard.
+	Engram string `json:"engram"`
 	// CtxSize is the context window to load it with; 0 lets the server choose,
 	// which is llama.cpp's own `-c` default of "loaded from model".
 	CtxSize int `json:"ctxSize"`
@@ -2117,6 +2131,7 @@ func (s *Settings) normalise() {
 	// not mounted during one session is still the folder the user means, and
 	// clearing it would quietly undo their choice.
 	s.Runtime.ModelDir = strings.TrimSpace(s.Runtime.ModelDir)
+	s.Runtime.EngramDir = strings.TrimSpace(s.Runtime.EngramDir)
 	s.Runtime.ModelDirs = NormaliseModelDirs(s.Runtime.ModelDirs, s.Runtime.ModelDir)
 	if s.Runtime.Models == nil {
 		s.Runtime.Models = map[string]ManagedModel{}

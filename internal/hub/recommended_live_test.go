@@ -3,14 +3,16 @@ package hub
 import (
 	"context"
 	"os"
-	"slices"
+	"path"
 	"testing"
 	"time"
+
+	rt "kichat/internal/runtime"
 )
 
 // TestRecommendedRowsStillExist is the whole maintenance story for the table, as
 // documentation/STORE.md §7.4 puts it: every curated row is walked against the real Hub
-// and fails when its repository, pattern or projector is gone.
+// and fails when its repository, pattern, shards or projector is gone.
 //
 // Gated by KICHAT_LIVE=1 like every live test here (`.claude/skills/live-tests`): offline
 // tests never touch the network, and a skip is not a pass — this one has to be run before
@@ -23,40 +25,43 @@ func TestRecommendedRowsStillExist(t *testing.T) {
 	client := NewClient(WithTimeout(45 * time.Second))
 	ctx := context.Background()
 	for _, rec := range recommended {
-		files, err := client.Tree(ctx, rec.Repo, "main")
+		// Resolved at its own floor, which is the machine the row was written for: the same
+		// call the shelf makes, so a set, a projector and a placement are checked as the
+		// user would meet them.
+		pick, err := Resolve(ctx, client, rec, rec.MinVRAM*GiB)
 		if err != nil {
-			t.Errorf("%s: %s: %v", rec.ID, rec.Repo, err)
+			t.Errorf("%s: %v", rec.ID, err)
 			continue
 		}
-		model, ok := matchFile(files, rec.Pattern)
-		if !ok {
-			t.Errorf("%s: %q matches no file in %s", rec.ID, rec.Pattern, rec.Repo)
-			continue
+		if pick.Size <= 0 {
+			t.Errorf("%s: %s reports no size", rec.ID, pick.Path)
 		}
-		if model.Size <= 0 {
-			t.Errorf("%s: %s reports no size", rec.ID, model.Path)
+		if pick.Resident <= 0 {
+			t.Errorf("%s: %s reports no resident figure", rec.ID, pick.Path)
 		}
-		var projector File
-		if slices.Contains(rec.Needs, NeedProjector) {
-			found, ok := projectorFor(files)
-			if !ok {
-				t.Errorf("%s: needs a projector and %s has none", rec.ID, rec.Repo)
-				continue
+		if rt.IsSplitShard(path.Base(pick.Path)) {
+			// A split row has to stay a whole set: every shard installs, and the first one
+			// is what llama.cpp is given. A re-split upstream fails here rather than in a
+			// row whose figures were derived from a layout that no longer holds.
+			if len(pick.Files) < 2 || pick.Files[0].Path != pick.Path {
+				t.Errorf("%s: a split set resolved to %d files, first %q", rec.ID, len(pick.Files), pick.Path)
 			}
-			if found.Size <= 0 {
-				t.Errorf("%s: projector %s reports no size", rec.ID, found.Path)
+			// A lazy row names the engram's shard: Unsloth publishes it as the last file of
+			// the set, so a count that no longer matches means the figure is wrong, not
+			// that the row is a little stale.
+			if rec.LazyShard > 0 && len(pick.Files) != rec.LazyShard {
+				t.Errorf("%s: %d shards, but LazyShard says the read-from-disk file is shard %d",
+					rec.ID, len(pick.Files), rec.LazyShard)
 			}
-			projector = found
+		} else if len(pick.Files) != 1 || rec.LazyShard != 0 {
+			t.Errorf("%s: a single file resolved with %d entries and LazyShard %d", rec.ID, len(pick.Files), rec.LazyShard)
 		}
 		// A dense row has to fit the card its own floor names — weights plus the projector it
 		// installs — or that tier reads the pick *CPU only*: the defect `PTQ1_0` and the
 		// Spark 2.5 row exist to avoid. A mixture is exempt, its cost being the active path.
-		if rec.Kind == KindDense && model.Size > 0 {
-			placed, _, _ := placementFor(model.Size+projector.Size, rec.MinVRAM*GiB, rec.Kind)
-			if placed != PlacementFits {
-				t.Errorf("%s: %d bytes with its projector reads %q on its own %d GiB floor",
-					rec.ID, model.Size+projector.Size, placed, rec.MinVRAM)
-			}
+		if rec.Kind == KindDense && pick.Placement != PlacementFits {
+			t.Errorf("%s: %d bytes resident reads %q on its own %d GiB floor",
+				rec.ID, pick.Resident, pick.Placement, rec.MinVRAM)
 		}
 	}
 }

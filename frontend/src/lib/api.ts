@@ -252,6 +252,9 @@ export function defaultManagedModel(): config.ManagedModel {
     // model", and a path pins it. It is here rather than only in Settings because a first
     // start from the chat picker sends this same entry.
     mmproj: '',
+    // Same rule for a shard kept off the model's folder: empty means "work it out", a
+    // path pins the file llama.cpp is handed as --shard.
+    engram: '',
     ctxSize: 8192,
     flashAttention: 'auto',
     cacheTypeK: 'f16',
