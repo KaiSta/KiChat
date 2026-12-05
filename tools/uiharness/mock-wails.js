@@ -5107,6 +5107,10 @@ Available tools: {{tool_list}}`,
       const asked = freeVRAM || 0
       const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
       const capacity = totalVRAM || free
+      // ?ram=<gb> is the machine's physical memory, which a mixture's spill is judged
+      // against; 32 GiB is the usual host for a 12-16 GB card. The Go bridge reads it from
+      // the OS, so the harness has to be told.
+      const systemRamBytes = Number(params.get('ram') ?? 32) * 1024 ** 3
       const tiers = [4, 8, 12, 16, 24, 48]
       // The Go table's TierTolerance: a driver reports a card a few MiB under its nominal
       // size, so a hair under a floor still reaches that floor.
@@ -5137,6 +5141,8 @@ Available tools: {{tool_list}}`,
       const blockedRows = rows.map((r) => ({
         ...r,
         blocked: forkMissing && r.needs.includes('prism') ? 'hub.needPrismHint' : '',
+        // The Go rule (hub.OverSystemRAM): more in system RAM than the machine has.
+        overRam: r.inRamBytes > systemRamBytes,
       }))
       const dense = blockedRows.filter((r) => r.placement !== 'experts-ram')
       const mixture = blockedRows.filter((r) => r.placement === 'experts-ram')
@@ -5150,6 +5156,7 @@ Available tools: {{tool_list}}`,
       return Promise.resolve({
         measured: tier > 0,
         minVram: tier,
+        systemRamBytes,
         tiers,
         groups,
         incomplete: params.get('shelf') === 'partial',

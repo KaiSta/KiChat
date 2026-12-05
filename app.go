@@ -155,6 +155,12 @@ type App struct {
 	hubAPI   *hub.Client
 	hubQueue *hub.Manager
 
+	// systemMemory is how much physical memory this machine reports, 0 when it cannot be
+	// read. The shelf asks it once per call to tell a mixture whose spill exceeds the
+	// machine's memory from one that fits; nil is the real reading, and a test sets it so
+	// the answer does not depend on the machine running the suite.
+	systemMemory func() int64
+
 	dataDir string
 	// trace is the content-free diagnostic log beside the encrypted database. It is
 	// created before the database is opened, so a start that cannot open the database

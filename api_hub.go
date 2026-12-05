@@ -331,6 +331,10 @@ type HubPick struct {
 	// is 0 when everything fits, and both are 0 when nothing was measured.
 	OnCardBytes int64 `json:"onCardBytes"`
 	InRamBytes  int64 `json:"inRamBytes"`
+	// OverRam is true when the row has to keep more in system memory than this machine
+	// has (hub.OverSystemRAM): the split above is still the honest one, but the row cannot
+	// run as shown and says so. False when nothing was measured.
+	OverRam bool `json:"overRam"`
 	// Why is an i18n key (hub.why.*), because a recommendation without a reason is an
 	// advert. The table's own Since does not cross the bridge: no row shows it.
 	Why string `json:"why"`
@@ -366,6 +370,10 @@ type HubShelf struct {
 	MinVRAM int64 `json:"minVram"`
 	// Tiers is every floor the table has, ascending, never nil.
 	Tiers []int64 `json:"tiers"`
+	// SystemRamBytes is the physical memory the machine reports, 0 when it did not say.
+	// Each row's OverRam is judged against it, and the warning quotes it: "needs 13.4 GB,
+	// this machine has 8 GB" is a limit a user can act on, where a bare flag is not.
+	SystemRamBytes int64 `json:"systemRamBytes"`
 	// Groups is never nil: groups dense first, then mixture.
 	Groups []HubShelfGroup `json:"groups"`
 	// Incomplete says at least one pick could not be checked just now (a tree that timed
@@ -409,6 +417,10 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 	}
 	shelf.Measured = true
 	shelf.MinVRAM = hub.TierFor(tierMemory)
+	// The spill a mixture keeps in system memory is judged against what the machine has,
+	// not against its card: a row can fit the card and still not run.
+	systemRAM := a.systemMemoryBytes()
+	shelf.SystemRamBytes = systemRAM
 	distribution := distributionFor(a.Settings()).ID
 	recs := hub.RecommendationsFor(tierMemory)
 	dense := make([]HubPick, 0, len(recs))
@@ -425,6 +437,7 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 			continue
 		}
 		row := mapHubPick(pick, distribution)
+		row.OverRam = hub.OverSystemRAM(pick.InRAM, systemRAM)
 		if pick.Placement == hub.PlacementExpertsRAM {
 			mixture = append(mixture, row)
 			continue
@@ -445,6 +458,19 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 		shelf.Groups = append(shelf.Groups, HubShelfGroup{Kind: string(hub.KindMixture), Rows: mixture})
 	}
 	return shelf, nil
+}
+
+// systemMemoryBytes is how much physical memory this machine has, 0 when it cannot be
+// read.
+//
+// A field on the app rather than a call, so a test states the figure instead of depending
+// on the memory of whichever machine runs the suite: the shelf's warning is then pinned
+// without a 32 GB test host.
+func (a *App) systemMemoryBytes() int64 {
+	if a.systemMemory != nil {
+		return a.systemMemory()
+	}
+	return rt.SystemMemoryBytes()
 }
 
 // mapHubPick converts one resolved recommendation for the window.

@@ -316,6 +316,17 @@ export function StoreBrowser({
                               ships the key itself, which is what keeps the reason in
                               three languages rather than one. */}
                           <p className="faint mt-1 text-[11px]">{t(pick.why as MessageKey)}</p>
+                          {/* The split is the card's, the verdict is the machine's: a spill
+                              larger than the memory there is cannot run, and the numbers
+                              say which limit was hit rather than a flag to look up. */}
+                          {pick.overRam && (
+                            <p className="mt-1 text-[11px]" style={{ color: 'var(--warn)' }}>
+                              {t('hub.ramShort', {
+                                ram: formatBytes(pick.inRamBytes),
+                                have: formatBytes(shelf.systemRamBytes),
+                              })}
+                            </p>
+                          )}
                         </div>
                         <button
                           type="button"

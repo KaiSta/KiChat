@@ -34,6 +34,9 @@ func hubTestApp(t *testing.T) *App {
 	if err := a.UnlockDatabase("a passphrase long enough"); err != nil {
 		t.Fatalf("UnlockDatabase: %v", err)
 	}
+	// The memory figures are the test's, not the host's: a machine with 32 GiB is stated
+	// here so the shelf's verdicts are the same wherever the suite runs.
+	a.systemMemory = func() int64 { return 32 * hub.GiB }
 	return a
 }
 
@@ -562,6 +565,43 @@ func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	}
 	if rows := wide.Groups[0].Rows; len(rows) != 1 || rows[0].ID != "qwen38-27b-q8" {
 		t.Fatalf("48 GiB rows = %s, want only the Q8 pick", hubJSON(t, wide))
+	}
+}
+
+// TestHubRecommendationsWarnsWhenTheSpillExceedsTheMachinesMemory: the split does not move
+// — the card holds what it holds — but a row whose spill is larger than the machine's
+// memory says so, and the same row on a bigger machine does not.
+func TestHubRecommendationsWarnsWhenTheSpillExceedsTheMachinesMemory(t *testing.T) {
+	a := mixtureApp(t)
+	const moSize = int64(22_130_000_000)
+
+	a.systemMemory = func() int64 { return 8 * hub.GiB }
+	shelf, err := a.HubRecommendations(12*hub.GiB, 12*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if shelf.SystemRamBytes != 8*hub.GiB {
+		t.Errorf("systemRamBytes = %d, want the machine's %d", shelf.SystemRamBytes, 8*hub.GiB)
+	}
+	mo := shelfPick(t, shelf, "qwen36-35b-a3b")
+	if !mo.OverRam {
+		t.Errorf("a 13.4 GB spill on an 8 GiB machine is not flagged: %s", hubJSON(t, mo))
+	}
+	// The figures stay the card's: the warning is a verdict, not a smaller split.
+	if want := 12*hub.GiB - hub.VRAMMargin - hub.KVReserve; mo.OnCardBytes != want {
+		t.Errorf("onCard = %d, want %d", mo.OnCardBytes, want)
+	}
+	if mo.OnCardBytes+mo.InRamBytes != moSize+900_000_000 {
+		t.Errorf("split %d+%d != the model and its projector, %d", mo.OnCardBytes, mo.InRamBytes, moSize+900_000_000)
+	}
+
+	a.systemMemory = func() int64 { return 32 * hub.GiB }
+	shelf, err = a.HubRecommendations(12*hub.GiB, 12*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if shelfPick(t, shelf, "qwen36-35b-a3b").OverRam {
+		t.Error("a 13.4 GB spill on a 32 GiB machine is flagged, want it left alone")
 	}
 }
 

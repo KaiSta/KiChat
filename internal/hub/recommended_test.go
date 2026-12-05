@@ -323,6 +323,31 @@ func TestAMixtureLeavesRoomForTheContextWindow(t *testing.T) {
 	}
 }
 
+// TestOverSystemRAMLeavesWhatFitsAndWhatWasNotMeasuredAlone: the verdict is about the
+// machine's memory, and an unmeasured machine gets no verdict at all.
+func TestOverSystemRAMLeavesWhatFitsAndWhatWasNotMeasuredAlone(t *testing.T) {
+	cases := []struct {
+		name      string
+		inRAM     int64
+		systemRAM int64
+		want      bool
+	}{
+		{"nothing spilled", 0, 16 * GiB, false},
+		{"nothing measured", 13_366_323_584, 0, false},
+		{"the A3B on 32 GiB", 13_366_323_584, 32 * GiB, false},
+		{"the A3B on 8 GiB", 13_366_323_584, 8 * GiB, true},
+		{"exactly what the machine has", 32 * GiB, 32 * GiB, false},
+		{"one byte over", 32*GiB + 1, 32 * GiB, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := OverSystemRAM(c.inRAM, c.systemRAM); got != c.want {
+				t.Errorf("OverSystemRAM(%d, %d) = %v, want %v", c.inRAM, c.systemRAM, got, c.want)
+			}
+		})
+	}
+}
+
 func TestResolveADenseModelOverTheCardIsCPULabelled(t *testing.T) {
 	lister := &fakeTree{t: t, files: map[string][]File{
 		"unsloth/Qwen3.8-27B-GGUF": {

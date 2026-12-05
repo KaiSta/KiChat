@@ -1455,6 +1455,7 @@ export namespace main {
 	    placement: string;
 	    onCardBytes: number;
 	    inRamBytes: number;
+	    overRam: boolean;
 	    why: string;
 	    needs: string[];
 	    blocked: string;
@@ -1479,6 +1480,7 @@ export namespace main {
 	        this.placement = source["placement"];
 	        this.onCardBytes = source["onCardBytes"];
 	        this.inRamBytes = source["inRamBytes"];
+	        this.overRam = source["overRam"];
 	        this.why = source["why"];
 	        this.needs = source["needs"];
 	        this.blocked = source["blocked"];
@@ -1550,6 +1552,7 @@ export namespace main {
 	    measured: boolean;
 	    minVram: number;
 	    tiers: number[];
+	    systemRamBytes: number;
 	    groups: HubShelfGroup[];
 	    incomplete: boolean;
 	
@@ -1562,6 +1565,7 @@ export namespace main {
 	        this.measured = source["measured"];
 	        this.minVram = source["minVram"];
 	        this.tiers = source["tiers"];
+	        this.systemRamBytes = source["systemRamBytes"];
 	        this.groups = this.convertValues(source["groups"], HubShelfGroup);
 	        this.incomplete = source["incomplete"];
 	    }
