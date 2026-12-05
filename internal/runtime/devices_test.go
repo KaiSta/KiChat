@@ -104,6 +104,21 @@ func TestFreeDeviceMemoryAddsUpAcrossDevices(t *testing.T) {
 	}
 }
 
+// The sizes are the other half of the same reading: the store's tiers are card sizes, so a
+// card that reports 7.6 GiB free out of 8 GiB still has to be recognised as 8 GiB.
+func TestTotalDeviceMemoryAddsUpTheSizes(t *testing.T) {
+	devices := []Device{{TotalMiB: 8192, Memory: true}, {TotalMiB: 8192, Memory: true}}
+	if got := TotalDeviceMemoryMiB(devices); got != 16384 {
+		t.Errorf("total = %d MiB, want the two devices added up", got)
+	}
+	if got := TotalDeviceMemoryMiB([]Device{{Memory: true, TotalMiB: 4096}, {ID: "CUDA0"}}); got != 4096 {
+		t.Errorf("total = %d MiB, want only the reported sizes counted", got)
+	}
+	if got := TotalDeviceMemoryMiB(nil); got != 0 {
+		t.Errorf("total = %d MiB for no devices, want 0", got)
+	}
+}
+
 // TestBinaryDevicesRunsTheLauncher: the probe has to pass `--list-devices` and
 // collect its stdout, which a stub launcher lets us check without a GPU.
 func TestBinaryDevicesRunsTheLauncher(t *testing.T) {

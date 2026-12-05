@@ -368,7 +368,7 @@ func hubTree(path string, size int64) string {
 func TestHubRecommendationsWithoutAMeasurementAsksForARuntime(t *testing.T) {
 	a := hubTestApp(t)
 
-	shelf, err := a.HubRecommendations(0)
+	shelf, err := a.HubRecommendations(0, 0)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -421,7 +421,7 @@ func TestHubRecommendationsSplitsTheMixtureTier(t *testing.T) {
 	a := mixtureApp(t)
 	const moSize = int64(22_130_000_000)
 
-	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	shelf, err := a.HubRecommendations(12*hub.GiB, 12*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 	a := mixtureApp(t)
 	const moSize = int64(22_130_000_000)
 
-	shelf, err := a.HubRecommendations(16 * hub.GiB)
+	shelf, err := a.HubRecommendations(16*hub.GiB, 16*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -508,7 +508,7 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	a := mixtureApp(t)
 
-	shelf, err := a.HubRecommendations(24 * hub.GiB)
+	shelf, err := a.HubRecommendations(24*hub.GiB, 24*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -517,6 +517,42 @@ func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	}
 	if len(shelf.Groups[0].Rows) != 1 || shelf.Groups[0].Rows[0].ID != "qwen38-27b" {
 		t.Fatalf("rows = %s, want the 24 GiB tier's own pick", hubJSON(t, shelf))
+	}
+}
+
+// TestHubRecommendationsPlacesACardByItsSize: an 8 GiB card reports less than 8 GiB free — the
+// desktop holds the rest — and still has to get the 8 GiB tier, or the row written for it is
+// never offered to the card it was written for. Placement then speaks about the memory that is
+// actually free, and counts the projector.
+func TestHubRecommendationsPlacesACardByItsSize(t *testing.T) {
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
+			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
+			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
+			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
+			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
+	})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	// The free figure alone is the 4 GiB tier: this is the machine the rule used to lose.
+	free := 8*hub.GiB - hub.GiB/2
+	shelf, err := a.HubRecommendations(free, 8*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if shelf.MinVRAM != 8 {
+		t.Fatalf("tier = %d, want 8: the card is 8 GiB even though %d bytes are free", shelf.MinVRAM, free)
+	}
+	row := shelfPick(t, shelf, "ternary-bonsai-27b")
+	if row.Placement != "fits" {
+		t.Errorf("placement = %q, want fits: 6.58 GB against the 6.5 GiB free", row.Placement)
+	}
+	// 5.95 GB of weights and the 0.63 GB projector, which is what has to fit.
+	if row.OnCardBytes+row.InRamBytes != 6_580_000_000 {
+		t.Errorf("the split covers %d bytes, want the model and its projector 6580000000", row.OnCardBytes+row.InRamBytes)
 	}
 }
 
@@ -550,7 +586,7 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
 
-	shelf, err := a.HubRecommendations(8 * hub.GiB)
+	shelf, err := a.HubRecommendations(8*hub.GiB, 8*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -564,7 +600,7 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 	a.settingsMu.Lock()
 	a.settings.Runtime.Distribution = config.DistPrism
 	a.settingsMu.Unlock()
-	shelf, err = a.HubRecommendations(8 * hub.GiB)
+	shelf, err = a.HubRecommendations(8*hub.GiB, 8*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -590,7 +626,7 @@ func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
 
-	shelf, err := a.HubRecommendations(8 * hub.GiB)
+	shelf, err := a.HubRecommendations(8*hub.GiB, 8*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
@@ -624,7 +660,7 @@ func TestHubRecommendationsKeepsResolvedRowsWhenOneTreeFails(t *testing.T) {
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
 
-	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	shelf, err := a.HubRecommendations(12*hub.GiB, 12*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}

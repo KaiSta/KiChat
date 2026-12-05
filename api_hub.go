@@ -373,13 +373,17 @@ type HubShelf struct {
 	Incomplete bool `json:"incomplete"`
 }
 
-// HubRecommendations resolves the curated table for a machine with freeVRAM bytes of free
-// device memory.
+// HubRecommendations resolves the curated table for a machine whose cards are totalVRAM
+// bytes and have freeVRAM free.
 //
-// The tier is the largest floor that fits; the rows are then resolved against their own
-// repositories, because a hard-coded list that is never checked is a list that rots
-// (§7.4). A pattern that matches nothing is dropped rather than offered, and a vision row
-// without its projector is not offered at all.
+// The tier is the largest floor the cards' size reaches, and each row's placement is
+// measured against what is free: an 8 GiB card reporting 7.6 GiB free is still the 8 GiB
+// tier, and the row written for it is offered labelled with the memory it really has
+// (hub.TierMemory). totalVRAM 0 means the launcher named devices without their size, and
+// the free figure is then the only measurement there is. The rows are then resolved
+// against their own repositories, because a hard-coded list that is never checked is a
+// list that rots (§7.4). A pattern that matches nothing is dropped rather than offered,
+// and a vision row without its projector is not offered at all.
 //
 // A mixture row is offered above its own floor as well (hub.Recommendation.CarriesOver),
 // so a 16 GiB card is offered the 22 GB A3B with its experts in system RAM: the case the
@@ -389,7 +393,7 @@ type HubShelf struct {
 // nothing is cached, because the shelf is drawn on the store's first screen and again
 // when the user asks for another tier, not on a keystroke. `HubSearch`/`HubRepoFiles`
 // cover the browsing half.
-func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
+func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 	client, _, err := a.hubServices()
 	if err != nil {
 		return HubShelf{}, err
@@ -398,14 +402,15 @@ func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
 		Tiers:  hub.TierGigabytes(),
 		Groups: make([]HubShelfGroup, 0, 2),
 	}
-	if freeVRAM <= 0 {
+	tierMemory := hub.TierMemory(totalVRAM, freeVRAM)
+	if tierMemory <= 0 {
 		// No device reported memory: the store asks for a runtime instead of guessing.
 		return shelf, nil
 	}
 	shelf.Measured = true
-	shelf.MinVRAM = hub.TierFor(freeVRAM)
+	shelf.MinVRAM = hub.TierFor(tierMemory)
 	distribution := distributionFor(a.Settings()).ID
-	recs := hub.RecommendationsFor(freeVRAM)
+	recs := hub.RecommendationsFor(tierMemory)
 	dense := make([]HubPick, 0, len(recs))
 	mixture := make([]HubPick, 0, 1)
 	for _, rec := range recs {

@@ -151,6 +151,11 @@ func TestRuntimeStatusMeasuresTheModelAgainstTheDeviceMemory(t *testing.T) {
 	if want := int64(600) << 20; status.DeviceFreeBytes != want {
 		t.Errorf("deviceFreeBytes = %d, want %d — the 600 MiB the device reported, in bytes", status.DeviceFreeBytes, want)
 	}
+	// The card's size travels beside the free figure, because the store's tiers are card
+	// sizes and 600 MiB free is not a 600 MiB card.
+	if want := int64(20464) << 20; status.DeviceTotalBytes != want {
+		t.Errorf("deviceTotalBytes = %d, want %d — the card's 20464 MiB, in bytes", status.DeviceTotalBytes, want)
+	}
 	if len(status.Models) != 1 {
 		t.Fatalf("got %d rows, want the one configured backend: %+v", len(status.Models), status.Models)
 	}

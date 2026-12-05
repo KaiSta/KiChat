@@ -163,3 +163,18 @@ func FreeDeviceMemoryMiB(devices []Device) int {
 	}
 	return total
 }
+
+// TotalDeviceMemoryMiB adds up the sizes the reported devices named.
+//
+// The pair to FreeDeviceMemoryMiB, and a different question: this is which card the
+// machine has, which is what the store's tiers are written in, while the free figure
+// is what a model has to fit into right now. Summed for the same reason — a model
+// split over two cards fits across both. Devices that named no memory contribute
+// nothing, and 0 means no device named its size.
+func TotalDeviceMemoryMiB(devices []Device) int {
+	total := 0
+	for _, d := range devices {
+		total += d.TotalMiB
+	}
+	return total
+}

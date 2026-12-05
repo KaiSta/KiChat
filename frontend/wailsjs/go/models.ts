@@ -2045,6 +2045,7 @@ export namespace main {
 	    devicesError?: string;
 	    devicesMissingLibs: string[];
 	    deviceFreeBytes: number;
+	    deviceTotalBytes: number;
 	    accelerator: string;
 	    readySeconds: number;
 	    busy: boolean;
@@ -2086,6 +2087,7 @@ export namespace main {
 	        this.devicesError = source["devicesError"];
 	        this.devicesMissingLibs = source["devicesMissingLibs"];
 	        this.deviceFreeBytes = source["deviceFreeBytes"];
+	        this.deviceTotalBytes = source["deviceTotalBytes"];
 	        this.accelerator = source["accelerator"];
 	        this.readySeconds = source["readySeconds"];
 	        this.busy = source["busy"];

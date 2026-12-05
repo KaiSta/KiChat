@@ -32,7 +32,8 @@ import (
 //   - Kind says what happens on a card too small for the weights: a dense model runs on
 //     the CPU, slowly, while a mixture keeps its experts in system RAM and stays fast;
 //   - MinVRAM says which machines a row is worth offering to. It is a floor rather than a
-//     range, and the only row offered above its floor is a mixture that still overflows;
+//     range, matched against the cards' size instead of the free figure (TierMemory), and
+//     the only row offered above its floor is a mixture that still overflows;
 //   - Needs says what an install has to bring beside the model: a projector in the same
 //     click, or a runtime the machine may not have (PrismML's fork), which Blocked turns
 //     into a row whose Install stays shut.
@@ -266,16 +267,37 @@ func TierGigabytes() []int64 {
 	return out
 }
 
-// TierFor is the floor of the tier a machine with this much free device memory gets: the
+// TierMemory is the one figure a machine's tier is chosen from: the cards' combined size
+// when the launcher reports it, and the free memory when it only reports that.
+//
+// A tier is a card size, so it is read from the card rather than from what is free right
+// now. Those are not the same number: an idle 8 GiB card reports about 7.6 GiB free,
+// because the desktop keeps the rest, and a rule that read the free figure placed every
+// card one tier down — so the row written for an 8 GiB card was never offered to one.
+// Free memory is what each row then reports about placement (placementFor), which is the
+// honest use for it: a busy card sees its tier's picks with the cost of the moment rather
+// than a shorter list of picks for a smaller card. capacity 0 means the launcher named
+// devices without their size, and then free is the only measurement there is.
+func TierMemory(capacity, free int64) int64 {
+	if capacity > 0 {
+		return capacity
+	}
+	if free > 0 {
+		return free
+	}
+	return 0
+}
+
+// TierFor is the floor of the tier a machine with this much device memory gets: the
 // largest MinVRAM that fits. 0 means nothing was measured, which is not the CPU tier and
 // is never answered with an invented one (§7.2).
-func TierFor(freeBytes int64) int64 {
-	if freeBytes <= 0 {
+func TierFor(memoryBytes int64) int64 {
+	if memoryBytes <= 0 {
 		return 0
 	}
 	var tier int64
 	for _, floor := range TierGigabytes() {
-		if floor*GiB <= freeBytes {
+		if floor*GiB <= memoryBytes {
 			tier = floor
 		}
 	}
@@ -293,14 +315,15 @@ func (r Recommendation) CarriesOver(tier int64) bool {
 	return r.Kind == KindMixture && tier > r.MinVRAM
 }
 
-// RecommendationsFor returns the rows a machine in the tier freeBytes falls into may be
+// RecommendationsFor returns the rows a machine with this much device memory may be
 // offered, in table order.
 //
-// Empty when nothing was measured: the view then shows the prerequisite line and the
-// tiers, not a guess. A dense row belongs to the tier its floor names and to no other; a
-// mixture row also stays available above it (CarriesOver).
-func RecommendationsFor(freeBytes int64) []Recommendation {
-	tier := TierFor(freeBytes)
+// memoryBytes is TierMemory's figure — the cards' size, not what is free — because a tier
+// is a card size. Empty when nothing was measured: the view then shows the prerequisite
+// line and the tiers, not a guess. A dense row belongs to the tier its floor names and to
+// no other; a mixture row also stays available above it (CarriesOver).
+func RecommendationsFor(memoryBytes int64) []Recommendation {
+	tier := TierFor(memoryBytes)
 	if tier == 0 {
 		return []Recommendation{}
 	}

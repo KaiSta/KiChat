@@ -21,8 +21,8 @@ row says about placement · 5 the list · 6 downloads · 7 recommendations · 8 
 
 Not "a browser for Hugging Face". A shop that knows the machine it is running on.
 
-The app already holds the fact no website has: how much device memory is free
-(`RuntimeStatus.DeviceFreeBytes`), and how to read a GGUF's own header
+The app already holds the fact no website has: how big the cards are and how much of them is
+free (`RuntimeStatus.DeviceTotalBytes`, `.DeviceFreeBytes`), and how to read a GGUF's own header
 (`internal/runtime`'s probe). So the store's default view is not "trending", it is *what
 runs here* — with a mixture of experts that outgrows the card included, because that is
 the case this app is unusually good at.
@@ -342,9 +342,13 @@ llama.cpp holds the experts in system RAM while attention and the KV cache stay 
 card — reported at 28–35 tok/s on a 12–16 GB card with 32 GB of RAM
 (`documentation/LLAMACPP.md`).
 
-Which tier a machine gets is the **largest `MinVRAM` that fits the measured free device
-memory**, and the row is then checked against that file's own header, so a pick that has
-changed shape upstream is caught by the same probe as everything else.
+Which tier a machine gets is the **largest `MinVRAM` the cards' measured size reaches**
+(`TierMemory`): the total the launcher reports, or the free figure when it names devices
+without their size. Free memory is what each row's *placement* is measured against, never
+which rows exist — an idle 8 GiB card reports about 7.6 GiB free, so a rule that read the
+free figure put every card a tier down and never offered the row written for it. The row is
+then checked against that file's own header, so a pick that has changed shape upstream is
+caught by the same probe as everything else.
 
 On a first run there is no launcher, so there is no device memory. Two rules, and neither
 guesses:
@@ -373,9 +377,12 @@ Building the table (`internal/hub/recommended.go`, `HubRecommendations`) answere
 things this section left open:
 
 - **A tier is a floor, not a range.** `MinVRAM` is the smallest card a pick makes sense
-  on, and a machine gets the largest floor that fits the free device memory it measured.
+  on, and a machine gets the largest floor its cards' size reaches — the reported total,
+  or the free figure when the launcher names devices without their size (`TierMemory`).
   So a 6 GB card is the 4 GiB tier and a 10 GB card is the 8 GiB tier — resolving §15's
-  first question without a second table of ranges to keep in step with the README.
+  first question without a second table of ranges to keep in step with the README. What is
+  free decides placement, never the tier: a card with a model already loaded keeps its rows
+  and sees them labelled with the memory they would actually get (§4).
 - **A mixture over the card is its own group, and it carries up to bigger cards.** A dense
   row belongs to the tier its `MinVRAM` names and to no other; a mixture row is offered on
   every tier from its floor upward while its experts still have to leave the card
@@ -458,7 +465,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | `HubSearch(query, sort, limit)` | repos: id, downloads, likes, lastModified, gated, tags |
 | `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector candidates |
 | `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
-| `HubRecommendations(freeVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; returns the tier floors too, so the view can offer the others |
+| `HubRecommendations(freeVRAM, totalVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; the tier comes from `totalVRAM` and placement from `freeVRAM` (`hub.TierMemory`); returns the tier floors too, so the view can offer the others |
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
 | `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it |
 | `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |
