@@ -29,8 +29,10 @@ the case this app is unusually good at.
 
 The second property is that **nothing downstream knows a file came from the store**. It
 lands where `ScanModelFolder` already walks, so the folder list, the MoE/MTP badges, the
-projector pairing, the chat picker and the start path all work unchanged. There is no
-"installed models" registry and no second source of truth: the folder is the truth.
+projector pairing and the start path all work unchanged — and the chat picker reads that
+folder beside the one the empty field means (§3), which is the half the fallback alone does
+not cover. There is no "installed models" registry and no second source of truth: the
+folder is the truth.
 
 Deliberately not this feature: diffusion checkpoints (`internal/images` and its three
 server kinds), datasets, Spaces, and any model format llama.cpp or mlx-lm cannot load.
@@ -102,6 +104,14 @@ So the app gets a models folder of its own, beside the runtime it already owns:
   folder that is there, so before that the entry is a name and not a click.
 - `App.defaultModelDir()` gains it as the **last** fallback: remembered folder → LM
   Studio's folder → KiChat's own. A machine with LM Studio models is untouched.
+- The **chat picker reads it as well as the default folder** (`ModelSwitcher.tsx`). The
+  fallback alone is not enough, because the head of that chain is "a remembered folder
+  that is there": on a machine with LM Studio installed the answer is LM Studio's folder,
+  and a model downloaded into `<dataDir>/models` then sits in a folder nothing in the
+  picker looks at. Measured on one: the download completed and was listed by the store,
+  and the picker's local section offered only LM Studio's files. The second scan is
+  skipped when the store folder *is* the default one, its rows join the same list (keyed
+  by path, so a file held by both is one row), and a line names the folder they came from.
 - It is created with `MkdirAll` at the first install, not at launch: no empty directory
   for people who never use local models.
 
@@ -596,6 +606,14 @@ surface that is open publishes how many rows are queued or downloading, and the 
 polls only while that number is above zero and no store view is open to see the end
 itself (`useHubDownloadCount` in `StoreQueue.tsx`). Idle means no timer at all. A paused
 row is not counted — work, not a decision.
+
+One gap in this section's own claim, found on the first machine that used it: §1 says a
+store download lands where the folder scan already walks, and that is true of the folder —
+but the picker walks **one** folder, and `defaultModelDir()` prefers a remembered one. With
+LM Studio installed, a downloaded model was in `<dataDir>/models`, listed by the store, and
+absent from the picker. The picker now reads KiChat's folder beside its own (§2 and §3
+above); the Go side did not change, because the folder was never the lie — the one-folder
+assumption in the picker was.
 
 Not built, and still design: the remote GGUF header probe (`ProbeGGUFBytes`, §4), the
 recommendation table (§7), §2's other two doors (Settings' empty folder list, and the chat
