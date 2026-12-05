@@ -358,8 +358,9 @@ type HubShelfGroup struct {
 // HubShelf is what the store's first screen shows: the picks for the tier the measured
 // device memory falls into, and the tier floors for "Show all tiers".
 type HubShelf struct {
-	// Measured is false when no device reported memory — no runtime installed, or none
-	// running yet. The view then asks for a runtime instead of inventing a tier.
+	// Measured is false when no device reported a size or free memory — no runtime
+	// installed, or none running yet. The view then asks for a runtime instead of
+	// inventing a tier.
 	Measured bool `json:"measured"`
 	// MinVRAM is the tier floor in GiB that was answered, 0 when nothing was measured.
 	MinVRAM int64 `json:"minVram"`
@@ -374,16 +375,13 @@ type HubShelf struct {
 }
 
 // HubRecommendations resolves the curated table for a machine whose cards are totalVRAM
-// bytes and have freeVRAM free.
-//
-// The tier is the largest floor the cards' size reaches, and each row's placement is
-// measured against what is free: an 8 GiB card reporting 7.6 GiB free is still the 8 GiB
-// tier, and the row written for it is offered labelled with the memory it really has
-// (hub.TierMemory). totalVRAM 0 means the launcher named devices without their size, and
-// the free figure is then the only measurement there is. The rows are then resolved
-// against their own repositories, because a hard-coded list that is never checked is a
-// list that rots (§7.4). A pattern that matches nothing is dropped rather than offered,
-// and a vision row without its projector is not offered at all.
+// bytes and have freeVRAM free: the tier comes from the size and each row's placement from
+// what is free, so an 8 GiB card reporting 7.6 GiB free is still the 8 GiB tier and gets
+// the row written for it, labelled with the memory it really has.
+// totalVRAM 0 means the launcher named devices without their size, and free stands in.
+// Rows are resolved against their own repositories, because a hard-coded list that is
+// never checked is a list that rots (§7.4): a pattern that matches nothing is dropped
+// rather than offered, and a vision row without its projector is not offered.
 //
 // A mixture row is offered above its own floor as well (hub.Recommendation.CarriesOver),
 // so a 16 GiB card is offered the 22 GB A3B with its experts in system RAM: the case the
@@ -402,9 +400,11 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 		Tiers:  hub.TierGigabytes(),
 		Groups: make([]HubShelfGroup, 0, 2),
 	}
-	tierMemory := hub.TierMemory(totalVRAM, freeVRAM)
+	// A tier is a card size, so it comes from the sizes and falls back to the free figure
+	// only when the launcher named none; 0 from both is nothing measured, and then the
+	// store asks for a runtime instead of guessing (§7.2).
+	tierMemory := max(totalVRAM, freeVRAM)
 	if tierMemory <= 0 {
-		// No device reported memory: the store asks for a runtime instead of guessing.
 		return shelf, nil
 	}
 	shelf.Measured = true

@@ -3782,33 +3782,47 @@ Available tools: {{tool_list}}`,
     ],
   }
 
-  // The curated shelf, keyed by the tier floor a row belongs to
+        // The curated shelf, keyed by the tier floor a row belongs to
   // (documentation/STORE.md §7). The mixture is on the 12 GiB floor on purpose: 22.1 GB of
   // experts against a 12 GiB card is the case the store exists for. It is carried up to
   // the larger tiers below, so it is written once with its size and the card supplies the
   // split.
   const hubShelfRows = {
     4: [
-      { id: 'qwen35-4b', repo: 'unsloth/Qwen3.5-4B-GGUF', path: 'Qwen3.5-4B-Q4_K_M.gguf', name: 'Qwen3.5-4B-Q4_K_M.gguf', size: 2740000000, digest: `sha256:${'1'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 2740000000, inRamBytes: 0, why: 'hub.why.vision', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-BF16.gguf', projectorName: 'mmproj-BF16.gguf', projectorSize: 680000000, projectorDigest: `sha256:${'2'.repeat(64)}` },
-      { id: 'spark-x25-4b', repo: 'XHToken/Spark-X2.5-4B-GGUF', path: 'Spark-X2.5-4B-Q4_K_M.gguf', name: 'Spark-X2.5-4B-Q4_K_M.gguf', size: 2740000000, digest: `sha256:${'3'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 2740000000, inRamBytes: 0, why: 'hub.why.agent', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+      { id: 'lfm3-1.7b', repo: 'LiquidAI/LFM3-1.7B-GGUF', path: 'LFM3-1.7B-Q4_K_M.gguf', name: 'LFM3-1.7B-Q4_K_M.gguf', size: 1099627808, digest: `sha256:${'1'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 1099627808, inRamBytes: 0, why: 'hub.why.tiny', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+      { id: 'lfm3-vl-2b', repo: 'LiquidAI/LFM3-VL-2B-GGUF', path: 'LFM3-VL-2B-Q4_K_M.gguf', name: 'LFM3-VL-2B-Q4_K_M.gguf', size: 1099627808, digest: `sha256:${'2'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 1302659680, inRamBytes: 0, why: 'hub.why.video', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-LFM3-VL-2B-Q8_0.gguf', projectorName: 'mmproj-LFM3-VL-2B-Q8_0.gguf', projectorSize: 203031872, projectorDigest: `sha256:${'3'.repeat(64)}` },
+      // 2.60 GB of weights against the floor card's 3.22 GB usable: the largest row that
+      // still fits a 4 GB card, and the 4B a 6 GB card gets.
+      { id: 'spark-x25-4b', repo: 'XHToken/Spark-X2.5-4B-GGUF', path: 'Spark-X2.5-4B-Q4_K_M.gguf', name: 'Spark-X2.5-4B-Q4_K_M.gguf', size: 2600224352, digest: `sha256:${'5'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 2600224352, inRamBytes: 0, why: 'hub.why.fitting', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
     ],
     8: [
       { id: 'ornith-9b', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q4_K_M.gguf', name: 'Ornith-1.5-9B-Q4_K_M.gguf', size: 5780000000, digest: `sha256:${'a'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 5780000000, inRamBytes: 0, why: 'hub.why.coding', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'b'.repeat(64)}` },
-      // 5.95 GB of weights and a 0.63 GB projector are 6.58 GB, inside the 7.52 GB an
+      // 5.99 GB of weights and a 0.63 GB projector are 6.62 GB, inside the 7.52 GB an
       // 8 GiB card leaves — the smaller PTQ1_0 quant is what makes this row fit the tier
       // it is written for rather than read CPU only.
-      { id: 'ternary-bonsai-27b', repo: 'prism-ml/Ternary-Bonsai-2-27B-gguf', path: 'Ternary-Bonsai-2-27B-PTQ1_0.gguf', name: 'Ternary-Bonsai-2-27B-PTQ1_0.gguf', size: 5950000000, digest: `sha256:${'c'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 6580000000, inRamBytes: 0, why: 'hub.why.ternary', since: '0.9.0', needs: ['prism', 'mmproj'], projectorPath: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorName: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorSize: 630000000, projectorDigest: `sha256:${'d'.repeat(64)}` },
+      { id: 'ternary-bonsai-27b', repo: 'prism-ml/Ternary-Bonsai-2.5-27B-GGUF', path: 'Ternary-Bonsai-2.5-27B-PTQ1_0.gguf', name: 'Ternary-Bonsai-2.5-27B-PTQ1_0.gguf', size: 5993834848, digest: `sha256:${'c'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 6623081824, inRamBytes: 0, why: 'hub.why.ternary', since: '0.9.0', needs: ['prism', 'mmproj'], projectorPath: 'Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf', projectorName: 'Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf', projectorSize: 629246976, projectorDigest: `sha256:${'d'.repeat(64)}` },
+      // 3.54 GB with no smaller quant upstream: the 4 GiB floor read it CPU only, so it
+      // lives here, where an 8 GiB card's 7.5 GB leaves room for a context too.
+      { id: 'spark-x26-4b', repo: 'XHToken/Spark-X2.6-4B-GGUF', path: 'Spark-X2.6-4B-Q4_K_M.gguf', name: 'Spark-X2.6-4B-Q4_K_M.gguf', size: 3543441312, digest: `sha256:${'4'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 3543441312, inRamBytes: 0, why: 'hub.why.agent', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
     ],
     12: [
       { id: 'ornith-9b-q8', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q8_0.gguf', name: 'Ornith-1.5-9B-Q8_0.gguf', size: 9790000000, digest: `sha256:${'4'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 9790000000, inRamBytes: 0, why: 'hub.why.lossless', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'5'.repeat(64)}` },
-      { id: 'qwen36-35b-a3b', repo: 'unsloth/Qwen3.6-35B-A3B-GGUF', path: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', name: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', size: 22130000000, digest: `sha256:${'6'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 11811160064, inRamBytes: 11218839936, why: 'hub.why.mixture', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-BF16.gguf', projectorName: 'mmproj-BF16.gguf', projectorSize: 900000000, projectorDigest: `sha256:${'7'.repeat(64)}` },
+      // 23.03 GB of weights and projector: 9 GiB stays with the 2 GiB a 32K window needs,
+      // 13.37 GB is the experts that have to leave.
+      { id: 'qwen36-35b-a3b', repo: 'unsloth/Qwen3.6-35B-A3B-GGUF', path: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', name: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', size: 22130000000, digest: `sha256:${'6'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 9663676416, inRamBytes: 13366323584, why: 'hub.why.mixture', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-BF16.gguf', projectorName: 'mmproj-BF16.gguf', projectorSize: 900000000, projectorDigest: `sha256:${'7'.repeat(64)}` },
     ],
     16: [
       { id: 'qwen38-27b-gsq', repo: 'ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF', path: 'Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf', name: 'Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf', size: 11770000000, digest: `sha256:${'8'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 11770000000, inRamBytes: 0, why: 'hub.why.compact', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'9'.repeat(64)}` },
+      // 17.25 GB against 15 GiB usable: 13 GiB of weights stay with the 2 GiB a 32K window
+      // needs, 3.29 GB of experts go to system RAM — the case a 16 GB card is good at.
+      { id: 'inkling-2-mini-16', repo: 'unsloth/Inkling-2-Mini-GGUF', path: 'Inkling-2-Mini-UD-Q4_K_M.gguf', name: 'Inkling-2-Mini-UD-Q4_K_M.gguf', size: 16610544608, digest: `sha256:${'8'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 13958643712, inRamBytes: 3291249056, why: 'hub.why.inkling', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-F16.gguf', projectorName: 'mmproj-F16.gguf', projectorSize: 639348160, projectorDigest: `sha256:${'7'.repeat(64)}` },
       { id: 'gpt-oss-20b', repo: 'ggml-org/gpt-oss-20b-GGUF', path: 'gpt-oss-20b-MXFP4.gguf', name: 'gpt-oss-20b-MXFP4.gguf', size: 12110000000, digest: `sha256:${'0'.repeat(64)}`, kind: 'mixture', placement: 'fits', onCardBytes: 12110000000, inRamBytes: 0, why: 'hub.why.speed', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
     ],
     24: [
       { id: 'qwen38-27b', repo: 'unsloth/Qwen3.8-27B-GGUF', path: 'Qwen3.8-27B-UD-Q4_K_M.gguf', name: 'Qwen3.8-27B-UD-Q4_K_M.gguf', size: 16560000000, digest: `sha256:${'f'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 16560000000, inRamBytes: 0, why: 'hub.why.allround', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'e'.repeat(64)}` },
+      // 26.4B with 3.4B active and a 0.6 GB vision projector: 17.25 GB, inside a 24 GiB
+      // card's 23 GiB usable, so it groups with the dense pick exactly as the Go shelf does.
+      { id: 'inkling-2-mini', repo: 'unsloth/Inkling-2-Mini-GGUF', path: 'Inkling-2-Mini-UD-Q4_K_M.gguf', name: 'Inkling-2-Mini-UD-Q4_K_M.gguf', size: 16610544608, digest: `sha256:${'6'.repeat(64)}`, kind: 'mixture', placement: 'fits', onCardBytes: 17249892768, inRamBytes: 0, why: 'hub.why.inkling', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-F16.gguf', projectorName: 'mmproj-F16.gguf', projectorSize: 639348160, projectorDigest: `sha256:${'7'.repeat(64)}` },
     ],
   }
 
@@ -5090,24 +5104,31 @@ Available tools: {{tool_list}}`,
     HubRecommendations: (freeVRAM, totalVRAM) => {
       const params = new URLSearchParams(location.search)
       const override = params.get('vram')
-      const asked = Number(freeVRAM || 0)
+      const asked = freeVRAM || 0
       const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
-      const capacity = Number(totalVRAM || 0) || free
+      const capacity = totalVRAM || free
       const tiers = [4, 8, 12, 16, 24, 48]
-      const fits = tiers.filter((gb) => gb * 1024 ** 3 <= capacity)
+      // The Go table's TierTolerance: a driver reports a card a few MiB under its nominal
+      // size, so a hair under a floor still reaches that floor.
+      const tolerance = 256 * 1024 ** 2
+      const fits = tiers.filter((gb) => gb * 1024 ** 3 - tolerance <= capacity)
       const tier = fits.length ? fits[fits.length - 1] : 0
       const rows = (hubShelfRows[tier] || []).map((r) => ({ ...r }))
       // A mixture is carried up from its floor while its experts still have to leave the
       // card, and is dropped once the card holds all of it (the Go rule, §7.3a). Its
       // in-RAM figure is the free memory's, so the row is recomputed rather than copied.
       const usable = Math.max(0, free - 1024 ** 3)
+      // The Go KVReserve: a mixture keeps attention and its KV cache on the card, so the
+      // weights only fill what is usable once a context window fits beside them.
+      const reserve = 2 * 1024 ** 3
       // What has to fit is the model and the projector it installs beside it, the same
       // sum the Go placement weighs.
       const weightOf = (r) => r.size + (r.needs.includes('mmproj') ? r.projectorSize : 0)
       for (const gb of tiers.filter((t) => t < tier)) {
         for (const r of hubShelfRows[gb] || []) {
-          if (r.kind !== 'mixture' || weightOf(r) <= usable) continue
-          rows.push({ ...r, onCardBytes: usable, inRamBytes: weightOf(r) - usable })
+          if (r.kind !== 'mixture' || weightOf(r) + reserve <= usable) continue
+          const onCard = Math.max(0, usable - reserve)
+          rows.push({ ...r, onCardBytes: onCard, inRamBytes: weightOf(r) - onCard })
         }
       }
       // The bridge decides this, not the window: a ternary row arrives with the reason its

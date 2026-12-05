@@ -36,14 +36,26 @@ func TestRecommendedRowsStillExist(t *testing.T) {
 		if model.Size <= 0 {
 			t.Errorf("%s: %s reports no size", rec.ID, model.Path)
 		}
+		var projector File
 		if slices.Contains(rec.Needs, NeedProjector) {
-			projector, ok := projectorFor(files)
+			found, ok := projectorFor(files)
 			if !ok {
 				t.Errorf("%s: needs a projector and %s has none", rec.ID, rec.Repo)
 				continue
 			}
-			if projector.Size <= 0 {
-				t.Errorf("%s: projector %s reports no size", rec.ID, projector.Path)
+			if found.Size <= 0 {
+				t.Errorf("%s: projector %s reports no size", rec.ID, found.Path)
+			}
+			projector = found
+		}
+		// A dense row has to fit the card its own floor names — weights plus the projector it
+		// installs — or that tier reads the pick *CPU only*: the defect `PTQ1_0` and the
+		// Spark 2.5 row exist to avoid. A mixture is exempt, its cost being the active path.
+		if rec.Kind == KindDense && model.Size > 0 {
+			placed, _, _ := placementFor(model.Size+projector.Size, rec.MinVRAM*GiB, rec.Kind)
+			if placed != PlacementFits {
+				t.Errorf("%s: %d bytes with its projector reads %q on its own %d GiB floor",
+					rec.ID, model.Size+projector.Size, placed, rec.MinVRAM)
 			}
 		}
 	}

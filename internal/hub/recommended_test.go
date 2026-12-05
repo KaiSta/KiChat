@@ -54,6 +54,15 @@ func TestTierForIsTheLargestFloorThatFits(t *testing.T) {
 		{name: "an 8 GB card", free: 8 * GiB, want: 8},
 		{name: "a 10 GB card stays in 8", free: 10 * GiB, want: 8},
 		{name: "a 12 GB card", free: 12 * GiB, want: 12},
+		// Drivers report a card a few MiB under its nominal size, so the floor has to
+		// tolerate that or every one of these falls a whole tier.
+		{name: "an 8 GiB card reporting 8188 MiB", free: 8188 << 20, want: 8},
+		{name: "a 12 GiB card reporting 12276 MiB", free: 12276 << 20, want: 12},
+		{name: "a 24 GiB card reporting 24560 MiB", free: 24560 << 20, want: 24},
+		{name: "a 48 GiB card reporting 49088 MiB", free: 49088 << 20, want: 48},
+		// The tolerance is a driver allowance, not padding: a size well under the floor
+		// stays below it.
+		{name: "half a gigabyte under the floor stays below", free: 8*GiB - 512<<20, want: 4},
 		{name: "15 GB is still the 12 tier", free: 15 * GiB, want: 12},
 		{name: "16 GB", free: 16 * GiB, want: 16},
 		{name: "24 GB", free: 24 * GiB, want: 24},
@@ -65,32 +74,6 @@ func TestTierForIsTheLargestFloorThatFits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := TierFor(tc.free); got != tc.want {
 				t.Errorf("TierFor(%d) = %d, want %d", tc.free, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestTierMemoryPrefersTheCardOverWhatIsFree: a tier is a card size, and an idle card reports
-// less free than it has. Reading the free figure placed every card one tier down, so an 8 GiB
-// card was offered the 4 GiB picks and never the row written for it; a launcher that names
-// devices without a size has nothing but the free figure, and that is the fallback.
-func TestTierMemoryPrefersTheCardOverWhatIsFree(t *testing.T) {
-	cases := []struct {
-		name     string
-		capacity int64
-		free     int64
-		want     int64
-	}{
-		{name: "an idle 8 GiB card", capacity: 8 * GiB, free: 7_600_000_000, want: 8 * GiB},
-		{name: "a busy 24 GiB card", capacity: 24 * GiB, free: 4 * GiB, want: 24 * GiB},
-		{name: "no size reported, so free stands in", capacity: 0, free: 7_600_000_000, want: 7_600_000_000},
-		{name: "nothing measured", capacity: 0, free: 0, want: 0},
-		{name: "a free figure without a size, and nothing free", capacity: 0, free: -1, want: 0},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := TierMemory(tc.capacity, tc.free); got != tc.want {
-				t.Errorf("TierMemory(%d, %d) = %d, want %d", tc.capacity, tc.free, got, tc.want)
 			}
 		})
 	}
@@ -159,6 +142,20 @@ func TestRecommendationsForKeepsMixturesSeparateAndCarriesThemUp(t *testing.T) {
 	}
 }
 
+// TestRecommendationsForThe4GiBFloorHoldsALargeRowThatFits: this tier is what a 4-6 GB card
+// sees, and its last row is why a 6 GB card gets a 4B at all. The floor card has 3.22 GB
+// usable, so the row that names the floor has to be the 2.5 build at 2.60 GB: the 2.6
+// refresh is 3.54 GB and sits one tier up.
+func TestRecommendationsForThe4GiBFloorHoldsALargeRowThatFits(t *testing.T) {
+	var ids []string
+	for _, rec := range RecommendationsFor(4 * GiB) {
+		ids = append(ids, rec.ID)
+	}
+	if got, want := strings.Join(ids, ","), "lfm3-1.7b,lfm3-vl-2b,spark-x25-4b"; got != want {
+		t.Fatalf("the 4 GiB tier offered %q, want %q", got, want)
+	}
+}
+
 func TestRecommendationsForWithoutAMeasurementIsEmptyAndNotNull(t *testing.T) {
 	recs := RecommendationsFor(0)
 	if recs == nil {
@@ -209,38 +206,62 @@ func TestResolveMatchesThePatternAndFindsTheProjector(t *testing.T) {
 
 func TestResolveLargestMatchWins(t *testing.T) {
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"unsloth/Qwen3.5-4B-GGUF": {
-			gguf("Qwen3.5-4B-Q4_K_M.gguf", 2_740_000_000),
-			gguf("sub/Qwen3.5-4B-Q4_K_M.gguf", 3_000_000_000),
-			gguf("mmproj-BF16.gguf", 680_000_000),
+		"LiquidAI/LFM3-VL-2B-GGUF": {
+			gguf("LFM3-VL-2B-Q4_K_M.gguf", 1_100_000_000),
+			gguf("sub/LFM3-VL-2B-Q4_K_M.gguf", 1_200_000_000),
+			gguf("mmproj-LFM3-VL-2B-Q8_0.gguf", 203_000_000),
 		},
 	}}
-	pick, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB)
+	pick, err := Resolve(context.Background(), lister, row(t, "lfm3-vl-2b"), 6*GiB)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if pick.Path != "sub/Qwen3.5-4B-Q4_K_M.gguf" {
+	if pick.Path != "sub/LFM3-VL-2B-Q4_K_M.gguf" {
 		t.Errorf("path = %q, want the larger of the two matches", pick.Path)
 	}
 }
 
 func TestResolvePrefersTheSmallestProjector(t *testing.T) {
-	lister := &fakeTree{t: t, files: map[string][]File{
-		"unsloth/Qwen3.5-4B-GGUF": {
-			gguf("Qwen3.5-4B-Q4_K_M.gguf", 2_740_000_000),
-			gguf("mmproj-F32.gguf", 1_330_000_000),
-			gguf("mmproj-F16.gguf", 670_000_000),
-			gguf("mmproj-BF16.gguf", 670_000_000),
-		},
-	}}
-	pick, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
+	// The real repository ships a `Q8_0` projector (0.20 GB) beside F16 and BF16 builds
+	// (0.38 GB each), so size decides, not a named precision.
+	t.Run("the smallest by size wins", func(t *testing.T) {
+		lister := &fakeTree{t: t, files: map[string][]File{
+			"LiquidAI/LFM3-VL-2B-GGUF": {
+				gguf("LFM3-VL-2B-Q4_K_M.gguf", 1_100_000_000),
+				gguf("mmproj-LFM3-VL-2B-F16.gguf", 379_000_000),
+				gguf("mmproj-LFM3-VL-2B-BF16.gguf", 379_000_000),
+				gguf("mmproj-LFM3-VL-2B-Q8_0.gguf", 203_000_000),
+			},
+		}}
+		pick, err := Resolve(context.Background(), lister, row(t, "lfm3-vl-2b"), 6*GiB)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if pick.ProjectorName != "mmproj-LFM3-VL-2B-Q8_0.gguf" {
+			t.Errorf("projector = %q, want the smallest, the Q8_0 build", pick.ProjectorName)
+		}
+		if pick.ProjectorSize != 203_000_000 {
+			t.Errorf("projector size = %d, want the file it named", pick.ProjectorSize)
+		}
+	})
+
 	// BF16 and F16 are the same size, so the name breaks the tie.
-	if pick.ProjectorName != "mmproj-BF16.gguf" {
-		t.Errorf("projector = %q, want the smallest by name on a tie", pick.ProjectorName)
-	}
+	t.Run("a tie is broken by name", func(t *testing.T) {
+		lister := &fakeTree{t: t, files: map[string][]File{
+			"LiquidAI/LFM3-VL-2B-GGUF": {
+				gguf("LFM3-VL-2B-Q4_K_M.gguf", 1_100_000_000),
+				gguf("mmproj-LFM3-VL-2B-F16.gguf", 379_000_000),
+				gguf("mmproj-LFM3-VL-2B-BF16.gguf", 379_000_000),
+			},
+		}}
+		pick, err := Resolve(context.Background(), lister, row(t, "lfm3-vl-2b"), 6*GiB)
+		if err != nil {
+			t.Fatalf("Resolve: %v", err)
+		}
+		if pick.ProjectorName != "mmproj-LFM3-VL-2B-BF16.gguf" {
+			t.Errorf("projector = %q, want the smallest by name on a tie", pick.ProjectorName)
+		}
+	})
 }
 
 func TestResolveAMixtureOverTheCardKeepsItsExpertsInRAM(t *testing.T) {
@@ -258,12 +279,47 @@ func TestResolveAMixtureOverTheCardKeepsItsExpertsInRAM(t *testing.T) {
 	if pick.Placement != PlacementExpertsRAM {
 		t.Fatalf("placement = %q, want experts-ram: a mixture twice the card still runs here", pick.Placement)
 	}
-	if pick.OnCard != 12*GiB-VRAMMargin {
-		t.Errorf("onCard = %d, want the usable card memory %d", pick.OnCard, 12*GiB-VRAMMargin)
+	if want := 12*GiB - VRAMMargin - KVReserve; pick.OnCard != want {
+		t.Errorf("onCard = %d, want the weights that stay with the context room, %d", pick.OnCard, want)
 	}
 	// The split covers the projector too: it is a second file the pick installs.
 	if pick.OnCard+pick.InRAM != size+900_000_000 {
 		t.Errorf("onCard %d + inRAM %d != the model and its projector, %d bytes", pick.OnCard, pick.InRAM, size+900_000_000)
+	}
+}
+
+// TestAMixtureLeavesRoomForTheContextWindow pins what a spilling mixture gets: the card
+// holds its weights **and** the window they need, so the in-RAM figure is the offload that
+// buys a context, not merely the bytes that do not fit. Weights that filled the usable
+// figure would install and fail to start.
+func TestAMixtureLeavesRoomForTheContextWindow(t *testing.T) {
+	const card = 16 * GiB
+	usable := card - VRAMMargin
+	roomy := usable - KVReserve
+
+	if placement, onCard, inRAM := placementFor(roomy, card, KindMixture); placement != PlacementFits || onCard != roomy || inRAM != 0 {
+		t.Errorf("a mixture that leaves %d bytes for the window = %q %d+%d, want fits", KVReserve, placement, onCard, inRAM)
+	}
+	placement, onCard, inRAM := placementFor(roomy+1, card, KindMixture)
+	if placement != PlacementExpertsRAM {
+		t.Fatalf("one byte over the roomy size = %q, want experts-ram", placement)
+	}
+	if onCard != roomy {
+		t.Errorf("onCard = %d, want %d: the window is kept back before any expert leaves", onCard, roomy)
+	}
+	if onCard+inRAM != roomy+1 {
+		t.Errorf("split %d+%d != the model and its projector, %d", onCard, inRAM, roomy+1)
+	}
+	if gap := card - onCard; gap < VRAMMargin+KVReserve {
+		t.Errorf("the card keeps %d bytes free, want the margin and the window, %d", gap, VRAMMargin+KVReserve)
+	}
+	// A dense model has no experts to leave, so the reserve does not move it: over the card
+	// is still the CPU, and how much context it gets is the user's setting, not the shelf's.
+	if placement, _, _ := placementFor(roomy, card, KindDense); placement != PlacementFits {
+		t.Errorf("dense at the roomy size = %q, want fits", placement)
+	}
+	if placement, _, _ := placementFor(usable+1, card, KindDense); placement != PlacementCPU {
+		t.Errorf("dense over the card = %q, want cpu", placement)
 	}
 }
 
@@ -288,9 +344,9 @@ func TestResolveADenseModelOverTheCardIsCPULabelled(t *testing.T) {
 
 func TestResolveWithoutAMeasurementClaimsNothing(t *testing.T) {
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"XHToken/Spark-X2.5-4B-GGUF": {gguf("Spark-X2.5-4B-Q4_K_M.gguf", 2_740_000_000)},
+		"XHToken/Spark-X2.6-4B-GGUF": {gguf("Spark-X2.6-4B-Q4_K_M.gguf", 3_543_441_312)},
 	}}
-	pick, err := Resolve(context.Background(), lister, row(t, "spark-x25-4b"), 0)
+	pick, err := Resolve(context.Background(), lister, row(t, "spark-x26-4b"), 0)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -307,11 +363,11 @@ func TestResolveWithoutAMeasurementClaimsNothing(t *testing.T) {
 // refuses to run without.
 func TestResolveKeepsThePrismNeed(t *testing.T) {
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
-			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000),
-			gguf("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000),
-			gguf("Ternary-Bonsai-2-27B-mmproj-BF16.gguf", 930_000_000),
-			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000),
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": {
+			gguf("Ternary-Bonsai-2.5-27B-PQ2_0.gguf", 7_253_354_848),
+			gguf("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", 5_993_834_848),
+			gguf("Ternary-Bonsai-2.5-27B-mmproj-BF16.gguf", 931_145_856),
+			gguf("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", 629_246_976),
 		},
 	}}
 	pick, err := Resolve(context.Background(), lister, row(t, "ternary-bonsai-27b"), 8*GiB)
@@ -330,26 +386,26 @@ func TestResolveKeepsThePrismNeed(t *testing.T) {
 	if !prism {
 		t.Fatalf("a ternary pick lost its Prism need: %v", pick.Needs)
 	}
-	if !projector || pick.ProjectorName != "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf" {
+	if !projector || pick.ProjectorName != "Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf" {
 		t.Errorf("projector = %q, want the smaller of the two", pick.ProjectorName)
 	}
 }
 
 // TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file the pick
 // installs, and the card has to hold both, so the pair is what decides — including which
-// quant the row names. On the 8 GiB tier the 5.95 GB `PTQ1_0` and its 0.63 GB projector
-// are 6.58 GB inside the 7.5 GB the card leaves; a machine with 7 GiB free would hold
+// quant the row names. On the 8 GiB tier the 5.99 GB `PTQ1_0` and its 0.63 GB projector
+// are 6.62 GB inside the 7.5 GB the card leaves; a machine with 7 GiB free would hold
 // those weights alone (6 GiB usable after the margin) but not the pair.
 func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
 	const (
-		weights   = int64(5_950_000_000)
-		projector = int64(630_000_000)
+		weights   = int64(5_993_834_848)
+		projector = int64(629_246_976)
 	)
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
-			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000),
-			gguf("Ternary-Bonsai-2-27B-PTQ1_0.gguf", weights),
-			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", projector),
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": {
+			gguf("Ternary-Bonsai-2.5-27B-PQ2_0.gguf", 7_253_354_848),
+			gguf("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", weights),
+			gguf("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", projector),
 		},
 	}}
 	rec := row(t, "ternary-bonsai-27b")
@@ -367,7 +423,7 @@ func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
 				t.Fatalf("Resolve: %v", err)
 			}
 			// The smaller quant, out of the two the repository publishes: `PQ2_0`
-			// would be 7.21 GB and miss the tier this row is written for.
+			// would be 7.25 GB and miss the tier this row is written for.
 			if pick.Size != weights {
 				t.Fatalf("size = %d, want the PTQ1_0 weights; the projector has its own fields", pick.Size)
 			}
@@ -409,9 +465,9 @@ func TestBlockedIsTheRuntimeTheRowNeeds(t *testing.T) {
 
 func TestResolveAPatternThatMatchesNothingIsNoMatch(t *testing.T) {
 	lister := &fakeTree{t: t, files: map[string][]File{
-		"XHToken/Spark-X2.5-4B-GGUF": {gguf("Spark-X2.5-4B-Q8_0.gguf", 4_500_000_000)},
+		"XHToken/Spark-X2.6-4B-GGUF": {gguf("Spark-X2.6-4B-Q8_0.gguf", 4_375_021_824)},
 	}}
-	_, err := Resolve(context.Background(), lister, row(t, "spark-x25-4b"), 6*GiB)
+	_, err := Resolve(context.Background(), lister, row(t, "spark-x26-4b"), 6*GiB)
 	if !errors.Is(err, ErrNoMatch) {
 		t.Fatalf("Resolve = %v, want ErrNoMatch so the row is dropped", err)
 	}
@@ -429,9 +485,9 @@ func TestResolveAVisionPickWithoutAProjectorIsNoMatch(t *testing.T) {
 
 func TestResolvePassesARepositoryErrorThrough(t *testing.T) {
 	boom := errors.New("the Hub is rate-limiting")
-	repo := row(t, "qwen35-4b").Repo
+	repo := row(t, "lfm3-1.7b").Repo
 	lister := &fakeTree{t: t, failOn: map[string]error{repo: boom}, files: map[string][]File{repo: nil}}
-	if _, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB); !errors.Is(err, boom) {
+	if _, err := Resolve(context.Background(), lister, row(t, "lfm3-1.7b"), 6*GiB); !errors.Is(err, boom) {
 		t.Fatalf("Resolve = %v, want the tree's error rather than a hidden row", err)
 	}
 }

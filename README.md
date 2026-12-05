@@ -45,23 +45,28 @@ same artifacts locally.
 
 A `Q4_K_M` GGUF is roughly 4.8 bits per weight — about **0.6 GB per billion parameters** — plus
 the KV cache for your context and a gigabyte or two for the desktop. A vision model needs its
-`mmproj` projector as a second file on top. These picks were checked on **7 November 2026**, and
+`mmproj` projector as a second file on top. These picks were checked on **5 December 2026**, and
 each size is a whole download rather than an estimate.
 
 | Memory for the GPU | Pick | Why this one |
 | --- | --- | --- |
-| 4–6 GB | [**Qwen3.5-4B**](https://huggingface.co/Qwen/Qwen3.5-4B) — 2.7 GB + 0.7 GB projector | vision, tool calling and a 262k window in a 4B: the only pick this size that reads an attached image |
-| | [**Spark-X2.5-4B**](https://huggingface.co/XHToken/Spark-X2.5-4B) — 4.1B dense, text only | the stronger agent of the two when the conversation is text: 54.6 on MCP-Atlas and 44.4 on SWE-bench Pro against 40.8 and 29.4 |
+| 4–6 GB | [**LFM3-1.7B**](https://huggingface.co/LiquidAI/LFM3-1.7B) — 1.1 GB, text only | the agent that fits a 4 GB card: 256k context, and 45.6 on LiveClaw against 19.9 for the 4B that held this row before |
+| | [**LFM3-VL-2B**](https://huggingface.co/LiquidAI/LFM3-VL-2B) — 1.1 GB + 0.2 GB projector | images and video at 1.3 GB: the smallest way to read a picture on the list |
+| | [**Spark-X2.5-4B**](https://huggingface.co/XHToken/Spark-X2.5-4B) — 2.6 GB file, text only | the largest model that still fits a 4 GB card, and the 4B at the top of this range: 54.6 on MCP-Atlas and 44.4 on SWE-bench Pro |
 | 8 GB | [**Ornith-1.5-9B**](https://huggingface.co/ornith-ai/Ornith-1.5-9B) at `Q4_K_M` — 5.6 GB + 0.9 GB projector | MIT, 262k context, thinking on by default, and its 70.6 SWE-bench Verified belongs to a size class up |
+| | [**Spark-X2.6-4B**](https://huggingface.co/XHToken/Spark-X2.6-4B) — 3.5 GB, text only | a 4B that only an 8 GB card can hold, and the sharper one when the task is agentic: 62.8 on SWE-bench Verified and 62.4 on MCP-Atlas against 38.8 and 40.8 |
 | 12 GB | [**Ornith-1.5-9B**](https://huggingface.co/ornith-ai/Ornith-1.5-9B) at `Q8_0` — 9.6 GB + 0.9 GB | the same model near-lossless; `Q6_K` at 7.7 GB trades the last of it for a longer context |
 | 16 GB | [**Qwen3.8-27B GSQ-RCO**](https://huggingface.co/ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF) at `IQ3_S` — 11.8 GB + 0.9 GB | a 27B that reproduces its BF16 parent on AIME25 and LiveCodeBench at a fifth of the size, vision included; dense, so slower than the row below |
 | | [**gpt-oss-20b**](https://huggingface.co/openai/gpt-oss-20b) — 12 GB | the same memory spent on speed: 3.6B active parameters, adjustable reasoning, no vision |
+| | [**Inkling 2 Mini**](https://huggingface.co/thinkingmachines/Inkling-2-Mini) — 26.4B MoE, 17.3 GB, 13 GB of it on the card | the mixture argument in one row: 3.3 GB of experts in system RAM and 2 GB kept for a 32K window, so a 26.4B runs on a 16 GB card where a dense 27B cannot, with vision and a 1M window |
 | 24 GB | [**Qwen3.8-27B**](https://huggingface.co/Qwen/Qwen3.8-27B) at `Q4_K_M` — 17–19 GB | the best all-round answer: dense, vision, 262k context, Apache 2.0 |
+| | [**Inkling 2 Mini**](https://huggingface.co/thinkingmachines/Inkling-2-Mini) — 26.4B MoE, 3.4B active, 17.3 GB + 0.6 GB projector | vision and a 1M window in a mixture that still fits the card, and the quicker of the two: 48.2 DeepSWE v1.1 by Unsloth's measurement |
 | 48–64 GB | [**Qwen3.8-27B**](https://huggingface.co/Qwen/Qwen3.8-27B) at `Q8_0` — 29 GB | the memory goes into quantisation and context rather than a larger model |
 | 96 GB+ | [**Qwen3.8-Flash-Next**](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) at Q4 — 93–120 GB | 125B with 6B active, the strongest model a desktop realistically runs; 128 GB in practice, under the Qwen Community Licence rather than Apache |
 
-The 4B comparison and Ornith's coding score are the makers' own measurements; the GSQ-RCO figures
-are the quantiser's, measured against the BF16 parent. A mixture of experts is the other way to
+The 4B comparison and Ornith's coding score are the makers' own measurements — LiquidAI's card
+benchmarks LFM3-1.7B against Qwen3.5-4B, and XHToken's benchmarks Spark-X2.6-4B against the same
+model; the GSQ-RCO figures are the quantiser's, measured against the BF16 parent. A mixture of experts is the other way to
 spend 16 GB: [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) is 20.4 GB at
 `Q4_K_M`, but only 3B parameters fire per token, so llama.cpp can hold the expert weights in
 system RAM and keep attention and the KV cache on the card — reported at 28–35 tok/s on a
@@ -87,10 +92,9 @@ other, and nothing records it a second time, because the folder is the truth.
 
 The shelf above the search box is that table, as code. It opens on the rows for *this* machine,
 taking the tier from the card's size the launcher reports — an 8 GiB card with 7.6 GiB free is
-still the 8 GiB tier, and each row says how much of its pick the free memory holds right now —
-and reading each file's size from the repository rather than a number typed here; a row is a
-repository and a pattern, so a re-upload keeps the link and a file that has moved hides its row
-instead of offering a download that would 404. A mixture larger than the card is offered anyway, in its own group with the system RAM it
+still the 8 GiB tier — and reading each file's size from the repository rather than a number
+typed here; a row is a repository and a pattern, so a re-upload keeps the link and a file that
+has moved hides its row instead of offering a download that would 404. A mixture larger than the card is offered anyway, in its own group with the system RAM it
 needs — the case this app is unusually good at running — and the one ternary pick shows *Needs
 PrismML* with its Install shut while the configured build is upstream's. With nothing measured it
 says so and offers **Show all tiers** rather than guessing. The list ships with the version

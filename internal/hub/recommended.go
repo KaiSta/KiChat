@@ -32,8 +32,8 @@ import (
 //   - Kind says what happens on a card too small for the weights: a dense model runs on
 //     the CPU, slowly, while a mixture keeps its experts in system RAM and stays fast;
 //   - MinVRAM says which machines a row is worth offering to. It is a floor rather than a
-//     range, matched against the cards' size instead of the free figure (TierMemory), and
-//     the only row offered above its floor is a mixture that still overflows;
+//     range, matched against the cards' size rather than the free figure, and the only row
+//     offered above its floor is a mixture that still overflows;
 //   - Needs says what an install has to bring beside the model: a projector in the same
 //     click, or a runtime the machine may not have (PrismML's fork), which Blocked turns
 //     into a row whose Install stays shut.
@@ -60,6 +60,30 @@ const GiB int64 = 1 << 30
 // so a 32K window is another ~2 GB — and the row says so rather than pretending the
 // weights are the whole footprint (§4).
 const VRAMMargin int64 = GiB
+
+// KVReserve is the context room a spilling mixture keeps on the card.
+//
+// A dense row that does not fit runs on the CPU, where the cache lives with it; a mixture
+// keeps attention and the KV cache on the card while its experts leave, so weights alone
+// are not the question — the same measurement VRAMMargin cites, ~62 KiB per token on a
+// 27B (documentation/LLAMACPP.md §3.7), is ~2 GB at 32K, and a row that filled every
+// usable byte with weights would install and then fail to start (a cache has to be
+// allocated). Two gibibytes is that 32K window; a row needing more states the rest as
+// system RAM, which is the one lever that buys cache back.
+const KVReserve int64 = 2 * GiB
+
+// TierTolerance is how far under a tier floor a reported card size may fall and still
+// reach that tier.
+//
+// Launchers report a card's total in MiB and a driver keeps a little of it, so the figure
+// is a hair under the nominal size: the reading this repo measured is 20464 MiB for a card
+// sold as 20 GB (internal/runtime/devices.go), 16 MiB short, and the same shape puts an
+// 8 GiB card at 8188 MiB and a 24 GiB one at 24560. Compared exactly, those sizes fell a
+// whole tier and the row written for the card was never offered to it.
+//
+// 256 MiB is many times the largest such shortfall and a sixteenth of the smallest gap
+// between floors (4 GiB), so a size can never be rounded up into a tier its card is not.
+const TierTolerance int64 = GiB / 4
 
 // Recommendation is one curated row: a repository, a pattern for the file worth having,
 // and why it is on the list.
@@ -124,23 +148,41 @@ func (p Pick) Blocked(distribution string) string {
 // (recommended_live_test.go) is what keeps that true; without it this list is dead links
 // in about six months.
 var recommended = []Recommendation{
+	// The 4 GiB floor leaves about 3.2 GB usable, so every row here has to sit on that
+	// card. Qwen3.5-4B and Spark-X2.6-4B both left for that reason — at 3.4 and 3.5 GB a
+	// 4 GiB card reads them *CPU only* — and the comparison that replaced the first of
+	// them is in STORE.md §7.2 rather than repeated here.
 	{
-		ID:      "qwen35-4b",
-		Repo:    "unsloth/Qwen3.5-4B-GGUF",
-		Pattern: "*Qwen3.5-4B-Q4_K_M.gguf",
+		ID:      "lfm3-1.7b",
+		Repo:    "LiquidAI/LFM3-1.7B-GGUF",
+		Pattern: "*LFM3-1.7B-Q4_K_M.gguf",
 		MinVRAM: 4,
 		Kind:    KindDense,
-		Needs:   []string{NeedProjector},
-		Why:     "hub.why.vision",
+		Why:     "hub.why.tiny",
 		Since:   "0.9.0",
 	},
 	{
+		// 1.10 GB of weights plus the smallest projector the repository has (0.20 GB,
+		// `Q8_0`) is 1.30 GB, so the vision row fits the 4 GiB floor with room for a
+		// context; it reads video as well as images.
+		ID:      "lfm3-vl-2b",
+		Repo:    "LiquidAI/LFM3-VL-2B-GGUF",
+		Pattern: "*LFM3-VL-2B-Q4_K_M.gguf",
+		MinVRAM: 4,
+		Kind:    KindDense,
+		Needs:   []string{NeedProjector},
+		Why:     "hub.why.video",
+		Since:   "0.9.0",
+	},
+	{
+		// The large row that still fits the floor, and the 4B a 6 GB card gets: 2.60 GB
+		// inside the 3.22 GB usable, about 0.6 GB to spare.
 		ID:      "spark-x25-4b",
 		Repo:    "XHToken/Spark-X2.5-4B-GGUF",
 		Pattern: "*Spark-X2.5-4B-Q4_K_M.gguf",
 		MinVRAM: 4,
 		Kind:    KindDense,
-		Why:     "hub.why.agent",
+		Why:     "hub.why.fitting",
 		Since:   "0.9.0",
 	},
 	{
@@ -156,18 +198,29 @@ var recommended = []Recommendation{
 	{
 		// A 27B in 6 GB, and the one row on the list a mainline build cannot load at
 		// all: ternary quants are the fork's private types (documentation/LLAMACPP.md §3,
-		// measured on the installed build). It names the 5.95 GB `PTQ1_0` rather than the
-		// 7.21 GB `PQ2_0` so that it fits the card it is recommended for: weights and the
-		// 0.63 GB projector are 6.58 GB, inside the 7.5 GB an 8 GiB card leaves, where
-		// `PQ2_0` and its projector would be 7.84 GB. The 4 GiB tier below leaves 3 GiB
-		// usable, less than either quant, so the floor is 8.
+		// measured on the installed build). The 2.5 build's 5.99 GB `PTQ1_0` and its
+		// 0.63 GB projector are 6.62 GB, inside the 7.5 GB an 8 GiB card leaves, where the
+		// 7.25 GB `PQ2_0` and its projector would be 7.88 GB and miss the tier. The 4 GiB
+		// floor below leaves 3 GiB usable, less than either quant, so the floor is 8.
 		ID:      "ternary-bonsai-27b",
-		Repo:    "prism-ml/Ternary-Bonsai-2-27B-gguf",
-		Pattern: "*Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+		Repo:    "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+		Pattern: "*Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
 		MinVRAM: 8,
 		Kind:    KindDense,
 		Needs:   []string{NeedPrism, NeedProjector},
 		Why:     "hub.why.ternary",
+		Since:   "0.9.0",
+	},
+	{
+		// The refresh of the 2.5 row at the 4 GiB floor, one tier up because of its size:
+		// `Q4_K_M` is 3.54 GB and upstream publishes no smaller quant, where this card's
+		// 7.5 GB usable holds it with room for a long context.
+		ID:      "spark-x26-4b",
+		Repo:    "XHToken/Spark-X2.6-4B-GGUF",
+		Pattern: "*Spark-X2.6-4B-Q4_K_M.gguf",
+		MinVRAM: 8,
+		Kind:    KindDense,
+		Why:     "hub.why.agent",
 		Since:   "0.9.0",
 	},
 	{
@@ -218,6 +271,23 @@ var recommended = []Recommendation{
 		Since:   "0.9.0",
 	},
 	{
+		// The 24 GiB row below, at the floor where a mixture earns its keep: 17.25 GB of
+		// weights and projector against this card's 15 GiB usable leaves 3.29 GB of experts in
+		// system RAM once KVReserve keeps a 32K window on the card, and a 26.4B model that
+		// fires 3.4B per token runs with that offloaded, slowly, where a dense 27B of the same
+		// size would not be offered at all. Its own row rather than one carried: a mixture
+		// carried up that fits entirely is dropped, so one literal cannot be both the 16 and
+		// the 24 GiB answer.
+		ID:      "inkling-2-mini-16",
+		Repo:    "unsloth/Inkling-2-Mini-GGUF",
+		Pattern: "*Inkling-2-Mini-UD-Q4_K_M.gguf",
+		MinVRAM: 16,
+		Kind:    KindMixture,
+		Needs:   []string{NeedProjector},
+		Why:     "hub.why.inkling",
+		Since:   "0.9.0",
+	},
+	{
 		ID:      "qwen38-27b",
 		Repo:    "unsloth/Qwen3.8-27B-GGUF",
 		Pattern: "*Qwen3.8-27B-UD-Q4_K_M.gguf",
@@ -225,6 +295,22 @@ var recommended = []Recommendation{
 		Kind:    KindDense,
 		Needs:   []string{NeedProjector},
 		Why:     "hub.why.allround",
+		Since:   "0.9.0",
+	},
+	{
+		// The same tier's faster answer, and the one row that shows a mixture does not need
+		// system RAM to earn its place: 26.4B of experts with 3.4B active per token (5.4B
+		// over its three loop passes), so `UD-Q4_K_M` at 16.61 GB plus the 0.64 GB projector
+		// is 17.25 GB inside the card's 23 GiB usable. Unsloth's measurements put it ahead of
+		// the dense 27B above on coding — 48.2 DeepSWE v1.1, 77.9 SWE-bench Pro v2 Hard —
+		// with vision, a 1M window and Apache 2.0.
+		ID:      "inkling-2-mini",
+		Repo:    "unsloth/Inkling-2-Mini-GGUF",
+		Pattern: "*Inkling-2-Mini-UD-Q4_K_M.gguf",
+		MinVRAM: 24,
+		Kind:    KindMixture,
+		Needs:   []string{NeedProjector},
+		Why:     "hub.why.inkling",
 		Since:   "0.9.0",
 	},
 	{
@@ -267,37 +353,17 @@ func TierGigabytes() []int64 {
 	return out
 }
 
-// TierMemory is the one figure a machine's tier is chosen from: the cards' combined size
-// when the launcher reports it, and the free memory when it only reports that.
-//
-// A tier is a card size, so it is read from the card rather than from what is free right
-// now. Those are not the same number: an idle 8 GiB card reports about 7.6 GiB free,
-// because the desktop keeps the rest, and a rule that read the free figure placed every
-// card one tier down — so the row written for an 8 GiB card was never offered to one.
-// Free memory is what each row then reports about placement (placementFor), which is the
-// honest use for it: a busy card sees its tier's picks with the cost of the moment rather
-// than a shorter list of picks for a smaller card. capacity 0 means the launcher named
-// devices without their size, and then free is the only measurement there is.
-func TierMemory(capacity, free int64) int64 {
-	if capacity > 0 {
-		return capacity
-	}
-	if free > 0 {
-		return free
-	}
-	return 0
-}
-
 // TierFor is the floor of the tier a machine with this much device memory gets: the
-// largest MinVRAM that fits. 0 means nothing was measured, which is not the CPU tier and
-// is never answered with an invented one (§7.2).
+// largest MinVRAM that fits, within TierTolerance so a card reporting a hair under its
+// nominal size still reaches its own tier. 0 means nothing was measured, which is not the
+// CPU tier and is never answered with an invented one (§7.2).
 func TierFor(memoryBytes int64) int64 {
 	if memoryBytes <= 0 {
 		return 0
 	}
 	var tier int64
 	for _, floor := range TierGigabytes() {
-		if floor*GiB <= memoryBytes {
+		if floor*GiB-TierTolerance <= memoryBytes {
 			tier = floor
 		}
 	}
@@ -318,10 +384,10 @@ func (r Recommendation) CarriesOver(tier int64) bool {
 // RecommendationsFor returns the rows a machine with this much device memory may be
 // offered, in table order.
 //
-// memoryBytes is TierMemory's figure — the cards' size, not what is free — because a tier
-// is a card size. Empty when nothing was measured: the view then shows the prerequisite
-// line and the tiers, not a guess. A dense row belongs to the tier its floor names and to
-// no other; a mixture row also stays available above it (CarriesOver).
+// memoryBytes is the cards' size — or the free figure when the launcher named none —
+// because a tier is a card size. Empty when nothing was measured: the view then shows the
+// prerequisite line and the tiers, not a guess. A dense row belongs to the tier its floor
+// names and to no other; a mixture row also stays available above it (CarriesOver).
 func RecommendationsFor(memoryBytes int64) []Recommendation {
 	tier := TierFor(memoryBytes)
 	if tier == 0 {
@@ -380,8 +446,8 @@ type Pick struct {
 	// the pick occupies between device and system memory (InRAM is 0 when everything
 	// fits). They cover the whole download — the model file plus the projector a vision
 	// pick brings — because a card that cannot hold both does not hold the pick: a
-	// machine with 7 GiB free holds the ternary row's 5.95 GB of weights alone and not
-	// the 6.58 GB it installs with the projector.
+	// machine with 7 GiB free holds the ternary row's 5.99 GB of weights alone and not
+	// the 6.62 GB it installs with the projector.
 	Placement Placement
 	OnCard    int64
 	InRAM     int64
@@ -470,9 +536,11 @@ func matchFile(files []File, pattern string) (File, bool) {
 // projectorFor chooses the projector a vision pick installs beside its model: the
 // smallest one, by name on a tie.
 //
-// The publishers that ship several spell them by precision only
-// (`mmproj-BF16.gguf`, `mmproj-F16.gguf`, `mmproj-F32.gguf`), so the smallest is BF16 and
-// is the one to fetch; the larger ones buy nothing the model can see. Projectors that
+// The publishers that ship several spell them by precision
+// (`mmproj-…-BF16.gguf`, `mmproj-…-F16.gguf`, `mmproj-…-F32.gguf`), and one of them also
+// publishes a `Q8_0` that is smaller than any of those (`mmproj-LFM3-VL-2B-Q8_0.gguf` is
+// 0.20 GB against 0.38), so the smallest is taken by size rather than by a name: the
+// larger ones buy nothing the model can see. Projectors that
 // carry another model's name are left alone — `runtime.IsProjector` is the same token
 // rule the folder scan uses, so `mmproject-7B` is a model here too.
 func projectorFor(files []File) (File, bool) {
@@ -500,7 +568,10 @@ func projectorFor(files []File) (File, bool) {
 // follows for an unreadable local file: silence is not evidence. A mixture over the card
 // is `experts-ram` and never `cpu` — that is the one row whose size is not its cost, and
 // labelling it "CPU only" would hide the case this app is unusually good at running.
-// A dense model over the card is `cpu`, labelled rather than hidden: it runs, slowly.
+// What stays on the card for such a row is the usable figure less KVReserve, so the
+// in-RAM figure the shelf shows is what has to be offloaded *to keep a context window*
+// rather than what merely does not fit. A dense model over the card is `cpu`, labelled
+// rather than hidden: it runs, slowly.
 func placementFor(size, freeBytes int64, kind Kind) (Placement, int64, int64) {
 	// size is every file the pick installs, not only its weights: Resolve sums the
 	// projector in before calling.
@@ -511,11 +582,18 @@ func placementFor(size, freeBytes int64, kind Kind) (Placement, int64, int64) {
 	if usable < 0 {
 		usable = 0
 	}
+	// A mixture that spills still runs its context window on the card, so its weights may
+	// fill the usable figure only while KVReserve fits beside them: a row that used every
+	// usable byte would leave nothing to allocate the cache in and fail at start, not run.
+	if kind == KindMixture {
+		if size+KVReserve <= usable {
+			return PlacementFits, size, 0
+		}
+		onCard := max(usable-KVReserve, 0)
+		return PlacementExpertsRAM, onCard, size - onCard
+	}
 	if size <= usable {
 		return PlacementFits, size, 0
-	}
-	if kind == KindMixture {
-		return PlacementExpertsRAM, usable, size - usable
 	}
 	return PlacementCPU, 0, size
 }
