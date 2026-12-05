@@ -411,6 +411,7 @@ export function ModelSwitcher() {
   // backend, because more than one managed entry can be configured.
   const [localStart, setLocalStart] = useState<{ backend: string; path: string; chatId: string; nextOnly: boolean; accepted: boolean } | null>(null)
   const [localScan, setLocalScan] = useState<runtime.ModelFolderScan | null>(null)
+  const [storeScan, setStoreScan] = useState<runtime.ModelFolderScan | null>(null)
   const [localScanError, setLocalScanError] = useState('')
   const [scanRevision, setScanRevision] = useState(0)
   const [localScanning, setLocalScanning] = useState(false)
@@ -529,13 +530,15 @@ export function ModelSwitcher() {
     for (const backend of settings?.backends ?? []) {
       if (backend.kind !== 'llamacpp') continue
       for (const file of localScan?.files ?? []) files.set(`${backend.id}/${file.path}`, file)
+      // Keyed by path, so one file that both folders happen to hold stays one row.
+      for (const file of storeScan?.files ?? []) files.set(`${backend.id}/${file.path}`, file)
       const savedPath = settings?.runtime?.models?.[backend.id]?.modelPath
       if (savedPath && !files.has(`${backend.id}/${savedPath}`)) {
         files.set(`${backend.id}/${savedPath}`, { path: savedPath, name: folderName(savedPath), model: '', size: 0 })
       }
     }
     return files
-  }, [settings?.backends, settings?.runtime?.models, localScan])
+  }, [settings?.backends, settings?.runtime?.models, localScan, storeScan])
   const searchableModels = useMemo(() => {
     const listed = new Set(models.map((m) => `${m.backend}/${m.id}`))
     const available = [...models]
@@ -709,14 +712,38 @@ export function ModelSwitcher() {
    */
   // Scan once per opening, so local files participate in the same search as
   // reachable models. The backend bounds the walk and supplies the chosen folder.
+  //
+  // Two folders: the one the empty field means, and KiChat's own, where the store puts
+  // its downloads. The second is skipped when it *is* the first, and a model split
+  // between them is one row per path.
   useEffect(() => {
     if (!open || !(settings?.backends ?? []).some((b) => b.kind === 'llamacpp')) return
     let live = true
     setLocalScanning(true)
     setLocalScan(null)
+    setStoreScan(null)
     setLocalScanError('')
+    const readStoreFolder = async (alreadyScanned: string) => {
+      try {
+        const folders = await App.ModelFolders()
+        const store = (folders ?? []).find((folder) => folder.kind === 'store' && folder.exists)
+        if (!store?.path || store.path === alreadyScanned) return
+        const scan = await App.ScanModelFolder(store.path)
+        if (live) setStoreScan({ ...scan, files: scan?.files ?? [] })
+      } catch (err) {
+        // A folder that cannot be read is said in the row above instead of taking the
+        // folder that could with it: the error names its own path.
+        if (live) setLocalScanError(errText(err))
+      }
+    }
     App.ScanModelFolder('')
-      .then((scan) => { if (live) setLocalScan({ ...scan, files: scan?.files ?? [] }) })
+      .then((scan) => {
+        if (!live) return
+        setLocalScan({ ...scan, files: scan?.files ?? [] })
+        // Awaited by the chain, so the spinner covers both reads: the list appearing
+        // without the store's rows and gaining them a moment later reads as a redraw.
+        return readStoreFolder(scan?.dir ?? '')
+      })
       .catch((err) => { if (live) { setLocalScan(null); setLocalScanError(errText(err)) } })
       .finally(() => { if (live) setLocalScanning(false) })
     return () => { live = false }
@@ -1122,9 +1149,24 @@ export function ModelSwitcher() {
                 check a server that was answering fine. */}
             {localScanning && <div className="px-2 py-1 text-[11px] faint">{t('settings.managed.folderScanning')}</div>}
             {localScanError && <div className="px-2 py-1 text-[11px]" style={{ color: 'var(--danger)' }}>{localScanError}</div>}
-            {localScan && !localScan.dir && <div className="px-2 py-1 text-[11px] faint">{t('model.localNoFolder')}</div>}
+            {/* No folder at all, not "a folder with nothing in it": KiChat having one is
+                what the second row says, and an empty folder's own answer is the list's
+                empty state below. */}
+            {localScan && !localScan.dir && !storeScan && (
+              <div className="px-2 py-1 text-[11px] faint">{t('model.localNoFolder')}</div>
+            )}
             {localScan?.dir && <div className="px-2 py-1 text-[11px] faint truncate" title={localScan.dir}>{localScan.dir}</div>}
-            {localScan?.truncated && <div className="px-2 py-1 text-[11px] faint">{t('settings.managed.folderTruncated')}</div>}
+            {/* Named, because a bare second path beside the first reads as a duplicate
+                of it. Shown only when the folder contributed rows: an empty folder of
+                ours is not worth a line on a machine that never used the store. */}
+            {storeScan && storeScan.files.length > 0 && (
+              <div className="px-2 py-1 text-[11px] faint truncate" title={storeScan.dir}>
+                {t('settings.managed.folderStore')}: {storeScan.dir}
+              </div>
+            )}
+            {(localScan?.truncated || storeScan?.truncated) && (
+              <div className="px-2 py-1 text-[11px] faint">{t('settings.managed.folderTruncated')}</div>
+            )}
             {grouped.length === 0 && !localScanning && (
               <div className="p-3 text-center faint">
                 {searchableModels.length === 0 && !filter.trim() ? (

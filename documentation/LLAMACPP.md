@@ -685,7 +685,10 @@ The picker carries that intention itself now, as a collapsed section at the head
 the entry KiChat runs (`kind == "llamacpp"`, the one kind whose server this app starts and
 stops), the folder it would read — `ScanModelFolder("")`, so the same folder §3.10 describes,
 loaded when the section is opened rather than when the panel is — and, on a click, the GGUFs
-in it with their sizes. The state rides in the header while a load runs, because a load is
+in it with their sizes. KiChat's own model folder is read beside it when that folder exists,
+because it is where the store downloads to ([STORE.md §3](STORE.md)); the files from both
+are one list, and the store's folder is named on its own line only when it contributed rows.
+The state rides in the header while a load runs, because a load is
 minutes long and a header that said nothing would read as a click that did nothing.
 
 **The two clicks are not the same click.** A file that is not loaded goes through
