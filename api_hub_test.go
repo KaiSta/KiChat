@@ -544,7 +544,7 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
 			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
 		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
-			hubTree("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000) + `,` +
+			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
 			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
 	})
 	defer srv.Close()
@@ -584,7 +584,7 @@ func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
 		// The tier's other row, intact: this test is about the pattern that is gone, not
 		// about a repository the fixture never mentioned.
 		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
-			hubTree("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000) + `,` +
+			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
 			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
 	})
 	defer srv.Close()

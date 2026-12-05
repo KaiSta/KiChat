@@ -361,7 +361,7 @@ guesses:
 
 - **`Needs: ["prism"]`** — a ternary model needs PrismML's fork; mainline llama.cpp
   refuses `PQ2_0`/`PTQ1_0`. The row either offers *"Switch the runtime and install"* as one
-  action, or is hidden with a reason. Installing 7 GB of an unloadable file is the worst
+  action, or is hidden with a reason. Installing 6 GB of an unloadable file is the worst
   possible first experience of a store.
 - **`Needs: ["mmproj"]`** — the projector is downloaded beside the model. A recommendation
   that says "vision" must deliver both halves.
@@ -393,9 +393,17 @@ things this section left open:
   and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
   are found with `runtime.IsProjector`, the same token rule the folder scan uses. Its
   bytes count against the card: placement weighs the model and the projector together,
-  because a card that cannot hold both does not hold the pick — the 8 GiB ternary row
-  reads *CPU only* for that reason, its 7.21 GB of weights and 0.63 GB projector missing
-  the 7.5 GB an 8 GiB card leaves after the margin.
+  because a card that cannot hold both does not hold the pick — a machine with 7 GiB free
+  holds the ternary row's 5.95 GB of weights alone and not the 6.58 GB it installs with
+  the projector, so that row reads *CPU only* there.
+- **A row names the quant that fits the tier it is written for.** The 8 GiB ternary row
+  took the smaller `PTQ1_0` (5.95 GB) rather than the larger `PQ2_0` (7.21 GB): with the
+  0.63 GB projector the pair is 6.58 GB, inside the 7.5 GB an 8 GiB card leaves, where
+  `PQ2_0` and its projector are 7.84 GB and would spend that tier on a CPU-only 27B.
+  Moving the floor up instead was the other answer, and it loses the reason the row
+  exists — a 27B fully on an 8 GB card; at 12 GiB it also competes with the near-lossless
+  9B `Q8_0` that tier already offers. Both quant types need the fork, so the marking is
+  unchanged.
 - **A row with a `Need` nothing can satisfy is not offered.** `Needs: ["mmproj"]` fails
   resolution when the repository has no projector, the same way a pattern that matches
   nothing fails: half a vision model is a 404 one step later.
@@ -413,7 +421,7 @@ things this section left open:
   (documentation/LLAMACPP.md §3) — so the shelf shows the row with *Needs PrismML*, and
   its Install stays disabled while the configured source is upstream's, with the hint
   saying where the source is switched. That is §7.3's "hidden with a reason" with the
-  row kept visible: a 27B in 7.2 GB is a good reason to go and switch, and hiding it
+  row kept visible: a 27B in 6 GB is a good reason to go and switch, and hiding it
   would hide why the fork exists. The rule is `Pick.Blocked`: it compares the row's
   `Needs` with the configured source and ships the sentence as the row's `blocked`, so
   the window renders a decision rather than making one.

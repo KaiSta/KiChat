@@ -280,10 +280,9 @@ func TestResolveWithoutAMeasurementClaimsNothing(t *testing.T) {
 // fork's requirement with it, because that is what the view marks and the installer
 // refuses to run without.
 func TestResolveKeepsThePrismNeed(t *testing.T) {
-	const size = 7_210_000_000
 	lister := &fakeTree{t: t, files: map[string][]File{
 		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
-			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", size),
+			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000),
 			gguf("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000),
 			gguf("Ternary-Bonsai-2-27B-mmproj-BF16.gguf", 930_000_000),
 			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000),
@@ -310,36 +309,52 @@ func TestResolveKeepsThePrismNeed(t *testing.T) {
 	}
 }
 
-// TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file, and the
-// card has to hold both. 7.21 GB of ternary weights plus their 0.63 GB projector is
-// 7.84 GB against the ~7.5 GB an 8 GiB card leaves after the margin, so the row may not
-// say "fits" on the strength of the weights alone.
+// TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file the pick
+// installs, and the card has to hold both, so the pair is what decides — including which
+// quant the row names. On the 8 GiB tier the 5.95 GB `PTQ1_0` and its 0.63 GB projector
+// are 6.58 GB inside the 7.5 GB the card leaves; a machine with 7 GiB free would hold
+// those weights alone (6 GiB usable after the margin) but not the pair.
 func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
 	const (
-		weights   = int64(7_210_000_000)
+		weights   = int64(5_950_000_000)
 		projector = int64(630_000_000)
 	)
 	lister := &fakeTree{t: t, files: map[string][]File{
 		"prism-ml/Ternary-Bonsai-2-27B-gguf": {
-			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", weights),
+			gguf("Ternary-Bonsai-2-27B-PQ2_0.gguf", 7_210_000_000),
+			gguf("Ternary-Bonsai-2-27B-PTQ1_0.gguf", weights),
 			gguf("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", projector),
 		},
 	}}
-	pick, err := Resolve(context.Background(), lister, row(t, "ternary-bonsai-27b"), 8*GiB)
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	if pick.Size != weights {
-		t.Fatalf("size = %d, want the weights alone; the projector has its own fields", pick.Size)
-	}
-	if pick.ProjectorSize != projector {
-		t.Fatalf("projector = %d bytes, want %d", pick.ProjectorSize, projector)
-	}
-	if pick.OnCard+pick.InRAM != weights+projector {
-		t.Errorf("the split covers %d bytes, want the model and its projector %d", pick.OnCard+pick.InRAM, weights+projector)
-	}
-	if pick.Placement != PlacementCPU {
-		t.Errorf("placement = %q, want cpu: the projector is what pushes it over", pick.Placement)
+	rec := row(t, "ternary-bonsai-27b")
+	for _, tc := range []struct {
+		name      string
+		free      int64
+		placement Placement
+	}{
+		{name: "the tier it is written for", free: 8 * GiB, placement: PlacementFits},
+		{name: "a card the weights alone would fit", free: 7 * GiB, placement: PlacementCPU},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pick, err := Resolve(context.Background(), lister, rec, tc.free)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			// The smaller quant, out of the two the repository publishes: `PQ2_0`
+			// would be 7.21 GB and miss the tier this row is written for.
+			if pick.Size != weights {
+				t.Fatalf("size = %d, want the PTQ1_0 weights; the projector has its own fields", pick.Size)
+			}
+			if pick.ProjectorSize != projector {
+				t.Fatalf("projector = %d bytes, want %d", pick.ProjectorSize, projector)
+			}
+			if pick.OnCard+pick.InRAM != weights+projector {
+				t.Errorf("the split covers %d bytes, want the model and its projector %d", pick.OnCard+pick.InRAM, weights+projector)
+			}
+			if pick.Placement != tc.placement {
+				t.Errorf("placement = %q, want %q", pick.Placement, tc.placement)
+			}
+		})
 	}
 }
 
