@@ -33,8 +33,9 @@ import (
 //     the CPU, slowly, while a mixture keeps its experts in system RAM and stays fast;
 //   - MinVRAM says which machines a row is worth offering to. It is a floor rather than a
 //     range, and the only row offered above its floor is a mixture that still overflows;
-//   - Needs says what an install has to bring beside the model: the projector a vision
-//     pick loads beside it, downloaded in the same click.
+//   - Needs says what an install has to bring beside the model: a projector in the same
+//     click, or a runtime the machine may not have (PrismML's fork), which Blocked turns
+//     into a row whose Install stays shut.
 
 // Kind is what a pick's architecture means for where its weights can go.
 type Kind string
@@ -92,6 +93,28 @@ type Recommendation struct {
 // projector as a second download.
 const NeedProjector = "mmproj"
 
+// NeedPrism marks a pick only PrismML's fork of llama.cpp can load.
+//
+// Ternary quants are the fork-private GGML types `PQ2_0` and `PTQ1_0`
+// (documentation/LLAMACPP.md §3), and a mainline build refuses the file rather than
+// running it slowly — a runtime the user does not have, not a warning about speed.
+const NeedPrism = "prism"
+
+// Blocked returns the i18n key of the reason this pick cannot be installed on the runtime
+// distribution with that id (`llamacpp`, `prism`), and "" when nothing stands in the way.
+//
+// The one place that turns a Need into a shut Install: the shelf marks the row with this
+// sentence and disables the button, and neither has to rediscover that upstream's build
+// refuses a ternary file (§7.3). The key is the badge's, so the mark and the disabled
+// button cannot say different things, and a pick with no such need is installable under
+// either build.
+func (p Pick) Blocked(distribution string) string {
+	if distribution != rt.DistributionPrism && slices.Contains(p.Needs, NeedPrism) {
+		return "hub.needPrismHint"
+	}
+	return ""
+}
+
 // recommended is the table itself. Order is the row order inside a tier: the pick for
 // people who do not want to choose comes first.
 //
@@ -127,6 +150,22 @@ var recommended = []Recommendation{
 		Kind:    KindDense,
 		Needs:   []string{NeedProjector},
 		Why:     "hub.why.coding",
+		Since:   "0.9.0",
+	},
+	{
+		// A 27B in 7.2 GB, and the one row on the list a mainline build cannot load at
+		// all: ternary quants are the fork's private types (documentation/LLAMACPP.md §3,
+		// measured on the installed build). It sits at the 8 GiB tier because nothing
+		// smaller holds a 27B at all, and there the row is honest about the cost: its
+		// 7.21 GB of weights plus a 0.63 GB projector are 7.84 GB, past the 7.5 GB an
+		// 8 GiB card leaves, so it reads CPU only rather than Fits.
+		ID:      "ternary-bonsai-27b",
+		Repo:    "prism-ml/Ternary-Bonsai-2-27B-gguf",
+		Pattern: "*Ternary-Bonsai-2-27B-PQ2_0.gguf",
+		MinVRAM: 8,
+		Kind:    KindDense,
+		Needs:   []string{NeedPrism, NeedProjector},
+		Why:     "hub.why.ternary",
 		Since:   "0.9.0",
 	},
 	{
