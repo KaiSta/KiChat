@@ -105,9 +105,15 @@ type RuntimeStatus struct {
 	// them because llama.cpp splits a model over several devices. 0 means unknown:
 	// either there is no accelerator, or the build named its devices without their
 	// memory. A model file larger than this cannot be placed on the GPUs whole.
-	DeviceFreeBytes int64  `json:"deviceFreeBytes"`
-	Accelerator     string `json:"accelerator"`
-	ReadySeconds    int    `json:"readySeconds"`
+	DeviceFreeBytes int64 `json:"deviceFreeBytes"`
+	// DeviceTotalBytes is the same sum of the devices' sizes, 0 when none named one.
+	// It is not derivable from the free figure and is not a substitute for it: the
+	// store's tiers are card sizes, so they are chosen from this, while what a pick
+	// occupies right now is measured against DeviceFreeBytes — an idle 8 GiB card
+	// reports about 7.6 GiB free, and both numbers are true.
+	DeviceTotalBytes int64  `json:"deviceTotalBytes"`
+	Accelerator      string `json:"accelerator"`
+	ReadySeconds     int    `json:"readySeconds"`
 	// Busy, Phase, Done and Total describe an install in progress. The UI polls
 	// this rather than listening for an event: a download outlives the call that
 	// started it, and polling cannot miss its end.
@@ -708,6 +714,7 @@ func (a *App) GetRuntimeStatus() (RuntimeStatus, error) {
 		reading := a.devicesFor(binary)
 		status.Devices, status.DevicesError = deviceTexts(reading.devices), reading.err
 		status.DeviceFreeBytes = int64(rt.FreeDeviceMemoryMiB(reading.devices)) << 20
+		status.DeviceTotalBytes = int64(rt.TotalDeviceMemoryMiB(reading.devices)) << 20
 		if reading.missingLibs != nil {
 			status.DevicesMissingLibs = reading.missingLibs
 		}

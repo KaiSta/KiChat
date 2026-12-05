@@ -86,10 +86,11 @@ at any point: the folder list, the projector pairing and the chat picker see the
 other, and nothing records it a second time, because the folder is the truth.
 
 The shelf above the search box is that table, as code. It opens on the rows for *this* machine,
-taking the tier from the free device memory the launcher reports and reading each file's size from
-the repository rather than a number typed here; a row is a repository and a pattern, so a re-upload
-keeps the link and a file that has moved hides its row instead of offering a download that would
-404. A mixture larger than the card is offered anyway, in its own group with the system RAM it
+taking the tier from the card's size the launcher reports — an 8 GiB card with 7.6 GiB free is
+still the 8 GiB tier, and each row says how much of its pick the free memory holds right now —
+and reading each file's size from the repository rather than a number typed here; a row is a
+repository and a pattern, so a re-upload keeps the link and a file that has moved hides its row
+instead of offering a download that would 404. A mixture larger than the card is offered anyway, in its own group with the system RAM it
 needs — the case this app is unusually good at running — and the one ternary pick shows *Needs
 PrismML* with its Install shut while the configured build is upstream's. With nothing measured it
 says so and offers **Show all tiers** rather than guessing. The list ships with the version

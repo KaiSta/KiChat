@@ -89,15 +89,20 @@ export function StoreBrowser({
   }, [runSearch])
 
   // Which card this is has one answer, and the runtime panel already computes it: the
-  // shelf is handed the measured free device memory rather than probing for it a second
-  // way. 0 means nothing was measured, and the shelf then asks for a runtime instead of
-  // inventing a tier (§7.2).
+  // shelf is handed the cards' size and their free memory rather than probing for either
+  // a second way. The size chooses the tier — an 8 GiB card reporting 7.6 GiB free is
+  // still the 8 GiB tier — and the free figure is what each row's placement is measured
+  // against (§7.2). 0 for both means nothing was measured, and the shelf then asks for a
+  // runtime instead of inventing a tier.
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
         const status = await App.GetRuntimeStatus()
-        const answer = await App.HubRecommendations(status.deviceFreeBytes)
+        const answer = await App.HubRecommendations(
+          status.deviceFreeBytes,
+          status.deviceTotalBytes ?? 0,
+        )
         if (!cancelled) setShelf(answer)
       } catch (err) {
         if (!cancelled) useStore.getState().toast('error', errText(err))
@@ -113,7 +118,9 @@ export function StoreBrowser({
   const loadTier = async (gb: number) => {
     setShelfBusy(true)
     try {
-      setShelf(await App.HubRecommendations(gb * 1024 ** 3))
+      // A chosen tier is its own answer: the same figure for both, so the rows are the
+      // ones written for that card and their placement speaks about its whole memory.
+      setShelf(await App.HubRecommendations(gb * 1024 ** 3, gb * 1024 ** 3))
       setShowTiers(false)
     } catch (err) {
       useStore.getState().toast('error', errText(err))

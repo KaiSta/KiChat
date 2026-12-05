@@ -178,8 +178,8 @@ export function GetUpscalerStatus() {
   return window['go']['main']['App']['GetUpscalerStatus']();
 }
 
-export function HubRecommendations(arg1) {
-  return window['go']['main']['App']['HubRecommendations'](arg1);
+export function HubRecommendations(arg1, arg2) {
+  return window['go']['main']['App']['HubRecommendations'](arg1, arg2);
 }
 
 export function HubRepoFiles(arg1, arg2) {

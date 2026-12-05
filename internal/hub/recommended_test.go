@@ -70,6 +70,32 @@ func TestTierForIsTheLargestFloorThatFits(t *testing.T) {
 	}
 }
 
+// TestTierMemoryPrefersTheCardOverWhatIsFree: a tier is a card size, and an idle card reports
+// less free than it has. Reading the free figure placed every card one tier down, so an 8 GiB
+// card was offered the 4 GiB picks and never the row written for it; a launcher that names
+// devices without a size has nothing but the free figure, and that is the fallback.
+func TestTierMemoryPrefersTheCardOverWhatIsFree(t *testing.T) {
+	cases := []struct {
+		name     string
+		capacity int64
+		free     int64
+		want     int64
+	}{
+		{name: "an idle 8 GiB card", capacity: 8 * GiB, free: 7_600_000_000, want: 8 * GiB},
+		{name: "a busy 24 GiB card", capacity: 24 * GiB, free: 4 * GiB, want: 24 * GiB},
+		{name: "no size reported, so free stands in", capacity: 0, free: 7_600_000_000, want: 7_600_000_000},
+		{name: "nothing measured", capacity: 0, free: 0, want: 0},
+		{name: "a free figure without a size, and nothing free", capacity: 0, free: -1, want: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TierMemory(tc.capacity, tc.free); got != tc.want {
+				t.Errorf("TierMemory(%d, %d) = %d, want %d", tc.capacity, tc.free, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTierGigabytesIsEveryFloorOnce(t *testing.T) {
 	tiers := TierGigabytes()
 	if len(tiers) == 0 {
@@ -106,11 +132,11 @@ func TestRecommendationsForKeepsMixturesSeparateAndCarriesThemUp(t *testing.T) {
 		t.Fatalf("the 12 GiB tier should hold one of each, got %d dense and %d mixture", dense, mixture)
 	}
 
-	for _, free := range []int64{12 * GiB, 16 * GiB, 24 * GiB, 48 * GiB} {
-		tier := TierFor(free)
+	for _, memory := range []int64{12 * GiB, 16 * GiB, 24 * GiB, 48 * GiB} {
+		tier := TierFor(memory)
 		var ids []string
 		var carried bool
-		for _, rec := range RecommendationsFor(free) {
+		for _, rec := range RecommendationsFor(memory) {
 			ids = append(ids, rec.ID)
 			if rec.ID == "qwen36-35b-a3b" {
 				carried = true

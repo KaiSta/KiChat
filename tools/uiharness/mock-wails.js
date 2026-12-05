@@ -3594,6 +3594,10 @@ Available tools: {{tool_list}}`,
       // The free memory the device lines above report, in bytes, which is what the
       // panel measures a model file against.
       deviceFreeBytes: noDevices ? 0 : (fitLarge ? 600 : 18400) * 1024 * 1024,
+      // The cards' combined size, which is what the store chooses a tier from: the same
+      // 20464 MiB the device line names. With `fitLarge` this is a busy card — a 20 GiB
+      // card with 600 MiB free — which keeps its tier and says so in each row's placement.
+      deviceTotalBytes: noDevices ? 0 : 20464 * 1024 * 1024,
       readySeconds: runtime.readySeconds || 180,
       // Reported rather than asked for, like the real status: the lookup is the one
       // thing in this card that costs a request to a rate-limited API.
@@ -5076,24 +5080,27 @@ Available tools: {{tool_list}}`,
       }
       return Promise.resolve(row ? { ...row, state: 'cancelled' } : {})
     },
-    // The curated shelf: the same rule as the Go table — the largest tier floor that
-    // fits — so the harness draws the tier the app would. `?vram=<gb>` stands in for the
-    // measured number on the shelf's *first* read, because the mock runtime reports no
-    // devices and the shelf would otherwise only ever show the prerequisite line. A
-    // tier the user picked arrives with a number of its own and is left alone.
-    HubRecommendations: (freeVRAM) => {
+    // The curated shelf: the same rule as the Go table — the largest tier floor the cards'
+    // size reaches, with placement measured against the free figure — so the harness draws
+    // the tier the app would. `?vram=<gb>` stands in for a measured card on the shelf's
+    // *first* read, because the mock runtime reports no devices and the shelf would
+    // otherwise only ever show the prerequisite line; it sets both figures, since the mock
+    // cannot invent a card busier than it is big. A tier the user picked arrives with its
+    // own numbers and is left alone.
+    HubRecommendations: (freeVRAM, totalVRAM) => {
       const params = new URLSearchParams(location.search)
       const override = params.get('vram')
       const asked = Number(freeVRAM || 0)
       const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
+      const capacity = Number(totalVRAM || 0) || free
       const tiers = [4, 8, 12, 16, 24, 48]
-      const fits = tiers.filter((gb) => gb * 1024 ** 3 <= free)
+      const fits = tiers.filter((gb) => gb * 1024 ** 3 <= capacity)
       const tier = fits.length ? fits[fits.length - 1] : 0
       const rows = (hubShelfRows[tier] || []).map((r) => ({ ...r }))
       // A mixture is carried up from its floor while its experts still have to leave the
       // card, and is dropped once the card holds all of it (the Go rule, §7.3a). Its
-      // in-RAM figure is the card's, so the row is recomputed rather than copied.
-      const usable = tier * 1024 ** 3 - 1024 ** 3
+      // in-RAM figure is the free memory's, so the row is recomputed rather than copied.
+      const usable = Math.max(0, free - 1024 ** 3)
       // What has to fit is the model and the projector it installs beside it, the same
       // sum the Go placement weighs.
       const weightOf = (r) => r.size + (r.needs.includes('mmproj') ? r.projectorSize : 0)
@@ -5115,7 +5122,7 @@ Available tools: {{tool_list}}`,
       const groups = []
       if (dense.length) groups.push({ kind: 'dense', rows: dense })
       if (mixture.length) groups.push({ kind: 'mixture', rows: mixture })
-      console.log('[harness] shelf tier:', tier, 'gib from', Math.round(free / 1024 ** 3), 'gib free')
+      console.log('[harness] shelf tier:', tier, 'gib of', Math.round(capacity / 1024 ** 3), 'gib card', Math.round(free / 1024 ** 3), 'gib free')
       // `?shelf=partial` is the shelf where one repository failed: rows kept, and the line
       // that says not every pick could be checked. Nothing else in the store can produce
       // it. `?vram=48` is the other state worth seeing: a measured tier with no rows.
