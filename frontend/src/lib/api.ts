@@ -98,6 +98,12 @@ export namespace hub {
   export type Download = Plain<Gen.main.HubDownload>
   export type DownloadSpec = Plain<Gen.main.HubDownloadSpec>
   export type Status = Plain<Gen.main.HubStatus>
+  /** One curated pick, already resolved against its repository for this machine. */
+  export type Pick = Plain<Gen.main.HubPick>
+  /** One tier's rows of one kind: the dense picks, then the mixture picks. */
+  export type ShelfGroup = Plain<Gen.main.HubShelfGroup>
+  /** The store's first screen: the picks for the measured tier, and the tier floors. */
+  export type Shelf = Plain<Gen.main.HubShelf>
 }
 
 export namespace main {

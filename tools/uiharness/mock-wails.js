@@ -3778,6 +3778,32 @@ Available tools: {{tool_list}}`,
     ],
   }
 
+  // The curated shelf, keyed by the tier floor a row belongs to
+  // (documentation/STORE.md §7). The mixture is on the 12 GiB floor on purpose: 22.1 GB of
+  // experts against a 12 GiB card is the case the store exists for. It is carried up to
+  // the larger tiers below, so it is written once with its size and the card supplies the
+  // split.
+  const hubShelfRows = {
+    4: [
+      { id: 'qwen35-4b', repo: 'unsloth/Qwen3.5-4B-GGUF', path: 'Qwen3.5-4B-Q4_K_M.gguf', name: 'Qwen3.5-4B-Q4_K_M.gguf', size: 2740000000, digest: `sha256:${'1'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 2740000000, inRamBytes: 0, why: 'hub.why.vision', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-BF16.gguf', projectorName: 'mmproj-BF16.gguf', projectorSize: 680000000, projectorDigest: `sha256:${'2'.repeat(64)}` },
+      { id: 'spark-x25-4b', repo: 'XHToken/Spark-X2.5-4B-GGUF', path: 'Spark-X2.5-4B-Q4_K_M.gguf', name: 'Spark-X2.5-4B-Q4_K_M.gguf', size: 2740000000, digest: `sha256:${'3'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 2740000000, inRamBytes: 0, why: 'hub.why.agent', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+    ],
+    8: [
+      { id: 'ornith-9b', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q4_K_M.gguf', name: 'Ornith-1.5-9B-Q4_K_M.gguf', size: 5780000000, digest: `sha256:${'a'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 5780000000, inRamBytes: 0, why: 'hub.why.coding', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'b'.repeat(64)}` },
+    ],
+    12: [
+      { id: 'ornith-9b-q8', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q8_0.gguf', name: 'Ornith-1.5-9B-Q8_0.gguf', size: 9790000000, digest: `sha256:${'4'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 9790000000, inRamBytes: 0, why: 'hub.why.lossless', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'5'.repeat(64)}` },
+      { id: 'qwen36-35b-a3b', repo: 'unsloth/Qwen3.6-35B-A3B-GGUF', path: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', name: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', size: 22130000000, digest: `sha256:${'6'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 11811160064, inRamBytes: 11218839936, why: 'hub.why.mixture', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-BF16.gguf', projectorName: 'mmproj-BF16.gguf', projectorSize: 900000000, projectorDigest: `sha256:${'7'.repeat(64)}` },
+    ],
+    16: [
+      { id: 'qwen38-27b-gsq', repo: 'ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF', path: 'Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf', name: 'Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf', size: 11770000000, digest: `sha256:${'8'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 11770000000, inRamBytes: 0, why: 'hub.why.compact', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'9'.repeat(64)}` },
+      { id: 'gpt-oss-20b', repo: 'ggml-org/gpt-oss-20b-GGUF', path: 'gpt-oss-20b-MXFP4.gguf', name: 'gpt-oss-20b-MXFP4.gguf', size: 12110000000, digest: `sha256:${'0'.repeat(64)}`, kind: 'mixture', placement: 'fits', onCardBytes: 12110000000, inRamBytes: 0, why: 'hub.why.speed', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+    ],
+    24: [
+      { id: 'qwen38-27b', repo: 'unsloth/Qwen3.8-27B-GGUF', path: 'Qwen3.8-27B-UD-Q4_K_M.gguf', name: 'Qwen3.8-27B-UD-Q4_K_M.gguf', size: 16560000000, digest: `sha256:${'f'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 16560000000, inRamBytes: 0, why: 'hub.why.allround', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'e'.repeat(64)}` },
+    ],
+  }
+
   // One paused row, which is what a restart leaves a half-finished download in — and
   // the state that puts the queue's *empty* case one Cancel away, while Resume shows the
   // bar moving.
@@ -5045,6 +5071,50 @@ Available tools: {{tool_list}}`,
         if (next) next.state = 'downloading'
       }
       return Promise.resolve(row ? { ...row, state: 'cancelled' } : {})
+    },
+    // The curated shelf: the same rule as the Go table — the largest tier floor that
+    // fits — so the harness draws the tier the app would. `?vram=<gb>` stands in for the
+    // measured number on the shelf's *first* read, because the mock runtime reports no
+    // devices and the shelf would otherwise only ever show the prerequisite line. A
+    // tier the user picked arrives with a number of its own and is left alone.
+    HubRecommendations: (freeVRAM) => {
+      const params = new URLSearchParams(location.search)
+      const override = params.get('vram')
+      const asked = Number(freeVRAM || 0)
+      const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
+      const tiers = [4, 8, 12, 16, 24, 48]
+      const fits = tiers.filter((gb) => gb * 1024 ** 3 <= free)
+      const tier = fits.length ? fits[fits.length - 1] : 0
+      const rows = (hubShelfRows[tier] || []).map((r) => ({ ...r }))
+      // A mixture is carried up from its floor while its experts still have to leave the
+      // card, and is dropped once the card holds all of it (the Go rule, §7.3a). Its
+      // in-RAM figure is the card's, so the row is recomputed rather than copied.
+      const usable = tier * 1024 ** 3 - 1024 ** 3
+      // What has to fit is the model and the projector it installs beside it, the same
+      // sum the Go placement weighs.
+      const weightOf = (r) => r.size + (r.needs.includes('mmproj') ? r.projectorSize : 0)
+      for (const gb of tiers.filter((t) => t < tier)) {
+        for (const r of hubShelfRows[gb] || []) {
+          if (r.kind !== 'mixture' || weightOf(r) <= usable) continue
+          rows.push({ ...r, onCardBytes: usable, inRamBytes: weightOf(r) - usable })
+        }
+      }
+      const dense = rows.filter((r) => r.placement !== 'experts-ram')
+      const mixture = rows.filter((r) => r.placement === 'experts-ram')
+      const groups = []
+      if (dense.length) groups.push({ kind: 'dense', rows: dense })
+      if (mixture.length) groups.push({ kind: 'mixture', rows: mixture })
+      console.log('[harness] shelf tier:', tier, 'gib from', Math.round(free / 1024 ** 3), 'gib free')
+      // `?shelf=partial` is the shelf where one repository failed: rows kept, and the line
+      // that says not every pick could be checked. Nothing else in the store can produce
+      // it. `?vram=48` is the other state worth seeing: a measured tier with no rows.
+      return Promise.resolve({
+        measured: tier > 0,
+        minVram: tier,
+        tiers,
+        groups,
+        incomplete: params.get('shelf') === 'partial',
+      })
     },
     GetHubStatus: () => Promise.resolve(hubStatus()),
     RedactSecrets: (text) => Promise.resolve(String(text)),

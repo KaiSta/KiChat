@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kichat/internal/hub"
+	rt "kichat/internal/runtime"
 )
 
 // hubTestApp is an unlocked app whose download queue is empty.
@@ -336,4 +337,302 @@ func hubRow(status HubStatus, id string) (HubDownload, bool) {
 func hubState(status HubStatus, id string) string {
 	row, _ := hubRow(status, id)
 	return row.State
+}
+
+// hubTreeServer answers repository trees from a map, so a test can state the files a
+// recommendation resolves against without a Hub. A repository missing from the map is a
+// 404, which is how the client reports "this repository is not there".
+func hubTreeServer(t *testing.T, trees map[string]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for repo, body := range trees {
+			if strings.HasSuffix(r.URL.Path, "/api/models/"+repo+"/tree/main") {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(body))
+				return
+			}
+		}
+		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+	}))
+}
+
+// hubTree is one fixture file, as the tree API spells it.
+func hubTree(path string, size int64) string {
+	return `{"type":"file","path":"` + path + `","size":` + strconv.FormatInt(size, 10) + `}`
+}
+
+// TestHubRecommendationsWithoutAMeasurementAsksForARuntime is the first run: no launcher,
+// no device memory, and therefore no tier. The view shows the prerequisite line and the
+// tier list instead, which is why the answer still carries the tiers.
+func TestHubRecommendationsWithoutAMeasurementAsksForARuntime(t *testing.T) {
+	a := hubTestApp(t)
+
+	shelf, err := a.HubRecommendations(0)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if shelf.Measured {
+		t.Error("an unmeasured machine got a measured shelf")
+	}
+	if shelf.MinVRAM != 0 {
+		t.Errorf("minVram = %d, want 0 — an invented tier is worse than a question", shelf.MinVRAM)
+	}
+	if len(shelf.Tiers) == 0 {
+		t.Error("no tiers to offer: \"Show all tiers\" would draw nothing")
+	}
+	if body := hubJSON(t, shelf); !strings.Contains(body, `"groups":[]`) {
+		t.Errorf("groups is not an empty list: %s", body)
+	}
+	if body := hubJSON(t, shelf); !strings.Contains(body, `"tiers":[`) {
+		t.Errorf("tiers is null: %s", body)
+	}
+}
+
+// TestHubRecommendationsSplitsTheMixtureTier: a mixture larger than the card is its own
+// group, placed as experts in system RAM — not as a dense model that does not fit.
+// mixtureApp is the app the three mixture-grouping tests resolve against: one tree server
+// holding the rows of the 12, 16 and 24 GiB tiers, so each test states a card size and a
+// conclusion instead of a fixture.
+func mixtureApp(t *testing.T) *App {
+	t.Helper()
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
+			hubTree("Ornith-1.5-9B-Q8_0.gguf", 9_790_000_000) + `,` +
+			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
+		"unsloth/Qwen3.6-35B-A3B-GGUF": `[` +
+			hubTree("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", 22_130_000_000) + `,` +
+			hubTree("mmproj-BF16.gguf", 900_000_000) + `]`,
+		"ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF": `[` +
+			hubTree("Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf", 11_770_000_000) + `,` +
+			hubTree("mmproj-Qwen3.8-27B-BF16.gguf", 930_000_000) + `]`,
+		"ggml-org/gpt-oss-20b-GGUF": `[` + hubTree("gpt-oss-20b-MXFP4.gguf", 12_110_000_000) + `]`,
+		"unsloth/Qwen3.8-27B-GGUF": `[` +
+			hubTree("Qwen3.8-27B-UD-Q4_K_M.gguf", 16_560_000_000) + `,` +
+			hubTree("mmproj-Qwen3.8-27B-BF16.gguf", 930_000_000) + `]`,
+	})
+	t.Cleanup(srv.Close)
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+	return a
+}
+
+func TestHubRecommendationsSplitsTheMixtureTier(t *testing.T) {
+	a := mixtureApp(t)
+	const moSize = int64(22_130_000_000)
+
+	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if !shelf.Measured || shelf.MinVRAM != 12 {
+		t.Fatalf("shelf = %+v, want the measured 12 GiB tier", shelf)
+	}
+	if len(shelf.Groups) != 2 {
+		t.Fatalf("got %d groups: %s", len(shelf.Groups), hubJSON(t, shelf))
+	}
+	dense, mixture := shelf.Groups[0], shelf.Groups[1]
+	if dense.Kind != "dense" || len(dense.Rows) != 1 || dense.Rows[0].ID != "ornith-9b-q8" {
+		t.Fatalf("first group = %s, want the dense Ornith pick", hubJSON(t, dense))
+	}
+	if dense.Rows[0].Placement != "fits" {
+		t.Errorf("9.8 GB on a 12 GiB card is %q, want fits", dense.Rows[0].Placement)
+	}
+	if dense.Rows[0].ProjectorPath == "" {
+		t.Error("a vision pick arrived without its projector")
+	}
+	if mixture.Kind != "mixture" || len(mixture.Rows) != 1 {
+		t.Fatalf("second group = %s, want the mixture tier", hubJSON(t, mixture))
+	}
+	mo := mixture.Rows[0]
+	if mo.ID != "qwen36-35b-a3b" {
+		t.Errorf("mixture row = %q", mo.ID)
+	}
+	if mo.Placement != "experts-ram" {
+		t.Errorf("placement = %q, want experts-ram: 22 GB of experts on a 12 GiB card still runs here", mo.Placement)
+	}
+	if want := 12*hub.GiB - hub.VRAMMargin; mo.OnCardBytes != want {
+		t.Errorf("onCard = %d, want %d", mo.OnCardBytes, want)
+	}
+	// The split covers the projector the row installs beside the model.
+	if mo.OnCardBytes+mo.InRamBytes != moSize+900_000_000 {
+		t.Errorf("split %d+%d != the model and its projector, %d bytes", mo.OnCardBytes, mo.InRamBytes, moSize+900_000_000)
+	}
+	if mo.Size != moSize {
+		t.Errorf("size = %d, want the tree's %d", mo.Size, moSize)
+	}
+	if mo.Needs == nil || mo.ProjectorPath == "" {
+		t.Errorf("mixture row lost its projector: %s", hubJSON(t, mo))
+	}
+}
+
+// TestHubRecommendationsCarriesTheMixtureUpToSixteen: the 22 GB A3B is offered to the
+// 16 GiB card as well, in its own group and with the number that has to leave the card —
+// the case the shelf exists for is not one tier wide.
+func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
+	a := mixtureApp(t)
+	const moSize = int64(22_130_000_000)
+
+	shelf, err := a.HubRecommendations(16 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if shelf.MinVRAM != 16 {
+		t.Fatalf("minVram = %d, want the 16 GiB tier", shelf.MinVRAM)
+	}
+	if len(shelf.Groups) != 2 {
+		t.Fatalf("got %d groups: %s", len(shelf.Groups), hubJSON(t, shelf))
+	}
+	dense, mixture := shelf.Groups[0], shelf.Groups[1]
+	if dense.Kind != "dense" || len(dense.Rows) != 2 {
+		t.Fatalf("first group = %s, want the tier's two dense picks", hubJSON(t, dense))
+	}
+	if mixture.Kind != "mixture" || len(mixture.Rows) != 1 || mixture.Rows[0].ID != "qwen36-35b-a3b" {
+		t.Fatalf("second group = %s, want the carried mixture", hubJSON(t, mixture))
+	}
+	mo := mixture.Rows[0]
+	if mo.Placement != "experts-ram" {
+		t.Errorf("placement = %q, want experts-ram on a 16 GiB card too", mo.Placement)
+	}
+	if want := 16*hub.GiB - hub.VRAMMargin; mo.OnCardBytes != want {
+		t.Errorf("onCard = %d, want %d", mo.OnCardBytes, want)
+	}
+	if mo.InRamBytes <= 0 || mo.OnCardBytes+mo.InRamBytes != moSize+900_000_000 {
+		t.Errorf("carried row split %d+%d, want the model and its projector, %d, with a real in-RAM figure", mo.OnCardBytes, mo.InRamBytes, moSize+900_000_000)
+	}
+}
+
+// TestHubRecommendationsDropsACarriedMixtureOnceItFits: a 24 GiB card holds all 22 GB, so
+// the row is not carried up as an overflow — its group is a heading about system RAM, and
+// the tier's own pick spends that memory better.
+func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
+	a := mixtureApp(t)
+
+	shelf, err := a.HubRecommendations(24 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if len(shelf.Groups) != 1 || shelf.Groups[0].Kind != "dense" {
+		t.Fatalf("groups = %s, want the dense pick alone", hubJSON(t, shelf))
+	}
+	if len(shelf.Groups[0].Rows) != 1 || shelf.Groups[0].Rows[0].ID != "qwen38-27b" {
+		t.Fatalf("rows = %s, want the 24 GiB tier's own pick", hubJSON(t, shelf))
+	}
+}
+
+// TestHubRecommendationsDropsARowWhosePatternIsGone: a re-uploaded file hides its row,
+// and nothing claims the shelf is incomplete — the table has no row left to check.
+func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
+			hubTree("Ornith-1.5-9B-Q5_K_M.gguf", 6_640_000_000) + `,` +
+			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
+		// The tier's other row, intact: this test is about the pattern that is gone, not
+		// about a repository the fixture never mentioned.
+		"unsloth/Qwen3.6-35B-A3B-GGUF": `[` +
+			hubTree("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", 22_130_000_000) + `,` +
+			hubTree("mmproj-BF16.gguf", 900_000_000) + `]`,
+	})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	for _, group := range shelf.Groups {
+		for _, row := range group.Rows {
+			if row.ID == "ornith-9b-q8" {
+				t.Fatalf("a row whose file is gone was offered: %s", hubJSON(t, shelf))
+			}
+		}
+	}
+	if shelf.Incomplete {
+		t.Error("a missing match was reported as a failed check")
+	}
+}
+
+// TestHubRecommendationsKeepsResolvedRowsWhenOneTreeFails: one slow repository must not
+// hide the pick that did resolve, and the shelf says it is incomplete rather than quietly
+// returning less.
+func TestHubRecommendationsKeepsResolvedRowsWhenOneTreeFails(t *testing.T) {
+	a := hubTestApp(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "Qwen3.6-35B-A3B") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[` + hubTree("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", 22_130_000_000) + `,` +
+				hubTree("mmproj-BF16.gguf", 900_000_000) + `]`))
+			return
+		}
+		w.Header().Set("Retry-After", "2")
+		http.Error(w, `{"error":"rate limited"}`, http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	shelf, err := a.HubRecommendations(12 * hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if !shelf.Incomplete {
+		t.Error("one repository failed and the shelf did not say so")
+	}
+	if len(shelf.Groups) != 1 || len(shelf.Groups[0].Rows) != 1 {
+		t.Fatalf("the pick that resolved was dropped too: %s", hubJSON(t, shelf))
+	}
+}
+
+// TestAStoreProjectorIsTheOneAStartWouldLoad pins the half of "vision" that is not the
+// download: an installed projector lands in the model's own repository folder, and the
+// launch path's pairing rule (projectorReading, which falls back to
+// runtime.MatchProjector) finds it there without the user naming it. Without this the
+// shelf would say "projector included" and the server would still start text-only.
+func TestAStoreProjectorIsTheOneAStartWouldLoad(t *testing.T) {
+	const repo = "ornith-ai/Ornith-1.5-9B-GGUF"
+	dir := t.TempDir()
+	model, err := hub.TargetPath(dir, repo, "Ornith-1.5-9B-Q8_0.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	projector, err := hub.TargetPath(dir, repo, "mmproj-Ornith-1.5-9B-BF16.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	writeFixture(t, model)
+	writeFixture(t, projector)
+	if got := rt.MatchProjector(model); got != projector {
+		t.Fatalf("MatchProjector = %q, want %q — a downloaded pair has to pair", got, projector)
+	}
+
+	// The other spelling: a publisher that ships one nameless projector per repo
+	// (`mmproj-BF16.gguf`, which is what unsloth's Qwen3.5-4B repository holds). Its name
+	// carries no model tokens, so the containment rule keeps it — which is what makes the
+	// 4B pick's vision work after install.
+	const qwen = "unsloth/Qwen3.5-4B-GGUF"
+	qdir := t.TempDir()
+	qmodel, err := hub.TargetPath(qdir, qwen, "Qwen3.5-4B-Q4_K_M.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	qproj, err := hub.TargetPath(qdir, qwen, "mmproj-BF16.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	writeFixture(t, qmodel)
+	writeFixture(t, qproj)
+	if got := rt.MatchProjector(qmodel); got != qproj {
+		t.Fatalf("MatchProjector = %q, want %q — a nameless projector belongs to the model beside it", got, qproj)
+	}
+}
+
+// writeFixture creates an empty file at path, parents included. Pairing is a name rule
+// over the folder, so the bytes do not matter — only that the names exist.
+func writeFixture(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("GGUF"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 }
