@@ -488,6 +488,18 @@ split GGUFs (`…-00001-of-00004.gguf`), and the engine installs one file per ro
 single-part requirement the installer cannot meet is worse than a missing tier, so the
 top tier's only row waits for multi-file installs.
 
+The same rule keeps **Qwen4-35B-A3B** out, though it is the model this section was written
+for. Every Unsloth quant is two files, and the second is not a shard of the weights but the
+20.5B-parameter n-gram table (`per_layer_token_embd.weight`), 11.52 GB from 1-bit to
+4-bit: `UD-Q4_K_M` is 23.66 + 11.52 = 35.18 GB on disk and about 24 GB resident, and
+`ggml-org`'s is three shards. `--load-mode mmap --lazy-mode on -ot
+per_layer_token_embd=CPU` — llama.cpp's default `auto` lazy mode does it too — reads the
+table from disk per token, so it never needs RAM; that is what makes the published numbers
+credible (32–34 tok/s on an 8–12 GB card with 32 GB of RAM, 40–65 with a 9 GiB MoE cache
+on 16 GB). It is also why multi-file installs alone would not make the row honest:
+placement weighs one file, so its in-RAM figure would claim 11.5 GB of RAM the engine does
+not use. The row waits for both, and for a runtime built after Qwen4's tokenizer landed.
+
 ### 7.4 Keeping a hardcoded list from rotting
 
 - **Patterns, not names.** `*Q4_K_M.gguf` survives a re-upload with a new prefix; an exact
