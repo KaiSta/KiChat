@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path"
 	"path/filepath"
 	"strings"
@@ -304,5 +305,156 @@ func mapHubDownload(status hub.Status) HubDownload {
 		Digest:    status.Digest,
 		State:     string(status.State),
 		Error:     status.Error,
+	}
+}
+
+// HubPick is one recommended model, resolved against its repository for this machine.
+//
+// The row is the bridge's own type for the reason every row here is: the window formats
+// every number, and `hub.Kind`/`hub.Placement` are named strings the generator would
+// reference without emitting.
+type HubPick struct {
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	// Digest is `sha256:<hex>` when the Hub reports one, so an install from the shelf is
+	// verified like one from a search.
+	Digest string `json:"digest"`
+	// Kind is `dense` or `mixture`; Placement is `fits`, `cpu`, `experts-ram` or
+	// `unchecked`. The view looks both up in its own dictionary.
+	Kind      string `json:"kind"`
+	Placement string `json:"placement"`
+	// OnCardBytes and InRamBytes split what the pick installs — the model and, for a
+	// vision pick, its projector — because that is what the card has to hold. InRamBytes
+	// is 0 when everything fits, and both are 0 when nothing was measured.
+	OnCardBytes int64 `json:"onCardBytes"`
+	InRamBytes  int64 `json:"inRamBytes"`
+	// Why is an i18n key (hub.why.*), because a recommendation without a reason is an
+	// advert. The table's own Since does not cross the bridge: no row shows it.
+	Why string `json:"why"`
+	// Needs is never nil: the view maps over it.
+	Needs []string `json:"needs"`
+	// The projector a vision pick installs beside its model, when it has one.
+	ProjectorPath   string `json:"projectorPath"`
+	ProjectorName   string `json:"projectorName"`
+	ProjectorSize   int64  `json:"projectorSize"`
+	ProjectorDigest string `json:"projectorDigest"`
+}
+
+// HubShelfGroup is one tier's rows of one kind: the dense picks, and — when a mixture is
+// larger than the card — the mixture picks in a group of their own, because that row is
+// run differently and must not read as a dense model that fits.
+type HubShelfGroup struct {
+	Kind string    `json:"kind"`
+	Rows []HubPick `json:"rows"`
+}
+
+// HubShelf is what the store's first screen shows: the picks for the tier the measured
+// device memory falls into, and the tier floors for "Show all tiers".
+type HubShelf struct {
+	// Measured is false when no device reported memory — no runtime installed, or none
+	// running yet. The view then asks for a runtime instead of inventing a tier.
+	Measured bool `json:"measured"`
+	// MinVRAM is the tier floor in GiB that was answered, 0 when nothing was measured.
+	MinVRAM int64 `json:"minVram"`
+	// Tiers is every floor the table has, ascending, never nil.
+	Tiers []int64 `json:"tiers"`
+	// Groups is never nil: groups dense first, then mixture.
+	Groups []HubShelfGroup `json:"groups"`
+	// Incomplete says at least one pick could not be checked just now (a tree that timed
+	// out, a rate limit). The rows that did resolve are still there: hiding all of them
+	// because one repository was slow is a worse answer than saying so.
+	Incomplete bool `json:"incomplete"`
+}
+
+// HubRecommendations resolves the curated table for a machine with freeVRAM bytes of free
+// device memory.
+//
+// The tier is the largest floor that fits; the rows are then resolved against their own
+// repositories, because a hard-coded list that is never checked is a list that rots
+// (§7.4). A pattern that matches nothing is dropped rather than offered, and a vision row
+// without its projector is not offered at all.
+//
+// A mixture row is offered above its own floor as well (hub.Recommendation.CarriesOver),
+// so a 16 GiB card is offered the 22 GB A3B with its experts in system RAM: the case the
+// shelf exists for is not one tier wide.
+//
+// Each call reads one tree per repository — two or three requests for the shelf — and
+// nothing is cached, because the shelf is drawn on the store's first screen and again
+// when the user asks for another tier, not on a keystroke. `HubSearch`/`HubRepoFiles`
+// cover the browsing half.
+func (a *App) HubRecommendations(freeVRAM int64) (HubShelf, error) {
+	client, _, err := a.hubServices()
+	if err != nil {
+		return HubShelf{}, err
+	}
+	shelf := HubShelf{
+		Tiers:  hub.TierGigabytes(),
+		Groups: make([]HubShelfGroup, 0, 2),
+	}
+	if freeVRAM <= 0 {
+		// No device reported memory: the store asks for a runtime instead of guessing.
+		return shelf, nil
+	}
+	shelf.Measured = true
+	shelf.MinVRAM = hub.TierFor(freeVRAM)
+	recs := hub.RecommendationsFor(freeVRAM)
+	dense := make([]HubPick, 0, len(recs))
+	mixture := make([]HubPick, 0, 1)
+	for _, rec := range recs {
+		pick, err := hub.Resolve(context.Background(), client, rec, freeVRAM)
+		if errors.Is(err, hub.ErrNoMatch) {
+			// The repository renamed or re-uploaded the file. The row is gone rather than
+			// offering an Install that would 404.
+			continue
+		}
+		if err != nil {
+			shelf.Incomplete = true
+			continue
+		}
+		row := mapHubPick(pick)
+		if pick.Placement == hub.PlacementExpertsRAM {
+			mixture = append(mixture, row)
+			continue
+		}
+		if pick.CarriesOver(shelf.MinVRAM) {
+			// A mixture carried up from a lower tier that fits entirely on this card. The
+			// row is here for weights that have to leave the card; where they do not, the
+			// tier's own picks spend the memory better and a mixture group with nothing in
+			// system RAM would be a heading that lies.
+			continue
+		}
+		dense = append(dense, row)
+	}
+	if len(dense) > 0 {
+		shelf.Groups = append(shelf.Groups, HubShelfGroup{Kind: string(hub.KindDense), Rows: dense})
+	}
+	if len(mixture) > 0 {
+		shelf.Groups = append(shelf.Groups, HubShelfGroup{Kind: string(hub.KindMixture), Rows: mixture})
+	}
+	return shelf, nil
+}
+
+// mapHubPick converts one resolved recommendation for the window.
+func mapHubPick(pick hub.Pick) HubPick {
+	return HubPick{
+		ID:              pick.ID,
+		Repo:            pick.Repo,
+		Path:            pick.Path,
+		Name:            pick.Name,
+		Size:            pick.Size,
+		Digest:          pick.Digest,
+		Kind:            string(pick.Kind),
+		Placement:       string(pick.Placement),
+		OnCardBytes:     pick.OnCard,
+		InRamBytes:      pick.InRAM,
+		Why:             pick.Why,
+		Needs:           append([]string{}, pick.Needs...),
+		ProjectorPath:   pick.Projector,
+		ProjectorName:   pick.ProjectorName,
+		ProjectorSize:   pick.ProjectorSize,
+		ProjectorDigest: pick.ProjectorDigest,
 	}
 }

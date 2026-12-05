@@ -5,10 +5,10 @@ machine, install a GGUF with pause and resume, and land it in a folder the rest 
 app already understands. This document is the design behind it — the surfaces, the
 download engine, the recommendation table and the boundary of what it will not do.
 
-**Status: design, not implemented.** Nothing here exists in the tree yet. Where a
-number is *measured* it says so and names where it came from; everything else is design
-intent. The README's "KiChat does not download model weights yet" paragraph changes
-when this ships, and so does the roadmap entry that points here.
+**Status: shipped, with the gaps §16 lists.** The store's engine, bridge and window are
+in the tree (§1–§6, §8); the recommendation table (§7) followed in 0.9.0. Where a number
+is *measured* it says so and names where it came from; where the code and this document
+disagree, §16 is the correction.
 
 **Contents:** 1 what it is · 2 where it lives in the window · 3 the folder · 4 what a
 row says about placement · 5 the list · 6 downloads · 7 recommendations · 8 the bridge ·
@@ -352,7 +352,10 @@ guesses:
 - the store's **prerequisite line comes first** — install the 17.8 MB CPU build, read the
   devices, then recommend;
 - with nothing measured, the panel says *"Install llama.cpp to see what fits your
-  machine"* and offers **Show all tiers**. An invented tier is worse than a question.
+  machine"* and offers **Show all tiers**. An invented tier is worse than a question;
+- a **measured tier with no rows left** — every tree call failed, or every pattern has
+  moved upstream — keeps the heading, the reason line and the tier list, because hiding
+  the section would hide *Show all tiers*, which is the way out of a dead tier.
 
 ### 7.3 Rows that need a runtime the user has not got
 
@@ -363,6 +366,51 @@ guesses:
 - **`Needs: ["mmproj"]`** — the projector is downloaded beside the model. A recommendation
   that says "vision" must deliver both halves.
 - **`mtp`** needs no warning: the existing suggestion fills the entry at install.
+
+### 7.3a What the code settled
+
+Building the table (`internal/hub/recommended.go`, `HubRecommendations`) answered four
+things this section left open:
+
+- **A tier is a floor, not a range.** `MinVRAM` is the smallest card a pick makes sense
+  on, and a machine gets the largest floor that fits the free device memory it measured.
+  So a 6 GB card is the 4 GiB tier and a 10 GB card is the 8 GiB tier — resolving §15's
+  first question without a second table of ranges to keep in step with the README.
+- **A mixture over the card is its own group, and it carries up to bigger cards.** A dense
+  row belongs to the tier its `MinVRAM` names and to no other; a mixture row is offered on
+  every tier from its floor upward while its experts still have to leave the card
+  (`Recommendation.CarriesOver`). So a 16 GB card is offered the 22 GB A3B with 15 GiB on
+  the card and ~6.4 GB in system RAM, not only the 12 GB card below it — the row's floor is
+  the smallest card it makes sense on rather than the only one. Grouping happens after
+  resolution, by placement: rows that fit (or a dense row that does not) form the tier's
+  group, rows whose experts leave form a second group headed *Mixture · experts in system
+  RAM*, and each of those rows states the in-RAM figure for *this* card. A carried row that
+  fits entirely on a bigger card is dropped rather than moved into the dense group: the
+  group is a claim about system RAM, and the tier's own picks spend that memory better (a
+  24 GiB card gets Qwen3.8-27B at `Q4_K_M`, not a 35B whose experts stay on the card).
+- **A projector is the smallest one in the repository.** Publishers that ship several
+  spell them by precision alone (`mmproj-BF16`, `-F16`, `-F32`), so the smallest is BF16
+  and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
+  are found with `runtime.IsProjector`, the same token rule the folder scan uses. Its
+  bytes count against the card: placement weighs the model and the projector together,
+  because a card that cannot hold both does not hold the pick.
+- **A row with a `Need` nothing can satisfy is not offered.** `Needs: ["mmproj"]` fails
+  resolution when the repository has no projector, the same way a pattern that matches
+  nothing fails: half a vision model is a 404 one step later.
+- **A projector needs no setting to be loaded.** The install puts the projector in the
+  model's own repository folder (`<org>/<repo>/`, §3), and the launch path already pairs
+  the two by name: `projectorReading` falls back to `runtime.MatchProjector`, which finds
+  `mmproj-Ornith-1.5-9B-BF16.gguf` beside `Ornith-1.5-9B-Q8_0.gguf` and the nameless
+  `mmproj-BF16.gguf` beside a Qwen3.5-4B quant. So "vision" is true the first time the
+  pick is started, with no MMProj field to fill in — and a root-level test
+  (`TestAStoreProjectorIsTheOneAStartWouldLoad`) pins that a downloaded pair is the pair a
+  start loads, because a shelf that says "projector included" over a text-only server
+  would be the worst kind of wrong.
+
+The 96 GB+ pick is **not** in the table: `unsloth/Qwen3.8-Flash-Next-GGUF` publishes only
+split GGUFs (`…-00001-of-00004.gguf`), and the engine installs one file per row. A
+single-part requirement the installer cannot meet is worse than a missing tier, so the
+top tier's only row waits for multi-file installs.
 
 ### 7.4 Keeping a hardcoded list from rotting
 
@@ -391,7 +439,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | `HubSearch(query, sort, limit)` | repos: id, downloads, likes, lastModified, gated, tags |
 | `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector candidates |
 | `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
-| `HubRecommendations(freeVRAM)` | the curated rows for a tier, each already resolved against the tree |
+| `HubRecommendations(freeVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; returns the tier floors too, so the view can offer the others |
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
 | `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it |
 | `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |
@@ -404,7 +452,8 @@ cheap and must not do network I/O.
 
 Built in v1 (`api_hub.go`, `api_hub_test.go`): `HubSearch`, `HubRepoFiles`,
 `StartHubDownload`, `PauseHubDownload`, `ResumeHubDownload`, `CancelHubDownload` and
-`GetHubStatus`. Three deliberate departures from the table above: `StartHubDownload`
+`GetHubStatus`; `HubRecommendations` followed in 0.9.0 and keeps the same rule about
+nil slices — an unmeasured machine's groups and every tier list are `[]`/non-null. Three deliberate departures from the table above: `StartHubDownload`
 takes no `withProjector` — a projector is one more file, so the view starts it with its
 own row and its own pause — `GetHubStatus` carries no speed, because the engine keeps a
 byte count and not a rate, and the rows are the bridge's own types rather than `hub.Repo`
@@ -432,7 +481,7 @@ and the `settings.managed.findModels` label on the managed card.
 | Resumable download and the queue | `internal/hub/manager.go` | `.part`, `Range` + `If-Range`, digest while copying, one slot, pause/cancel |
 | Queue persistence | `internal/store/hub.go`, migration 17 | `hub_downloads`, including the `etag` §16 explains |
 | Remote header read | `internal/runtime/gguf.go` | new export `ProbeGGUFBytes([]byte)`; suggest arithmetic stays `SuggestForModel` |
-| Recommendations | `internal/hub/recommended.go` | the table in §7 |
+| Recommendations | `internal/hub/recommended.go` | the table in §7, the tier rule and the per-asset resolution; `recommended_test.go` offline, `recommended_live_test.go` under `KICHAT_LIVE=1` |
 | Bridge | `api_hub.go` | §8 |
 | Sidebar button | `frontend/src/App.tsx` | `view === 'store'`, count badge |
 | Store UI | `frontend/src/components/store/StoreView.tsx`, `HubSearch.tsx`, `HubRow.tsx`, `Downloads.tsx` | one component, `embedded` prop for the overlay |
@@ -493,10 +542,14 @@ new field is simply absent on an older blob. No field changes type.
 
 **v1** — sidebar view + overlay, search and paste-a-link, quant list with placement and a
 recommended quant, resumable verified download with pause, queue, downloads rows, landing
-in the scanned folder, recommendations for the measured tier, GGUF only, no token.
+in the scanned folder, GGUF only, no token. Shipped.
+
+**v1.1** — the recommendation table for the measured tier, the mixture row in its own
+group, the ternary pick marked as needing the PrismML build, and "Show all tiers"
+(§7.3a). Shipped in 0.9.0.
 
 **v2** — the token for gated repos, "already on disk" matching across LM Studio folders,
-the CPU-tier and mixture rows of the recommendation table in the store's default view.
+the CPU-tier rows of the table, and multi-file (split) GGUFs so the 96 GB+ pick can join.
 
 **v3** — MLX snapshots for Apple silicon (same engine, whole-tree layout: `config.json`,
 tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "update
@@ -615,8 +668,30 @@ absent from the picker. The picker now reads KiChat's folder beside its own (§2
 above); the Go side did not change, because the folder was never the lie — the one-folder
 assumption in the picker was.
 
-Not built, and still design: the remote GGUF header probe (`ProbeGGUFBytes`, §4), the
-recommendation table (§7), §2's other two doors (Settings' empty folder list, and the chat
-picker's overlay bound to one backend and folder), and the search field's accepting of
-`hf.co/org/repo`, a `/blob/main/…` URL or `org/repo/file.gguf` — today it is a plain query
+Built since: the recommendation table (§7). It reads one tree per row and nothing is
+cached — two or three requests for a shelf drawn on the store's first screen, not on a
+keystroke — and it resolved its own rows against the Hub when it was written, which is
+what made the repository names honest: `Qwen/…-GGUF` answers `401` to an anonymous tree
+call, so the picks name the `unsloth` mirrors wherever the Qwen org is gated, and
+`gpt-oss-20b` names `ggml-org`'s MXFP4 file because `openai/gpt-oss-20b` publishes no
+GGUF at all.
+
+Three things the table does **not** do, and says so rather than implying otherwise:
+
+- **No header probe.** §4's remote `ProbeGGUFBytes` is still unbuilt, so a row's
+  placement is decided by the files' sizes — the model and its projector — and the table's
+  `Kind`: a mixture over the card is known to be a mixture because the table says so, not
+  because the file was read. The
+  suggested `--n-cpu-moe` layer count therefore comes from the model panel after install,
+  not from the shelf.
+- **No system-RAM verdict.** The row states how much would leave the card and stops
+  there, because the app still reads no RAM figure.
+- **No trace event for a vanished row.** A pattern that matches nothing is dropped
+  silently; recording it needs a new allowlisted event in `internal/trace`, which is a
+  change of its own.
+
+Not built, and still design: the remote GGUF header probe (`ProbeGGUFBytes`, §4), §2's
+other two doors (Settings' empty folder list, and the chat picker's overlay bound to one
+backend and folder), and the search field's accepting of `hf.co/org/repo`, a
+`/blob/main/…` URL or `org/repo/file.gguf` — today it is a plain query
 string.

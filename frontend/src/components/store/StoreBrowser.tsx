@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { App, formatBytes, formatNumber, timeAgo, type hub } from '../../lib/api'
+import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
+
+/**
+ * How a placement reads. The bridge sends the token, the dictionary owns the sentence —
+ * the same split as a download's state.
+ */
+const placementKeys: Record<string, MessageKey> = {
+  fits: 'hub.placement.fits',
+  cpu: 'hub.placement.cpu',
+  'experts-ram': 'hub.placement.experts-ram',
+  unchecked: 'hub.placement.unchecked',
+}
 
 /**
  * The browsing half of the model store: a search over Hugging Face's GGUF repositories,
@@ -12,6 +24,12 @@ import { errText, useStore } from '../../store'
  *
  * One component for both doors (documentation/STORE.md §2) rather than a view and a copy
  * of it inside an overlay: the two differ in their frame, not in what a search is.
+ *
+ * The shelf above the search box is the curated table (§7): the picks for the tier this
+ * machine's free device memory falls into, plus any mixture that outgrows it, which the
+ * bridge groups separately because its experts run from system RAM. Its rows install
+ * through the same `StartHubDownload` a search result uses, projector included, so a pick
+ * has no download path of its own.
  */
 export function StoreBrowser({
   onInstalled,
@@ -45,6 +63,12 @@ export function StoreBrowser({
   // cancelled by a faster answer for the second.
   const filesToken = useRef(0)
 
+  // The curated shelf. Read once when the store opens and again when the user asks for
+  // another tier — never on a keystroke, because every read costs one tree per row.
+  const [shelf, setShelf] = useState<hub.Shelf | null>(null)
+  const [shelfBusy, setShelfBusy] = useState(true)
+  const [showTiers, setShowTiers] = useState(false)
+
   const runSearch = useCallback(async (text: string) => {
     setSearching(true)
     try {
@@ -63,6 +87,68 @@ export function StoreBrowser({
   useEffect(() => {
     void runSearch('')
   }, [runSearch])
+
+  // Which card this is has one answer, and the runtime panel already computes it: the
+  // shelf is handed the measured free device memory rather than probing for it a second
+  // way. 0 means nothing was measured, and the shelf then asks for a runtime instead of
+  // inventing a tier (§7.2).
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const status = await App.GetRuntimeStatus()
+        const answer = await App.HubRecommendations(status.deviceFreeBytes)
+        if (!cancelled) setShelf(answer)
+      } catch (err) {
+        if (!cancelled) useStore.getState().toast('error', errText(err))
+      } finally {
+        if (!cancelled) setShelfBusy(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const loadTier = async (gb: number) => {
+    setShelfBusy(true)
+    try {
+      setShelf(await App.HubRecommendations(gb * 1024 ** 3))
+      setShowTiers(false)
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    } finally {
+      setShelfBusy(false)
+    }
+  }
+
+  // One click installs a vision pick's two halves. They queue as two rows with their own
+  // pause, because a projector is one more file and not part of the model (§8).
+  const installPick = async (pick: hub.Pick) => {
+    try {
+      await App.StartHubDownload({
+        repo: pick.repo,
+        revision: 'main',
+        path: pick.path,
+        targetDir: '',
+        size: pick.size,
+        digest: pick.digest,
+      })
+      if (pick.projectorPath !== '') {
+        await App.StartHubDownload({
+          repo: pick.repo,
+          revision: 'main',
+          path: pick.projectorPath,
+          targetDir: '',
+          size: pick.projectorSize,
+          digest: pick.projectorDigest,
+        })
+      }
+      await onInstalled()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }
 
   const search = (event: FormEvent) => {
     event.preventDefault()
@@ -105,6 +191,11 @@ export function StoreBrowser({
     }
   }
 
+  // How many rows the shelf really has. A measured tier where every tree call failed or
+  // every pattern has rotted is a shelf with nothing to show — and the answer to that is
+  // the reason line and the tier list, not a section that vanishes with the way out of it.
+  const picks = shelf === null ? 0 : shelf.groups.reduce((n, group) => n + group.rows.length, 0)
+
   return (
     <section className="flex min-w-0 flex-1 flex-col">
       <header className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
@@ -142,6 +233,100 @@ export function StoreBrowser({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+        {shelf !== null && (
+          <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[13px] font-semibold">
+                {/* A count of zero picks is a number the app cannot stand behind,
+                    whether nothing was measured or nothing could be checked. */}
+                {shelf.measured && picks > 0
+                  ? t('hub.recommendedFor', { count: picks })
+                  : t('hub.startHere')}
+              </h2>
+              <div className="flex items-center gap-2">
+                {shelf.measured && shelf.minVram > 0 && (
+                  <span className="faint text-[11px]">{t('hub.tierLabel', { gb: shelf.minVram })}</span>
+                )}
+                <button type="button" className="btn btn-sm" onClick={() => setShowTiers(!showTiers)}>
+                  {showTiers ? t('hub.hideTiers') : t('hub.showAllTiers')}
+                </button>
+              </div>
+            </div>
+
+            {!shelf.measured && <p className="faint mt-1 text-[12px]">{t('hub.needRuntime')}</p>}
+            {shelf.measured && picks === 0 && (
+              <p className="faint mt-1 text-[12px]">{t('hub.noPicks')}</p>
+            )}
+
+            {showTiers && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {shelf.tiers.map((gb) => (
+                  <button key={gb} type="button" className="btn btn-sm" onClick={() => void loadTier(gb)}>
+                    {t('hub.tierLabel', { gb })}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {shelfBusy && <p className="faint mt-2 text-[12px]">{t('common.loading')}</p>}
+
+            {shelf.groups.map((group) => (
+              <div key={group.kind} className="mt-3">
+                {group.kind === 'mixture' && (
+                  <h3 className="faint mb-1 text-[10px] tracking-wide uppercase">
+                    {t('hub.tierMixture')}
+                  </h3>
+                )}
+                <ul className="space-y-1">
+                  {group.rows.map((pick) => (
+                    <li key={pick.id} className="card px-3 py-2">
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="mono truncate text-[12px]" title={`${pick.repo}/${pick.path}`}>
+                            {pick.name}
+                          </div>
+                          <div className="faint mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span>{formatBytes(pick.size)}</span>
+                            <span>·</span>
+                            <span>
+                              {t(placementKeys[pick.placement] ?? 'hub.placement.unchecked', {
+                                ram: formatBytes(pick.inRamBytes),
+                              })}
+                            </span>
+                            {pick.projectorPath !== '' && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.projectorIncluded')}</span>
+                              </>
+                            )}
+                          </div>
+                          {/* The table's Why values are i18n keys (hub.why.*); the bridge
+                              ships the key itself, which is what keeps the reason in
+                              three languages rather than one. */}
+                          <p className="faint mt-1 text-[11px]">{t(pick.why as MessageKey)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm shrink-0"
+                          onClick={() => void installPick(pick)}
+                        >
+                          {t('hub.install')}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+
+            {/* With no rows shown, the reason line above already says the shelf is empty;
+                this one is about the rows that are there. */}
+            {shelf.incomplete && picks > 0 && (
+              <p className="faint mt-2 text-[11px]">{t('hub.incomplete')}</p>
+            )}
+          </section>
+        )}
+
         <div className="grid grid-cols-1 gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <div>
             <h2 className="faint mb-1 text-[10px] tracking-wide uppercase">

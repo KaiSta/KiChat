@@ -100,6 +100,8 @@ export function GetUpscalerInstall():Promise<main.UpscalerInstall>;
 
 export function GetUpscalerStatus():Promise<tools.UpscalerStatus>;
 
+export function HubRecommendations(arg1:number):Promise<main.HubShelf>;
+
 export function HubRepoFiles(arg1:string,arg2:string):Promise<Array<main.HubFile>>;
 
 export function HubSearch(arg1:string,arg2:string,arg3:number):Promise<Array<main.HubRepo>>;

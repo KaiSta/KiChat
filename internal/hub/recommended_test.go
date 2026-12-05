@@ -1,0 +1,382 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"path"
+	"strings"
+	"testing"
+)
+
+// fakeTree serves one repository's file list, and fails the test if the table resolves a
+// repository it was not given.
+type fakeTree struct {
+	t      *testing.T
+	files  map[string][]File
+	asked  []string
+	failOn map[string]error
+}
+
+func (f *fakeTree) Tree(_ context.Context, repo, revision string) ([]File, error) {
+	if revision != "main" {
+		f.t.Errorf("resolved %s at revision %q, want main", repo, revision)
+	}
+	f.asked = append(f.asked, repo)
+	if err, ok := f.failOn[repo]; ok {
+		return nil, err
+	}
+	files, ok := f.files[repo]
+	if !ok {
+		f.t.Fatalf("the table asked for %s, which the fixture does not know", repo)
+	}
+	return files, nil
+}
+
+// gguf is one fixture file. The sizes are the real ones from the Hub's tree, so the
+// placement arithmetic is exercised on the numbers the rows were written against.
+func gguf(path string, size int64) File {
+	return File{Path: path, Size: size, Digest: "sha256:" + strings.Repeat("0", 64)}
+}
+
+func TestTierForIsTheLargestFloorThatFits(t *testing.T) {
+	cases := []struct {
+		name string
+		free int64
+		want int64
+	}{
+		{name: "nothing measured", free: 0, want: 0},
+		{name: "a negative answer is not a measurement", free: -1, want: 0},
+		{name: "below the smallest tier", free: 3 * GiB, want: 0},
+		{name: "exactly the floor", free: 4 * GiB, want: 4},
+		{name: "a 6 GB card is the 4 GB tier", free: 6 * GiB, want: 4},
+		{name: "an 8 GB card", free: 8 * GiB, want: 8},
+		{name: "a 10 GB card stays in 8", free: 10 * GiB, want: 8},
+		{name: "a 12 GB card", free: 12 * GiB, want: 12},
+		{name: "15 GB is still the 12 tier", free: 15 * GiB, want: 12},
+		{name: "16 GB", free: 16 * GiB, want: 16},
+		{name: "24 GB", free: 24 * GiB, want: 24},
+		{name: "40 GB has no 40 tier", free: 40 * GiB, want: 24},
+		{name: "48 GB", free: 48 * GiB, want: 48},
+		{name: "a 128 GB card is the top tier", free: 128 * GiB, want: 48},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TierFor(tc.free); got != tc.want {
+				t.Errorf("TierFor(%d) = %d, want %d", tc.free, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTierGigabytesIsEveryFloorOnce(t *testing.T) {
+	tiers := TierGigabytes()
+	if len(tiers) == 0 {
+		t.Fatal("no tiers: the table is empty")
+	}
+	for i := 1; i < len(tiers); i++ {
+		if tiers[i] <= tiers[i-1] {
+			t.Fatalf("tiers are not ascending and unique: %v", tiers)
+		}
+	}
+	for _, floor := range tiers {
+		if floor <= 0 {
+			t.Errorf("a tier floor of %d is not a card size", floor)
+		}
+	}
+}
+
+// TestRecommendationsForKeepsMixturesSeparateAndCarriesThemUp: the 12 GiB tier holds both
+// kinds, because a 22 GB mixture on a 12 GiB card is the case the store exists for. A
+// mixture is not a size, so it is offered above its floor too — a 16 GB card sees the A3B
+// whose experts leave the card — and never below it; a dense row is a size, so it stays on
+// the tier its floor names.
+func TestRecommendationsForKeepsMixturesSeparateAndCarriesThemUp(t *testing.T) {
+	var dense, mixture int
+	for _, rec := range RecommendationsFor(12 * GiB) {
+		switch rec.Kind {
+		case KindDense:
+			dense++
+		case KindMixture:
+			mixture++
+		}
+	}
+	if dense == 0 || mixture == 0 {
+		t.Fatalf("the 12 GiB tier should hold one of each, got %d dense and %d mixture", dense, mixture)
+	}
+
+	for _, free := range []int64{12 * GiB, 16 * GiB, 24 * GiB, 48 * GiB} {
+		tier := TierFor(free)
+		var ids []string
+		var carried bool
+		for _, rec := range RecommendationsFor(free) {
+			ids = append(ids, rec.ID)
+			if rec.ID == "qwen36-35b-a3b" {
+				carried = true
+			}
+			if rec.Kind == KindDense && rec.MinVRAM != tier {
+				t.Errorf("the %d GiB tier carried the dense %s from %d", tier, rec.ID, rec.MinVRAM)
+			}
+		}
+		if !carried {
+			t.Errorf("the mixture is missing from the %d GiB tier: %v", tier, ids)
+		}
+	}
+
+	// Below its floor it is not offered at all: a 4 GiB card has no room for either half
+	// of a 22 GB model.
+	for _, rec := range RecommendationsFor(4 * GiB) {
+		if rec.ID == "qwen36-35b-a3b" {
+			t.Error("the mixture was offered below its own floor")
+		}
+	}
+}
+
+func TestRecommendationsForWithoutAMeasurementIsEmptyAndNotNull(t *testing.T) {
+	recs := RecommendationsFor(0)
+	if recs == nil {
+		t.Fatal("no tier answered with a nil slice, which reaches the view as null")
+	}
+	if len(recs) != 0 {
+		t.Fatalf("a machine with nothing measured got %d picks", len(recs))
+	}
+}
+
+func TestRecommendedIsACopy(t *testing.T) {
+	first := Recommended()
+	if len(first) != len(recommended) {
+		t.Fatalf("Recommended returned %d rows, want %d", len(first), len(recommended))
+	}
+	first[0].Repo = "someone/else"
+	if recommended[0].Repo == "someone/else" {
+		t.Fatal("Recommended handed out the table itself")
+	}
+}
+
+func TestResolveMatchesThePatternAndFindsTheProjector(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"ornith-ai/Ornith-1.5-9B-GGUF": {
+			gguf("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000),
+			gguf("Ornith-1.5-9B-Q8_0.gguf", 9_790_000_000),
+			gguf("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000),
+			gguf("README.md", 0),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "ornith-9b-q8"), 12*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Path != "Ornith-1.5-9B-Q8_0.gguf" {
+		t.Errorf("path = %q, want the Q8_0 file", pick.Path)
+	}
+	if pick.Size != 9_790_000_000 {
+		t.Errorf("size = %d, want the tree's size", pick.Size)
+	}
+	if pick.Projector != "mmproj-Ornith-1.5-9B-BF16.gguf" {
+		t.Errorf("projector = %q", pick.Projector)
+	}
+	if pick.Placement != PlacementFits {
+		t.Errorf("placement = %q, want fits", pick.Placement)
+	}
+}
+
+func TestResolveLargestMatchWins(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"unsloth/Qwen3.5-4B-GGUF": {
+			gguf("Qwen3.5-4B-Q4_K_M.gguf", 2_740_000_000),
+			gguf("sub/Qwen3.5-4B-Q4_K_M.gguf", 3_000_000_000),
+			gguf("mmproj-BF16.gguf", 680_000_000),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Path != "sub/Qwen3.5-4B-Q4_K_M.gguf" {
+		t.Errorf("path = %q, want the larger of the two matches", pick.Path)
+	}
+}
+
+func TestResolvePrefersTheSmallestProjector(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"unsloth/Qwen3.5-4B-GGUF": {
+			gguf("Qwen3.5-4B-Q4_K_M.gguf", 2_740_000_000),
+			gguf("mmproj-F32.gguf", 1_330_000_000),
+			gguf("mmproj-F16.gguf", 670_000_000),
+			gguf("mmproj-BF16.gguf", 670_000_000),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	// BF16 and F16 are the same size, so the name breaks the tie.
+	if pick.ProjectorName != "mmproj-BF16.gguf" {
+		t.Errorf("projector = %q, want the smallest by name on a tie", pick.ProjectorName)
+	}
+}
+
+func TestResolveAMixtureOverTheCardKeepsItsExpertsInRAM(t *testing.T) {
+	const size = 22_130_000_000
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"unsloth/Qwen3.6-35B-A3B-GGUF": {
+			gguf("Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", size),
+			gguf("mmproj-BF16.gguf", 900_000_000),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "qwen36-35b-a3b"), 12*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Placement != PlacementExpertsRAM {
+		t.Fatalf("placement = %q, want experts-ram: a mixture twice the card still runs here", pick.Placement)
+	}
+	if pick.OnCard != 12*GiB-VRAMMargin {
+		t.Errorf("onCard = %d, want the usable card memory %d", pick.OnCard, 12*GiB-VRAMMargin)
+	}
+	// The split covers the projector too: it is a second file the pick installs.
+	if pick.OnCard+pick.InRAM != size+900_000_000 {
+		t.Errorf("onCard %d + inRAM %d != the model and its projector, %d bytes", pick.OnCard, pick.InRAM, size+900_000_000)
+	}
+}
+
+func TestResolveADenseModelOverTheCardIsCPULabelled(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"unsloth/Qwen3.8-27B-GGUF": {
+			gguf("Qwen3.8-27B-Q8_0.gguf", 29_050_000_000),
+			gguf("mmproj-BF16.gguf", 930_000_000),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "qwen38-27b-q8"), 16*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Placement != PlacementCPU {
+		t.Errorf("placement = %q, want cpu — labelled, not hidden", pick.Placement)
+	}
+	if pick.OnCard != 0 || pick.InRAM != 29_050_000_000+930_000_000 {
+		t.Errorf("a dense model over the card put %d on it and %d in RAM", pick.OnCard, pick.InRAM)
+	}
+}
+
+func TestResolveWithoutAMeasurementClaimsNothing(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"XHToken/Spark-X2.5-4B-GGUF": {gguf("Spark-X2.5-4B-Q4_K_M.gguf", 2_740_000_000)},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "spark-x25-4b"), 0)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Placement != PlacementUnchecked {
+		t.Errorf("placement = %q, want unchecked", pick.Placement)
+	}
+	if pick.OnCard != 0 || pick.InRAM != 0 {
+		t.Errorf("an unchecked pick claimed a split: %d / %d", pick.OnCard, pick.InRAM)
+	}
+}
+
+// TestResolveCountsTheProjectorAgainstTheCard: the projector is a second file, and the
+// card has to hold both. 9.79 GB of Q8 weights plus their 0.92 GB projector is 10.71 GB
+// against the ~7.5 GB an 8 GiB card leaves after the margin, so the row may not say "fits"
+// on the strength of the weights alone.
+func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
+	const (
+		weights   = int64(9_790_000_000)
+		projector = int64(920_000_000)
+	)
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"ornith-ai/Ornith-1.5-9B-GGUF": {
+			gguf("Ornith-1.5-9B-Q8_0.gguf", weights),
+			gguf("mmproj-Ornith-1.5-9B-BF16.gguf", projector),
+		},
+	}}
+	pick, err := Resolve(context.Background(), lister, row(t, "ornith-9b-q8"), 8*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Size != weights {
+		t.Fatalf("size = %d, want the weights alone; the projector has its own fields", pick.Size)
+	}
+	if pick.ProjectorSize != projector {
+		t.Fatalf("projector = %d bytes, want %d", pick.ProjectorSize, projector)
+	}
+	if pick.OnCard+pick.InRAM != weights+projector {
+		t.Errorf("the split covers %d bytes, want the model and its projector %d", pick.OnCard+pick.InRAM, weights+projector)
+	}
+	if pick.Placement != PlacementCPU {
+		t.Errorf("placement = %q, want cpu: the projector is what pushes it over", pick.Placement)
+	}
+}
+
+func TestResolveAPatternThatMatchesNothingIsNoMatch(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"XHToken/Spark-X2.5-4B-GGUF": {gguf("Spark-X2.5-4B-Q8_0.gguf", 4_500_000_000)},
+	}}
+	_, err := Resolve(context.Background(), lister, row(t, "spark-x25-4b"), 6*GiB)
+	if !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("Resolve = %v, want ErrNoMatch so the row is dropped", err)
+	}
+}
+
+func TestResolveAVisionPickWithoutAProjectorIsNoMatch(t *testing.T) {
+	lister := &fakeTree{t: t, files: map[string][]File{
+		"ornith-ai/Ornith-1.5-9B-GGUF": {gguf("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000)},
+	}}
+	_, err := Resolve(context.Background(), lister, row(t, "ornith-9b"), 8*GiB)
+	if !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("Resolve = %v, want ErrNoMatch: half a vision model is not a pick", err)
+	}
+}
+
+func TestResolvePassesARepositoryErrorThrough(t *testing.T) {
+	boom := errors.New("the Hub is rate-limiting")
+	repo := row(t, "qwen35-4b").Repo
+	lister := &fakeTree{t: t, failOn: map[string]error{repo: boom}, files: map[string][]File{repo: nil}}
+	if _, err := Resolve(context.Background(), lister, row(t, "qwen35-4b"), 6*GiB); !errors.Is(err, boom) {
+		t.Fatalf("Resolve = %v, want the tree's error rather than a hidden row", err)
+	}
+}
+
+// TestEveryRowIsShapedLikeItsComment pins what the table promises: a resolvable pattern,
+// a reason, a version, a tier and a unique id. A row that fails this is a row nobody can
+// draw.
+func TestEveryRowIsShapedLikeItsComment(t *testing.T) {
+	seen := map[string]bool{}
+	for _, rec := range recommended {
+		if rec.ID == "" || rec.Repo == "" || rec.Pattern == "" || rec.Why == "" || rec.Since == "" {
+			t.Errorf("row %+v is missing a field", rec)
+		}
+		if seen[rec.ID] {
+			t.Errorf("two rows share the id %q", rec.ID)
+		}
+		seen[rec.ID] = true
+		if _, err := path.Match(rec.Pattern, "anything"); err != nil {
+			t.Errorf("%s has a malformed pattern %q: %v", rec.ID, rec.Pattern, err)
+		}
+		if rec.MinVRAM <= 0 {
+			t.Errorf("%s has no tier floor", rec.ID)
+		}
+		switch rec.Kind {
+		case KindDense, KindMixture:
+		default:
+			t.Errorf("%s has the unknown kind %q", rec.ID, rec.Kind)
+		}
+		for _, need := range rec.Needs {
+			if need != NeedProjector {
+				t.Errorf("%s needs %q, which no install can act on", rec.ID, need)
+			}
+		}
+	}
+}
+
+// row looks a table row up by id, so a test fails loudly when the table is edited out
+// from under it.
+func row(t *testing.T, id string) Recommendation {
+	t.Helper()
+	for _, rec := range recommended {
+		if rec.ID == id {
+			return rec
+		}
+	}
+	t.Fatalf("no recommendation with id %q", id)
+	return Recommendation{}
+}
