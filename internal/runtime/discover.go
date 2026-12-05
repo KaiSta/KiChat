@@ -219,11 +219,27 @@ func ScanModelFolder(dir string) (ModelFolderScan, error) {
 			if err != nil {
 				continue
 			}
+			// A split set is one model, listed once at its first shard — the file llama.cpp
+			// is given — and at the size of the whole set: a 35 GB quant that reads 23.66 GB
+			// is a figure a user would act on wrongly. The other shards are skipped, and so
+			// is a first shard whose siblings are not all there yet: both would offer a file
+			// that cannot load on its own.
+			size := fileInfo.Size()
+			if prefix, index, count, ok := SplitShard(name); ok {
+				if index != 1 {
+					continue
+				}
+				total, complete := ShardSetSize(current.dir, prefix, count)
+				if !complete {
+					continue
+				}
+				size = total
+			}
 			scan.Files = append(scan.Files, ModelFile{
 				Path:  full,
 				Name:  name,
 				Model: relativeModel(current.dir, base),
-				Size:  fileInfo.Size(),
+				Size:  size,
 			})
 			if len(scan.Files) >= ModelScanMaxFiles {
 				scan.Truncated = true

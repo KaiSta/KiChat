@@ -129,18 +129,24 @@ export function StoreBrowser({
     }
   }
 
-  // One click installs a vision pick's two halves. They queue as two rows with their own
-  // pause, because a projector is one more file and not part of the model (§8).
+  // One click installs every file a pick installs: the shards of a split set — each its
+  // own queue row, because the queue is per file — and the projector a vision pick brings
+  // as one more file (§8). A single-file pick is a one-entry list, so there is no second
+  // path to keep in step with this one.
   const installPick = async (pick: hub.Pick) => {
     try {
-      await App.StartHubDownload({
-        repo: pick.repo,
-        revision: 'main',
-        path: pick.path,
-        targetDir: '',
-        size: pick.size,
-        digest: pick.digest,
-      })
+      for (const file of pick.files) {
+        await App.StartHubDownload({
+          repo: pick.repo,
+          revision: 'main',
+          path: file.path,
+          // The read-from-disk shard follows the engram folder when one is set; every
+          // other file stays beside its siblings, which is where llama.cpp looks.
+          targetDir: file.lazy ? pick.engramDir : '',
+          size: file.size,
+          digest: file.digest,
+        })
+      }
       if (pick.projectorPath !== '') {
         await App.StartHubDownload({
           repo: pick.repo,
@@ -294,12 +300,28 @@ export function StoreBrowser({
                           </div>
                           <div className="faint mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
                             <span>{formatBytes(pick.size)}</span>
+                            {/* A split set is one pick and several downloads; the count is
+                                the only sign in the row that it takes more than one file. */}
+                            {pick.files.length > 1 && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.shardCount', { count: pick.files.length })}</span>
+                              </>
+                            )}
                             <span>·</span>
                             <span>
                               {t(placementKeys[pick.placement] ?? 'hub.placement.unchecked', {
                                 ram: formatBytes(pick.inRamBytes),
                               })}
                             </span>
+                            {/* The part llama.cpp reads per token instead of holding: what
+                                makes a 35 GB set fit a 24 GB machine. */}
+                            {pick.lazyBytes > 0 && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.lazyRead', { size: formatBytes(pick.lazyBytes) })}</span>
+                              </>
+                            )}
                             {pick.projectorPath !== '' && (
                               <>
                                 <span>·</span>

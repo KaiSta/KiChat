@@ -3817,6 +3817,12 @@ Available tools: {{tool_list}}`,
       // needs, 3.29 GB of experts go to system RAM — the case a 16 GB card is good at.
       { id: 'inkling-2-mini-16', repo: 'unsloth/Inkling-2-Mini-GGUF', path: 'Inkling-2-Mini-UD-Q4_K_M.gguf', name: 'Inkling-2-Mini-UD-Q4_K_M.gguf', size: 16610544608, digest: `sha256:${'8'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 13958643712, inRamBytes: 3291249056, why: 'hub.why.inkling', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-F16.gguf', projectorName: 'mmproj-F16.gguf', projectorSize: 639348160, projectorDigest: `sha256:${'7'.repeat(64)}` },
       { id: 'gpt-oss-20b', repo: 'ggml-org/gpt-oss-20b-GGUF', path: 'gpt-oss-20b-MXFP4.gguf', name: 'gpt-oss-20b-MXFP4.gguf', size: 12110000000, digest: `sha256:${'0'.repeat(64)}`, kind: 'mixture', placement: 'fits', onCardBytes: 12110000000, inRamBytes: 0, why: 'hub.why.speed', since: '0.9.0', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+      // A split set: 35.18 GB in two files, 11.52 GB of it an engram table read from disk
+      // per token, so what the machine holds is 24.56 GB — the figure placement uses.
+      { id: 'qwen4-35b-a3b', repo: 'unsloth/Qwen4-35B-A3B-GGUF', path: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf', name: 'Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf', size: 35184587040, lazyBytes: 11520258240, digest: `sha256:${'3'.repeat(64)}`, kind: 'mixture', placement: 'experts-ram', onCardBytes: 13958643712, inRamBytes: 10604968288, why: 'hub.why.qwen4', since: '0.9.1', needs: ['mmproj'], projectorPath: 'mmproj-F16.gguf', projectorName: 'mmproj-F16.gguf', projectorSize: 899283200, projectorDigest: `sha256:${'7'.repeat(64)}`, files: [
+        { path: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf', size: 23664328800, digest: `sha256:${'3'.repeat(64)}`, lazy: false },
+        { path: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf', size: 11520258240, digest: `sha256:${'4'.repeat(64)}`, lazy: true },
+      ] },
     ],
     24: [
       { id: 'qwen38-27b', repo: 'unsloth/Qwen3.8-27B-GGUF', path: 'Qwen3.8-27B-UD-Q4_K_M.gguf', name: 'Qwen3.8-27B-UD-Q4_K_M.gguf', size: 16560000000, digest: `sha256:${'f'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 16560000000, inRamBytes: 0, why: 'hub.why.allround', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'e'.repeat(64)}` },
@@ -3824,6 +3830,17 @@ Available tools: {{tool_list}}`,
       // card's 23 GiB usable, so it groups with the dense pick exactly as the Go shelf does.
       { id: 'inkling-2-mini', repo: 'unsloth/Inkling-2-Mini-GGUF', path: 'Inkling-2-Mini-UD-Q4_K_M.gguf', name: 'Inkling-2-Mini-UD-Q4_K_M.gguf', size: 16610544608, digest: `sha256:${'6'.repeat(64)}`, kind: 'mixture', placement: 'fits', onCardBytes: 17249892768, inRamBytes: 0, why: 'hub.why.inkling', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-F16.gguf', projectorName: 'mmproj-F16.gguf', projectorSize: 639348160, projectorDigest: `sha256:${'7'.repeat(64)}` },
     ],
+  }
+
+  // Every pick carries its files and its resident figure, as the Go bridge sends them: a
+  // single-file row is a one-entry list and holds everything it downloads. Normalised here
+  // rather than written out fifteen times.
+  for (const rows of Object.values(hubShelfRows)) {
+    for (const row of rows) {
+      row.files ??= [{ path: row.path, size: row.size, digest: row.digest, lazy: false }]
+      row.lazyBytes ??= 0
+      row.engramDir ??= ''
+    }
   }
 
   // One paused row, which is what a restart leaves a half-finished download in — and

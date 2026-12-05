@@ -799,6 +799,17 @@ word instead, because "not there" about a directory sends the reader looking for
 see. A detected file is never written back into the settings: an empty field has to keep meaning
 "the one beside the model" or a replaced quant would need the field cleared by hand.
 
+**A shard on another disk is named, the rest are found.** `--shard <path>` (an alias of
+`--ple`, PR #31185, from the release that added Qwen4) adds a file from outside the model's
+folder to a split set. llama.cpp already loads the siblings it finds beside `-m`, so the app
+passes no `--shard` at all for a set installed whole; it passes one per file that is not
+there, which is how Qwen4's 11.5 GB engram table can live on a faster disk while the weights
+stay in the models folder (STORE §13.1). `ManagedModel.Engram` pins a path the way `MMProj`
+does, and `Runtime.EngramDir` is where the store installs the lazy shard when it is set —
+empty means beside the model, and the derived path is the same repository layout under that
+folder. The flag goes just before the user's own arguments, like every other one, so a typed
+`--shard` still wins; paths may be on different drives.
+
 The folder is read, not guessed, and `MatchProjector`
 ([internal/runtime/discover.go:327](../internal/runtime/discover.go#L327)) answers `""` rather than
 picking:

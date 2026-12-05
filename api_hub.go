@@ -326,6 +326,19 @@ type HubPick struct {
 	// `unchecked`. The view looks both up in its own dictionary.
 	Kind      string `json:"kind"`
 	Placement string `json:"placement"`
+	// Files is every file the pick installs, in order: one for a single quant, the shards
+	// of a split set otherwise, first shard first. The view starts one download per entry,
+	// because the queue is per file and a set's progress is its files' (§6).
+	Files []HubPickFile `json:"files"`
+	// LazyBytes is the part of Size that llama.cpp reads from disk per token instead of
+	// holding, 0 for a row that is held whole. OnCardBytes and InRamBytes split what the
+	// machine does hold, never Size: a download figure would claim memory it never takes.
+	LazyBytes int64 `json:"lazyBytes"`
+	// EngramDir is where that lazy file is installed instead of beside its sibling —
+	// Runtime.EngramDir when it names a folder, "" for the store's own. The view passes
+	// it as the target of the lazy file only, because relocating the weights too would
+	// lose the sibling llama.cpp loads them from.
+	EngramDir string `json:"engramDir"`
 	// OnCardBytes and InRamBytes split what the pick installs — the model and, for a
 	// vision pick, its projector — because that is what the card has to hold. InRamBytes
 	// is 0 when everything fits, and both are 0 when nothing was measured.
@@ -349,6 +362,25 @@ type HubPick struct {
 	ProjectorName   string `json:"projectorName"`
 	ProjectorSize   int64  `json:"projectorSize"`
 	ProjectorDigest string `json:"projectorDigest"`
+}
+
+// HubPickFile is one file of a pick: what StartHubDownload takes.
+type HubPickFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+	// Lazy is the shard llama.cpp reads from disk per token instead of holding.
+	Lazy bool `json:"lazy"`
+}
+
+// hubPickFiles is Pick.Files as the bridge sends it: never nil, because the view maps
+// over it.
+func hubPickFiles(files []hub.PickFile) []HubPickFile {
+	out := make([]HubPickFile, 0, len(files))
+	for _, file := range files {
+		out = append(out, HubPickFile{Path: file.Path, Size: file.Size, Digest: file.Digest, Lazy: file.Lazy})
+	}
+	return out
 }
 
 // HubShelfGroup is one tier's rows of one kind: the dense picks, and — when a mixture is
@@ -421,7 +453,9 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 	// not against its card: a row can fit the card and still not run.
 	systemRAM := a.systemMemoryBytes()
 	shelf.SystemRamBytes = systemRAM
-	distribution := distributionFor(a.Settings()).ID
+	settings := a.Settings()
+	distribution := distributionFor(settings).ID
+	engramFolder := strings.TrimSpace(settings.Runtime.EngramDir)
 	recs := hub.RecommendationsFor(tierMemory)
 	dense := make([]HubPick, 0, len(recs))
 	mixture := make([]HubPick, 0, 1)
@@ -436,7 +470,13 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 			shelf.Incomplete = true
 			continue
 		}
-		row := mapHubPick(pick, distribution)
+		// Only a pick with a read-from-disk shard relocates a file; anything else is
+		// installed beside its siblings whatever this setting says.
+		engramDir := ""
+		if pick.LazyBytes > 0 {
+			engramDir = engramFolder
+		}
+		row := mapHubPick(pick, distribution, engramDir)
 		row.OverRam = hub.OverSystemRAM(pick.InRAM, systemRAM)
 		if pick.Placement == hub.PlacementExpertsRAM {
 			mixture = append(mixture, row)
@@ -477,7 +517,7 @@ func (a *App) systemMemoryBytes() int64 {
 //
 // The distribution is what makes a row installable or not, so the answer travels as a
 // reason on the row rather than as a field the view has to compare against every pick.
-func mapHubPick(pick hub.Pick, distribution string) HubPick {
+func mapHubPick(pick hub.Pick, distribution, engramDir string) HubPick {
 	return HubPick{
 		ID:              pick.ID,
 		Repo:            pick.Repo,
@@ -487,6 +527,9 @@ func mapHubPick(pick hub.Pick, distribution string) HubPick {
 		Digest:          pick.Digest,
 		Kind:            string(pick.Kind),
 		Placement:       string(pick.Placement),
+		Files:           hubPickFiles(pick.Files),
+		LazyBytes:       pick.LazyBytes,
+		EngramDir:       engramDir,
 		OnCardBytes:     pick.OnCard,
 		InRamBytes:      pick.InRAM,
 		Why:             pick.Why,

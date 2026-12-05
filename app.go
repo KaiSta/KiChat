@@ -704,6 +704,12 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	if err != nil {
 		return err
 	}
+	// The shard files llama.cpp has to be pointed at with `--shard`: a set installed whole
+	// needs none, and the engram table on another disk needs one.
+	shards, err := managedShards(mm, settings, a.hubDownloadDir())
+	if err != nil {
+		return err
+	}
 	// The expert placement belongs to the file, not to the entry: a count tuned for a
 	// 48-layer mixture is the wrong answer for a 32-layer one, and the chat's picker
 	// moves only the path. A file with no stored choice gets llama.cpp's own placement.
@@ -747,6 +753,7 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		Binary:         binary,
 		Model:          mm.ModelPath,
 		MMProj:         projector,
+		Shards:         shards,
 		Ctx:            mm.CtxSize,
 		FlashAttention: mm.FlashAttention,
 		CacheTypeK:     mm.CacheTypeK,
@@ -878,6 +885,57 @@ func (a *App) invalidateModels() {
 // keeps meaning "whatever is beside the model", so a projector replaced by another quant
 // — or a whole model folder moved with its projector — is picked up on the next start
 // without anyone clearing a stale path first.
+// managedShards names the shard files a start has to point llama.cpp at, `--shard`: the
+// ones that are not beside the model.
+//
+// llama.cpp loads a split set's other shards from the first shard's directory itself, so a
+// set installed whole needs nothing here. What it cannot find is a file kept elsewhere —
+// Qwen4's 11.5 GB engram table, installed into the engram folder when Runtime.EngramDir
+// names one — and naming it is what that folder is for. A typed path wins over the
+// derivation, the rule the projector already follows, and a path that is gone stops the
+// start here rather than after the weights have taken twenty seconds to load.
+func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot string) ([]string, error) {
+	model := strings.TrimSpace(mm.ModelPath)
+	if named := strings.TrimSpace(mm.Engram); named != "" {
+		info, err := os.Stat(named)
+		if err != nil {
+			return nil, uimsg.Errorf("runtime.shardMissing", named)
+		}
+		if info.IsDir() {
+			return nil, uimsg.Errorf("runtime.shardIsFolder", named)
+		}
+		return []string{named}, nil
+	}
+	prefix, index, count, ok := rt.SplitShard(filepath.Base(model))
+	if !ok || count < 2 {
+		return nil, nil
+	}
+	shards := make([]string, 0, count-1)
+	for i := 1; i <= count; i++ {
+		if i == index {
+			continue
+		}
+		name := rt.ShardName(prefix, i, count)
+		if _, err := os.Stat(filepath.Join(filepath.Dir(model), name)); err == nil {
+			continue
+		}
+		// The same repository layout under the engram folder, which is where the store
+		// installs that file when the setting names one. A model outside the store's own
+		// folder has no relative path to carry over, so it needs the typed path.
+		engramDir := strings.TrimSpace(settings.Runtime.EngramDir)
+		rel, relErr := filepath.Rel(modelsRoot, filepath.Dir(model))
+		if engramDir == "" || relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			return nil, uimsg.Errorf("runtime.shardMissing", name)
+		}
+		elsewhere := filepath.Join(engramDir, rel, name)
+		if _, err := os.Stat(elsewhere); err != nil {
+			return nil, uimsg.Errorf("runtime.shardMissing", elsewhere)
+		}
+		shards = append(shards, elsewhere)
+	}
+	return shards, nil
+}
+
 func managedProjector(mm config.ManagedModel) (string, error) {
 	if named := strings.TrimSpace(mm.MMProj); named != "" {
 		// Named but unusable. llama-server would load the whole language model first and

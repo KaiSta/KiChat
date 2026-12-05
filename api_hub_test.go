@@ -751,6 +751,65 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 	}
 }
 
+// TestHubRecommendationsCarriesEveryFileOfASplitSet: the view installs what Files holds,
+// so a set that crossed the bridge as one entry would download 23.66 GB of a 35.18 GB
+// model and stop — an install that looks finished and a model that cannot load.
+func TestHubRecommendationsCarriesEveryFileOfASplitSet(t *testing.T) {
+	const (
+		weights = int64(23_664_328_800)
+		engram  = int64(11_520_258_240)
+		project = int64(899_283_200)
+	)
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"unsloth/Qwen4-35B-A3B-GGUF": `[` +
+			hubTree("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", weights) + `,` +
+			hubTree("UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", engram) + `,` +
+			hubTree("mmproj-F16.gguf", project) + `]`,
+	})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	shelf, err := a.HubRecommendations(16*hub.GiB, 16*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	pick := shelfPick(t, shelf, "qwen4-35b-a3b")
+	if len(pick.Files) != 2 {
+		t.Fatalf("files = %+v, want both shards", pick.Files)
+	}
+	if pick.Path != pick.Files[0].Path {
+		t.Errorf("path = %q, want the first shard %q", pick.Path, pick.Files[0].Path)
+	}
+	if !pick.Files[1].Lazy || pick.Files[0].Lazy {
+		t.Errorf("files = %+v, want only the engram lazy", pick.Files)
+	}
+	if pick.Size != weights+engram {
+		t.Errorf("size = %d, want the set's %d", pick.Size, weights+engram)
+	}
+	if total := pick.OnCardBytes + pick.InRamBytes; total != weights+project {
+		t.Errorf("what the machine holds = %d, want %d: the engram is not memory", total, weights+project)
+	}
+	if pick.LazyBytes != engram {
+		t.Errorf("lazy = %d, want %d", pick.LazyBytes, engram)
+	}
+	// Nothing is relocated until a folder is named: with no setting, the lazy file lands
+	// beside its sibling like every other download.
+	if pick.EngramDir != "" {
+		t.Errorf("engramDir = %q with no folder set, want the store's own", pick.EngramDir)
+	}
+	a.settingsMu.Lock()
+	a.settings.Runtime.EngramDir = "/fast/engram"
+	a.settingsMu.Unlock()
+	shelf, err = a.HubRecommendations(16*hub.GiB, 16*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if got := shelfPick(t, shelf, "qwen4-35b-a3b").EngramDir; got != "/fast/engram" {
+		t.Errorf("engramDir = %q, want the folder the setting names", got)
+	}
+}
+
 // TestHubRecommendationsDropsARowWhosePatternIsGone: a re-uploaded file hides its row,
 // and nothing claims the shelf is incomplete — the table has no row left to check.
 func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
