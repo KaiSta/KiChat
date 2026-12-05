@@ -562,6 +562,25 @@ func projectorFor(files []File) (File, bool) {
 	return candidates[0], true
 }
 
+// OverSystemRAM reports whether a pick that has to keep inRAM bytes in system memory needs
+// more than a machine with systemRAM has.
+//
+// The split placementFor works out stays what it is — the card holds what it holds — so
+// this is a verdict beside it, not a third number: a mixture whose experts do not fit in
+// the machine's memory is not a fit however small the card's share is. Neither figure
+// measured is not a verdict, the same rule the placement follows: a row is not called
+// impossible on a machine that did not answer.
+//
+// The operating system's own share is not subtracted, because there is no measured figure
+// to subtract; a row that lands just under the total is possible rather than comfortable,
+// and the shelf says how much it needs beside how much there is rather than guessing.
+func OverSystemRAM(inRAM, systemRAM int64) bool {
+	if inRAM <= 0 || systemRAM <= 0 {
+		return false
+	}
+	return inRAM > systemRAM
+}
+
 // placementFor splits what a pick occupies between the card and system RAM.
 //
 // No measurement claims nothing (`unchecked`), which is the rule the panel already

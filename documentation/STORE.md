@@ -440,6 +440,13 @@ things this section left open:
   a row shows is the offload that buys a 32K window, which is the number a user has to be
   able to act on. A mixture only counts as fitting when weights + `KVReserve` fit, and a
   dense row is unchanged — it has nothing to offload and gets the CPU label instead.
+- **A spill bigger than the machine's memory is not a fit.** `OverSystemRAM` compares a
+  row's in-RAM figure with the physical memory the machine reports
+  (`runtime.SystemMemoryBytes`: `/proc/meminfo`, `hw.memsize`, `GlobalMemoryStatusEx`). The
+  split stays the card's — `HubPick.OverRam` is a verdict beside it, and the row quotes
+  both numbers so a user sees which limit was hit. Nothing measured is not a verdict, and
+  the operating system's own share is not subtracted: a row just under the total is
+  possible rather than comfortable, which the sentence is meant to convey.
 - **A projector is the smallest one in the repository.** Publishers that ship several
   spell them by precision alone (`mmproj-BF16`, `-F16`, `-F32`), so the smallest is BF16
   and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
