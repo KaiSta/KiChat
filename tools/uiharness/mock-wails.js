@@ -3790,9 +3790,10 @@ Available tools: {{tool_list}}`,
     ],
     8: [
       { id: 'ornith-9b', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q4_K_M.gguf', name: 'Ornith-1.5-9B-Q4_K_M.gguf', size: 5780000000, digest: `sha256:${'a'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 5780000000, inRamBytes: 0, why: 'hub.why.coding', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'b'.repeat(64)}` },
-      // 7.21 GB of weights and a 0.63 GB projector are 7.84 GB against the 7.52 GB an
-      // 8 GiB card leaves, so this row is labelled rather than claimed to fit.
-      { id: 'ternary-bonsai-27b', repo: 'prism-ml/Ternary-Bonsai-2-27B-gguf', path: 'Ternary-Bonsai-2-27B-PQ2_0.gguf', name: 'Ternary-Bonsai-2-27B-PQ2_0.gguf', size: 7210000000, digest: `sha256:${'c'.repeat(64)}`, kind: 'dense', placement: 'cpu', onCardBytes: 0, inRamBytes: 7840000000, why: 'hub.why.ternary', since: '0.9.0', needs: ['prism', 'mmproj'], projectorPath: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorName: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorSize: 630000000, projectorDigest: `sha256:${'d'.repeat(64)}` },
+      // 5.95 GB of weights and a 0.63 GB projector are 6.58 GB, inside the 7.52 GB an
+      // 8 GiB card leaves — the smaller PTQ1_0 quant is what makes this row fit the tier
+      // it is written for rather than read CPU only.
+      { id: 'ternary-bonsai-27b', repo: 'prism-ml/Ternary-Bonsai-2-27B-gguf', path: 'Ternary-Bonsai-2-27B-PTQ1_0.gguf', name: 'Ternary-Bonsai-2-27B-PTQ1_0.gguf', size: 5950000000, digest: `sha256:${'c'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 6580000000, inRamBytes: 0, why: 'hub.why.ternary', since: '0.9.0', needs: ['prism', 'mmproj'], projectorPath: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorName: 'Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf', projectorSize: 630000000, projectorDigest: `sha256:${'d'.repeat(64)}` },
     ],
     12: [
       { id: 'ornith-9b-q8', repo: 'ornith-ai/Ornith-1.5-9B-GGUF', path: 'Ornith-1.5-9B-Q8_0.gguf', name: 'Ornith-1.5-9B-Q8_0.gguf', size: 9790000000, digest: `sha256:${'4'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 9790000000, inRamBytes: 0, why: 'hub.why.lossless', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorName: 'mmproj-Ornith-1.5-9B-BF16.gguf', projectorSize: 920000000, projectorDigest: `sha256:${'5'.repeat(64)}` },

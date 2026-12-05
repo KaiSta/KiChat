@@ -153,15 +153,16 @@ var recommended = []Recommendation{
 		Since:   "0.9.0",
 	},
 	{
-		// A 27B in 7.2 GB, and the one row on the list a mainline build cannot load at
+		// A 27B in 6 GB, and the one row on the list a mainline build cannot load at
 		// all: ternary quants are the fork's private types (documentation/LLAMACPP.md §3,
-		// measured on the installed build). It sits at the 8 GiB tier because nothing
-		// smaller holds a 27B at all, and there the row is honest about the cost: its
-		// 7.21 GB of weights plus a 0.63 GB projector are 7.84 GB, past the 7.5 GB an
-		// 8 GiB card leaves, so it reads CPU only rather than Fits.
+		// measured on the installed build). It names the 5.95 GB `PTQ1_0` rather than the
+		// 7.21 GB `PQ2_0` so that it fits the card it is recommended for: weights and the
+		// 0.63 GB projector are 6.58 GB, inside the 7.5 GB an 8 GiB card leaves, where
+		// `PQ2_0` and its projector would be 7.84 GB. The 4 GiB tier below leaves 3 GiB
+		// usable, less than either quant, so the floor is 8.
 		ID:      "ternary-bonsai-27b",
 		Repo:    "prism-ml/Ternary-Bonsai-2-27B-gguf",
-		Pattern: "*Ternary-Bonsai-2-27B-PQ2_0.gguf",
+		Pattern: "*Ternary-Bonsai-2-27B-PTQ1_0.gguf",
 		MinVRAM: 8,
 		Kind:    KindDense,
 		Needs:   []string{NeedPrism, NeedProjector},
@@ -355,8 +356,9 @@ type Pick struct {
 	// Placement says what a row may claim about this machine; OnCard and InRAM split what
 	// the pick occupies between device and system memory (InRAM is 0 when everything
 	// fits). They cover the whole download — the model file plus the projector a vision
-	// pick brings — because a card that cannot hold both does not hold the pick: 7.21 GB
-	// of ternary weights and their 0.63 GB projector miss the 7.5 GB an 8 GiB card leaves.
+	// pick brings — because a card that cannot hold both does not hold the pick: a
+	// machine with 7 GiB free holds the ternary row's 5.95 GB of weights alone and not
+	// the 6.58 GB it installs with the projector.
 	Placement Placement
 	OnCard    int64
 	InRAM     int64
