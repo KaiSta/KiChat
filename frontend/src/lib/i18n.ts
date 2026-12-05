@@ -1740,7 +1740,9 @@ const de = {
   'hub.why.ternary': 'Ein 27B in 6 GB — ternär, nur mit dem PrismML-Build',
   'hub.incomplete': 'Nicht alle Vorschläge konnten gerade geprüft werden.',
   'hub.projectorIncluded': 'Projektor wird mitgeladen · zählt gegen die Karte',
-  'hub.why.vision': 'Bild lesen, Werkzeuge und 262k Kontext in einem 4B',
+  'hub.why.tiny': '1,1 GB und 256k Kontext: der Agent, der auf eine 4-GB-Karte passt',
+  'hub.why.video': 'Bilder und Video in 1,3 GB – die kleinste Bild-Wahl der Liste',
+  'hub.why.fitting': 'Das größte Modell, das noch auf eine 4-GB-Karte passt: 54,6 bei MCP-Atlas',
   'hub.why.agent': 'Der stärkere Text-Agent dieser Größe',
   'hub.why.coding': 'MIT, 262k Kontext, stärkster Programmierwert seiner Klasse',
   'hub.why.lossless': 'Dasselbe Modell nahezu verlustfrei',
@@ -1748,6 +1750,7 @@ const de = {
   'hub.why.compact': 'Ein 27B auf einem Fünftel der Größe, mit Bildern',
   'hub.why.speed': 'Derselbe Speicher für Tempo: 3,6B aktiv',
   'hub.why.allround': 'Der beste Allrounder: dicht, Bilder, 262k, Apache 2.0',
+  'hub.why.inkling': 'Ein 26B-Mix, 3,4B aktiv: Bilder und 1M Kontext',
   'hub.why.memory': 'Speicher in Quantisierung und Kontext statt in Größe',
 } as const
 
@@ -3428,7 +3431,9 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.ternary': 'a 27B in 6 GB — ternary, only with the PrismML build',
   'hub.incomplete': 'Not every pick could be checked just now.',
   'hub.projectorIncluded': 'projector included · counted against the card',
-  'hub.why.vision': 'vision, tool calling and a 262k window in a 4B',
+  'hub.why.tiny': '1.1 GB and 256k of context: the agent that fits a 4 GB card',
+  'hub.why.video': 'images and video in 1.3 GB — the smallest vision pick here',
+  'hub.why.fitting': 'the largest model that still fits a 4 GB card: 54.6 on MCP-Atlas',
   'hub.why.agent': 'the stronger text agent at this size',
   'hub.why.coding': 'MIT, 262k context, the strongest coding score in its class',
   'hub.why.lossless': 'the same model near-lossless',
@@ -3436,6 +3441,7 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.compact': 'a 27B at a fifth of the size, vision included',
   'hub.why.speed': 'the same memory spent on speed: 3.6B active',
   'hub.why.allround': 'the best all-round answer: dense, vision, 262k, Apache 2.0',
+  'hub.why.inkling': 'a 26B mixture, 3.4B active: vision and a 1M window',
   'hub.why.memory': 'memory into quantisation and context rather than size',
 }
 
@@ -4959,7 +4965,9 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.ternary': '27B 压缩到 6 GB —— 三值量化，仅 PrismML 构建可运行',
   'hub.incomplete': '刚才未能检查全部推荐。',
   'hub.projectorIncluded': '包含投影器 · 计入显存判断',
-  'hub.why.vision': '4B 模型也能读图、调用工具、262k 上下文',
+  'hub.why.tiny': '1.1 GB、256k 上下文：能装进 4 GB 显卡的智能体模型',
+  'hub.why.video': '1.3 GB 读图与视频——列表中最小的视觉选择',
+  'hub.why.fitting': '仍能装进 4 GB 显卡的最大模型：MCP-Atlas 54.6',
   'hub.why.agent': '这一尺寸下更强的文本智能体',
   'hub.why.coding': 'MIT 许可，262k 上下文，同类中最强的编程得分',
   'hub.why.lossless': '同一个模型，接近无损',
@@ -4967,6 +4975,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.compact': '五分之一的体积，27B，支持读图',
   'hub.why.speed': '同样的显存换速度：激活 3.6B',
   'hub.why.allround': '最全面的选择：稠密、读图、262k、Apache 2.0',
+  'hub.why.inkling': '26B 混合专家，激活 3.4B：读图与 1M 上下文',
   'hub.why.memory': '把显存用在量化和上下文上，而不是更大的模型',
 }
 

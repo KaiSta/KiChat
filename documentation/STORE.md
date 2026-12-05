@@ -315,26 +315,46 @@ store has to read it from Go to resolve a row. A curated row never bypasses the 
 it resolves to a repo and a pattern, and then the tree, the header probe, the placement
 labels and the installer are the same ones search results use.
 
-The *why* of each pick is an i18n key (`hub.why.vision`, `hub.why.speed`,
-`hub.why.license`), because a recommendation without a reason is an advert and because
+The *why* of each pick is an i18n key (`hub.why.tiny`, `hub.why.speed`,
+`hub.why.coding`), because a recommendation without a reason is an advert and because
 every user-facing string lives in `frontend/src/lib/i18n.ts` in three languages.
 
 ### 7.2 The tiers
 
 The starting point is the README's table ("Which local model fits your machine"), which is
-measured and dated **7 November 2026** and carries a reason per pick. As a Go table:
+measured and dated **5 December 2026** and carries a reason per pick. As a Go table:
 
-| Memory for the GPU | Pick (README, 7 Nov 2026) | Quant | Why |
+| Memory for the GPU | Pick (README, 5 Dec 2026) | Quant | Why |
 | --- | --- | --- | --- |
-| 4–6 GB | Qwen3.5-4B — 2.7 GB + 0.7 GB projector | `Q4_K_M` + `mmproj` | vision, tool calling, 262k window in a 4B |
-| 4–6 GB | Spark-X2.5-4B — text only | `Q4_K_M` | the stronger text agent at this size |
+| 4–6 GB | LFM3-1.7B — 1.1 GB, text only | `Q4_K_M` | the agent that fits a 4 GB card: 256k context |
+| 4–6 GB | LFM3-VL-2B — 1.1 GB + 0.2 GB projector | `Q4_K_M` + `mmproj` | images and video at 1.3 GB |
+| 4–6 GB | Spark-X2.5-4B — 2.6 GB file, text only | `Q4_K_M` | the largest pick that still fits a 4 GB card, and the 4B at the top of the range |
 | 8 GB | Ornith-1.5-9B — 5.6 GB + 0.9 GB | `Q4_K_M` + `mmproj` | MIT, 262k context, strongest coding score in class |
+| 8 GB | Spark-X2.6-4B — 3.5 GB, text only | `Q4_K_M` | the larger 4B, which only fits from 8 GB |
 | 12 GB | Ornith-1.5-9B — 9.6 GB + 0.9 GB | `Q8_0` + `mmproj` | same model near-lossless; `Q6_K` trades it for context |
 | 16 GB | Qwen3.8-27B GSQ-RCO — 11.8 GB + 0.9 GB | `IQ3_S` + `mmproj` | 27B at a fifth of the size, vision included |
 | 16 GB | gpt-oss-20b — 12 GB | `Q4_K_M`-class | the same memory spent on speed: 3.6B active |
+| 16 GB | Inkling 2 Mini — 17.3 GB, 13 GB on the card | `UD-Q4_K_M` + `mmproj` | 2 GB kept for the context window, 3.3 GB of experts in system RAM: a 26.4B on a 16 GB card |
 | 24 GB | Qwen3.8-27B — 17–19 GB | `Q4_K_M` | best all-round: dense, vision, 262k, Apache 2.0 |
+| 24 GB | Inkling 2 Mini — 17.3 GB + 0.6 GB projector | `UD-Q4_K_M` + `mmproj` | 26.4B mixture, 3.4B active: vision, 1M window, Apache 2.0 |
 | 48–64 GB | Qwen3.8-27B — 29 GB | `Q8_0` | memory into quantisation and context, not size |
 | 96 GB+ | Qwen3.8-Flash-Next — 93–120 GB | Q4 | 125B with 6B active; Qwen Community Licence |
+
+What the 4–6 GB rows changed on 5 December 2026: the tier led with Qwen3.5-4B — 2.7 GB of
+weights and a 0.7 GB projector, 3.4 GB against the 3.22 GB a 4 GiB card has usable, so the
+floor could not place the row that was written for it. LFM3-VL-2B installs 1.30 GB and reads
+video as well as images, and LFM3-1.7B is 1.10 GB and leads Qwen3.5-4B on the agentic half
+both vendors publish: 45.6 against 19.9 on LiveClaw, 71.4 against 55.1 on BFCL V4, 73.0
+against 38.2 on IFBench (LiquidAI's card benchmarks the two directly). What that trade cost
+is knowledge — GPQA Diamond 75.8 against 63.4 — and seven points of general vision, 73.0
+against 66.0; both are why Qwen3.5-4B was a 6 GB card's row rather than this tier's.
+
+Spark's row split in two in the same pass. The 2.6 refresh's `Q4_K_M` is 3.54 GB and upstream
+publishes no smaller quant, so at this floor it could only read *CPU only*, 322 MB past the
+usable figure. The 2.5 build is 2.60 GB, inside the floor's 3.22 GB with about 0.6 GB to
+spare, so it stays as the tier's large-but-fitting row; 2.6 moved up to the 8 GiB tier,
+whose 7.5 GB holds it with room for a long context. Without the split a 6 GB card — the top
+of the 4–6 GB range — would see no 4B at all, because floor 8 hides 2.6 from it.
 
 A mixture is the other way to spend 16 GB, and the store should say so on the 12–16 GB
 tiers: `Qwen/Qwen3.6-35B-A3B` at `Q4_K_M` is 20.4 GB with 3B active per token, and
@@ -342,13 +362,33 @@ llama.cpp holds the experts in system RAM while attention and the KV cache stay 
 card — reported at 28–35 tok/s on a 12–16 GB card with 32 GB of RAM
 (`documentation/LLAMACPP.md`).
 
-Which tier a machine gets is the **largest `MinVRAM` the cards' measured size reaches**
-(`TierMemory`): the total the launcher reports, or the free figure when it names devices
-without their size. Free memory is what each row's *placement* is measured against, never
-which rows exist — an idle 8 GiB card reports about 7.6 GiB free, so a rule that read the
-free figure put every card a tier down and never offered the row written for it. The row is
-then checked against that file's own header, so a pick that has changed shape upstream is
-caught by the same probe as everything else.
+A mixture can also fit a tier outright, and that is the 24 GiB tier's second row: Inkling 2
+Mini is 26.4B with 3.4B active per token, and its `UD-Q4_K_M` plus the 0.64 GB projector is
+17.25 GB, inside a 24 GiB card's 23 GiB usable. Grouping is by placement (§7.3a), so a
+mixture that fits sits with the tier's own picks instead of under the system-RAM heading
+and is dropped entirely one tier up, where it would fit on any card the tier serves.
+
+The same model has a row at 16 GiB, where it does **not** fit: 17.25 GB against 15 GiB
+usable leaves 3.29 GB of experts in system RAM, and that is the card a 26.4B with a 3.4B
+active path belongs to — it runs slowly rather than the card being told the class of model
+it can run is one that fits whole. Not 1.14 GB, which is only what overflows: a mixture
+keeps attention and its KV cache on the card, so the row holds 2 GiB back for a 32K window
+(`KVReserve`, the same ~62 KiB per token measurement `VRAMMargin` cites) and offloads
+experts until that fits. Weights that filled every usable byte would install and then fail
+to start, because there is nowhere to allocate the cache. It is a second literal rather
+than one carried row because the carry rule drops a mixture once it fits: a single row
+cannot answer both tiers.
+
+Which tier a machine gets is the **largest `MinVRAM` the cards' measured size reaches** —
+the total the launcher reports, or the free figure when it names devices without their
+size. A size within `TierTolerance` (256 MiB) of a floor reaches it, because a driver keeps
+a few MiB of the card: the measured reading of a 20 GB card is 20464 MiB, 16 MiB under its
+nominal figure, and compared exactly an 8 GiB card reporting 8188 MiB fell to the 4 GiB
+tier. Free memory decides each row's *placement*, never which rows exist: an idle 8 GiB
+card reports about 7.6 GiB free, so reading it for the tier put every card one down and
+never offered the row written for an 8 GiB card. The row is then checked against that
+file's own header, so a pick that has changed shape upstream is caught by the same probe as
+everything else.
 
 On a first run there is no launcher, so there is no device memory. Two rules, and neither
 guesses:
@@ -373,44 +413,54 @@ guesses:
 
 ### 7.3a What the code settled
 
-Building the table (`internal/hub/recommended.go`, `HubRecommendations`) answered four
+Building the table (`internal/hub/recommended.go`, `HubRecommendations`) answered the
 things this section left open:
 
 - **A tier is a floor, not a range.** `MinVRAM` is the smallest card a pick makes sense
   on, and a machine gets the largest floor its cards' size reaches — the reported total,
-  or the free figure when the launcher names devices without their size (`TierMemory`).
-  So a 6 GB card is the 4 GiB tier and a 10 GB card is the 8 GiB tier — resolving §15's
-  first question without a second table of ranges to keep in step with the README. What is
-  free decides placement, never the tier: a card with a model already loaded keeps its rows
-  and sees them labelled with the memory they would actually get (§4).
+  or the free figure when the launcher names devices without their size. So a 6 GB card is
+  the 4 GiB tier and a 10 GB card is the 8 GiB tier — resolving §15's first question
+  without a second table of ranges to keep in step with the README.
 - **A mixture over the card is its own group, and it carries up to bigger cards.** A dense
   row belongs to the tier its `MinVRAM` names and to no other; a mixture row is offered on
   every tier from its floor upward while its experts still have to leave the card
-  (`Recommendation.CarriesOver`). So a 16 GB card is offered the 22 GB A3B with 15 GiB on
-  the card and ~6.4 GB in system RAM, not only the 12 GB card below it — the row's floor is
-  the smallest card it makes sense on rather than the only one. Grouping happens after
+  (`Recommendation.CarriesOver`). So a 16 GB card is offered the 22 GB A3B with 13 GiB on
+  the card, ~9.1 GB of experts in system RAM and 2 GiB kept for the context window, not
+  only the 12 GB card below it — the row's floor is the smallest card it makes sense on
+  rather than the only one. Grouping happens after
   resolution, by placement: rows that fit (or a dense row that does not) form the tier's
   group, rows whose experts leave form a second group headed *Mixture · experts in system
   RAM*, and each of those rows states the in-RAM figure for *this* card. A carried row that
   fits entirely on a bigger card is dropped rather than moved into the dense group: the
   group is a claim about system RAM, and the tier's own picks spend that memory better (a
   24 GiB card gets Qwen3.8-27B at `Q4_K_M`, not a 35B whose experts stay on the card).
+- **A spilling mixture keeps its context window on the card.** `placementFor` gives a
+  mixture that does not fit `onCard = usable - KVReserve` (2 GiB), not every usable byte:
+  attention and the KV cache stay on the card while the experts leave, so the in-RAM figure
+  a row shows is the offload that buys a 32K window, which is the number a user has to be
+  able to act on. A mixture only counts as fitting when weights + `KVReserve` fit, and a
+  dense row is unchanged — it has nothing to offload and gets the CPU label instead.
 - **A projector is the smallest one in the repository.** Publishers that ship several
   spell them by precision alone (`mmproj-BF16`, `-F16`, `-F32`), so the smallest is BF16
   and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
   are found with `runtime.IsProjector`, the same token rule the folder scan uses. Its
   bytes count against the card: placement weighs the model and the projector together,
   because a card that cannot hold both does not hold the pick — a machine with 7 GiB free
-  holds the ternary row's 5.95 GB of weights alone and not the 6.58 GB it installs with
+  holds the ternary row's 5.99 GB of weights alone and not the 6.62 GB it installs with
   the projector, so that row reads *CPU only* there.
 - **A row names the quant that fits the tier it is written for.** The 8 GiB ternary row
-  took the smaller `PTQ1_0` (5.95 GB) rather than the larger `PQ2_0` (7.21 GB): with the
-  0.63 GB projector the pair is 6.58 GB, inside the 7.5 GB an 8 GiB card leaves, where
-  `PQ2_0` and its projector are 7.84 GB and would spend that tier on a CPU-only 27B.
+  took the smaller `PTQ1_0` (5.99 GB) rather than the larger `PQ2_0` (7.25 GB): with the
+  0.63 GB projector the pair is 6.62 GB, inside the 7.5 GB an 8 GiB card leaves, where
+  `PQ2_0` and its projector are 7.88 GB and would spend that tier on a CPU-only 27B.
   Moving the floor up instead was the other answer, and it loses the reason the row
   exists — a 27B fully on an 8 GB card; at 12 GiB it also competes with the near-lossless
   9B `Q8_0` that tier already offers. Both quant types need the fork, so the marking is
-  unchanged.
+  unchanged. **When no smaller quant exists the floor moves up, and the older build can keep
+  the floor it fits**: Spark-X2.6-4B's `Q4_K_M` is 3.54 GB in one file with nothing smaller
+  upstream, so a 4 GiB card could only read it *CPU only* and that row went to the 8 GiB
+  tier — while the 2.5 build, 2.60 GB, stays on the 4 GiB floor and is what gives a 6 GB card
+  a 4B at all. The live test walks every dense row against the real Hub and fails one whose
+  size does not fit its own floor.
 - **A row with a `Need` nothing can satisfy is not offered.** `Needs: ["mmproj"]` fails
   resolution when the repository has no projector, the same way a pattern that matches
   nothing fails: half a vision model is a 404 one step later.
@@ -465,7 +515,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | `HubSearch(query, sort, limit)` | repos: id, downloads, likes, lastModified, gated, tags |
 | `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector candidates |
 | `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
-| `HubRecommendations(freeVRAM, totalVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; the tier comes from `totalVRAM` and placement from `freeVRAM` (`hub.TierMemory`); returns the tier floors too, so the view can offer the others |
+| `HubRecommendations(freeVRAM, totalVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; the tier comes from `totalVRAM`, placement from `freeVRAM`; returns the tier floors too, so the view can offer the others |
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
 | `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it |
 | `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |

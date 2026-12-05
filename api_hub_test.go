@@ -408,8 +408,12 @@ func mixtureApp(t *testing.T) *App {
 			hubTree("Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf", 11_770_000_000) + `,` +
 			hubTree("mmproj-Qwen3.8-27B-BF16.gguf", 930_000_000) + `]`,
 		"ggml-org/gpt-oss-20b-GGUF": `[` + hubTree("gpt-oss-20b-MXFP4.gguf", 12_110_000_000) + `]`,
+		"unsloth/Inkling-2-Mini-GGUF": `[` +
+			hubTree("Inkling-2-Mini-UD-Q4_K_M.gguf", 16_610_544_608) + `,` +
+			hubTree("mmproj-F16.gguf", 639_348_160) + `]`,
 		"unsloth/Qwen3.8-27B-GGUF": `[` +
 			hubTree("Qwen3.8-27B-UD-Q4_K_M.gguf", 16_560_000_000) + `,` +
+			hubTree("Qwen3.8-27B-Q8_0.gguf", 29_050_000_000) + `,` +
 			hubTree("mmproj-Qwen3.8-27B-BF16.gguf", 930_000_000) + `]`,
 	})
 	t.Cleanup(srv.Close)
@@ -451,8 +455,8 @@ func TestHubRecommendationsSplitsTheMixtureTier(t *testing.T) {
 	if mo.Placement != "experts-ram" {
 		t.Errorf("placement = %q, want experts-ram: 22 GB of experts on a 12 GiB card still runs here", mo.Placement)
 	}
-	if want := 12*hub.GiB - hub.VRAMMargin; mo.OnCardBytes != want {
-		t.Errorf("onCard = %d, want %d", mo.OnCardBytes, want)
+	if want := 12*hub.GiB - hub.VRAMMargin - hub.KVReserve; mo.OnCardBytes != want {
+		t.Errorf("onCard = %d, want the weights that stay with the context room, %d", mo.OnCardBytes, want)
 	}
 	// The split covers the projector the row installs beside the model.
 	if mo.OnCardBytes+mo.InRamBytes != moSize+900_000_000 {
@@ -487,36 +491,77 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 	if dense.Kind != "dense" || len(dense.Rows) != 2 {
 		t.Fatalf("first group = %s, want the tier's two dense picks", hubJSON(t, dense))
 	}
-	if mixture.Kind != "mixture" || len(mixture.Rows) != 1 || mixture.Rows[0].ID != "qwen36-35b-a3b" {
-		t.Fatalf("second group = %s, want the carried mixture", hubJSON(t, mixture))
+	if mixture.Kind != "mixture" || len(mixture.Rows) != 2 {
+		t.Fatalf("second group = %s, want the carried A3B and the 16 GiB Inkling", hubJSON(t, mixture))
 	}
-	mo := mixture.Rows[0]
+	mo := shelfPick(t, shelf, "qwen36-35b-a3b")
 	if mo.Placement != "experts-ram" {
 		t.Errorf("placement = %q, want experts-ram on a 16 GiB card too", mo.Placement)
 	}
-	if want := 16*hub.GiB - hub.VRAMMargin; mo.OnCardBytes != want {
-		t.Errorf("onCard = %d, want %d", mo.OnCardBytes, want)
+	if want := 16*hub.GiB - hub.VRAMMargin - hub.KVReserve; mo.OnCardBytes != want {
+		t.Errorf("onCard = %d, want the weights that stay with the context room, %d", mo.OnCardBytes, want)
 	}
 	if mo.InRamBytes <= 0 || mo.OnCardBytes+mo.InRamBytes != moSize+900_000_000 {
 		t.Errorf("carried row split %d+%d, want the model and its projector, %d, with a real in-RAM figure", mo.OnCardBytes, mo.InRamBytes, moSize+900_000_000)
 	}
+
+	// A 26.4B mixture is what a 16 GB card is for, but its weights may not fill the card:
+	// attention and the KV cache stay there, so 2 GiB of the usable figure is kept back and
+	// the rest of the model — 3.29 GB — is what has to go to system RAM.
+	ink := shelfPick(t, shelf, "inkling-2-mini-16")
+	if ink.Placement != "experts-ram" {
+		t.Errorf("placement = %q, want experts-ram: 17.25 GB cannot share 16 GiB with a window", ink.Placement)
+	}
+	if want := 16*hub.GiB - hub.VRAMMargin - hub.KVReserve; ink.OnCardBytes != want {
+		t.Errorf("onCard = %d, want the usable card memory less the context room %d", ink.OnCardBytes, want)
+	}
+	if gap := 16*hub.GiB - ink.OnCardBytes; gap < hub.VRAMMargin+hub.KVReserve {
+		t.Errorf("the card keeps %d bytes free, want the margin and a 32K window, %d", gap, hub.VRAMMargin+hub.KVReserve)
+	}
+	if want := int64(17_249_892_768) - (16*hub.GiB - hub.VRAMMargin - hub.KVReserve); ink.InRamBytes != want {
+		t.Errorf("inRAM = %d, want the 3.29 GB that has to leave for that room, %d", ink.InRamBytes, want)
+	}
 }
 
-// TestHubRecommendationsDropsACarriedMixtureOnceItFits: a 24 GiB card holds all 22 GB, so
-// the row is not carried up as an overflow — its group is a heading about system RAM, and
-// the tier's own pick spends that memory better.
+// TestHubRecommendationsDropsACarriedMixtureOnceItFits: the mixture group is a heading
+// about system RAM, so a row the card holds *with* its context window is dropped rather
+// than carried up as an overflow. A card that holds it only by leaving no room for the
+// window still carries it, with the residue stated.
 func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	a := mixtureApp(t)
 
+	// 24 GiB holds the A3B's 22 GB of weights and projector but not beside a 2 GiB window:
+	// 0.48 GB of experts still has to leave, so the row is carried with that figure.
 	shelf, err := a.HubRecommendations(24*hub.GiB, 24*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
-	if len(shelf.Groups) != 1 || shelf.Groups[0].Kind != "dense" {
-		t.Fatalf("groups = %s, want the dense pick alone", hubJSON(t, shelf))
+	if len(shelf.Groups) != 2 || shelf.Groups[0].Kind != "dense" || shelf.Groups[1].Kind != "mixture" {
+		t.Fatalf("groups = %s, want the tier's picks and the residue of the A3B", hubJSON(t, shelf))
 	}
-	if len(shelf.Groups[0].Rows) != 1 || shelf.Groups[0].Rows[0].ID != "qwen38-27b" {
-		t.Fatalf("rows = %s, want the 24 GiB tier's own pick", hubJSON(t, shelf))
+	var ids []string
+	for _, row := range shelf.Groups[0].Rows {
+		ids = append(ids, row.ID)
+	}
+	if got, want := strings.Join(ids, ","), "qwen38-27b,inkling-2-mini"; got != want {
+		t.Fatalf("dense rows = %q, want the tier's own two picks", got)
+	}
+	mo := shelfPick(t, shelf, "qwen36-35b-a3b")
+	if want := int64(23_030_000_000) - (24*hub.GiB - hub.VRAMMargin - hub.KVReserve); mo.Placement != "experts-ram" || mo.InRamBytes != want {
+		t.Errorf("carried A3B = %q with %d bytes in RAM, want experts-ram with the %d the window will not leave it", mo.Placement, mo.InRamBytes, want)
+	}
+
+	// 48 GiB holds every mixture with room for the window, so none is carried: a group of
+	// rows with nothing in system RAM would be a heading that lies.
+	wide, err := a.HubRecommendations(48*hub.GiB, 48*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if len(wide.Groups) != 1 || wide.Groups[0].Kind != "dense" {
+		t.Fatalf("groups = %s, want the tier's own pick and no system-RAM heading", hubJSON(t, wide))
+	}
+	if rows := wide.Groups[0].Rows; len(rows) != 1 || rows[0].ID != "qwen38-27b-q8" {
+		t.Fatalf("48 GiB rows = %s, want only the Q8 pick", hubJSON(t, wide))
 	}
 }
 
@@ -530,9 +575,11 @@ func TestHubRecommendationsPlacesACardByItsSize(t *testing.T) {
 		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
 			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
 			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
-		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
-			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
-			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": `[` +
+			hubTree("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", 5_993_834_848) + `,` +
+			hubTree("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", 629_246_976) + `]`,
+		"XHToken/Spark-X2.6-4B-GGUF": `[` +
+			hubTree("Spark-X2.6-4B-Q4_K_M.gguf", 3_543_441_312) + `]`,
 	})
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
@@ -548,12 +595,67 @@ func TestHubRecommendationsPlacesACardByItsSize(t *testing.T) {
 	}
 	row := shelfPick(t, shelf, "ternary-bonsai-27b")
 	if row.Placement != "fits" {
-		t.Errorf("placement = %q, want fits: 6.58 GB against the 6.5 GiB free", row.Placement)
+		t.Errorf("placement = %q, want fits: 6.62 GB against the 6.5 GiB free", row.Placement)
 	}
-	// 5.95 GB of weights and the 0.63 GB projector, which is what has to fit.
-	if row.OnCardBytes+row.InRamBytes != 6_580_000_000 {
-		t.Errorf("the split covers %d bytes, want the model and its projector 6580000000", row.OnCardBytes+row.InRamBytes)
+	// 5.99 GB of weights and the 0.63 GB projector, which is what has to fit.
+	if row.OnCardBytes+row.InRamBytes != 6_623_081_824 {
+		t.Errorf("the split covers %d bytes, want the model and its projector 6623081824", row.OnCardBytes+row.InRamBytes)
 	}
+}
+
+// TestHubRecommendationsKeepsBothFallbacksHonest: a launcher that names its devices without
+// their size leaves the free figure as the only measurement, and the shelf then places the
+// machine as it did before the tier rule read the card. A card that reports a size but no
+// free memory is the other side: its tier is known and its rows claim no placement, because
+// nothing was measured for them to claim.
+func TestHubRecommendationsKeepsBothFallbacksHonest(t *testing.T) {
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{
+		"LiquidAI/LFM3-1.7B-GGUF": `[` +
+			hubTree("LFM3-1.7B-Q4_K_M.gguf", 1_099_627_808) + `]`,
+		"LiquidAI/LFM3-VL-2B-GGUF": `[` +
+			hubTree("LFM3-VL-2B-Q4_K_M.gguf", 1_099_627_808) + `,` +
+			hubTree("mmproj-LFM3-VL-2B-Q8_0.gguf", 203_031_872) + `]`,
+		"XHToken/Spark-X2.6-4B-GGUF": `[` +
+			hubTree("Spark-X2.6-4B-Q4_K_M.gguf", 3_543_441_312) + `]`,
+		"XHToken/Spark-X2.5-4B-GGUF": `[` +
+			hubTree("Spark-X2.5-4B-Q4_K_M.gguf", 2_600_224_352) + `]`,
+		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
+			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
+			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": `[` +
+			hubTree("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", 5_993_834_848) + `,` +
+			hubTree("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", 629_246_976) + `]`,
+	})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	t.Run("no card size, so free memory chooses the tier", func(t *testing.T) {
+		shelf, err := a.HubRecommendations(15<<29, 0) // 7.5 GiB free, no size reported
+		if err != nil {
+			t.Fatalf("HubRecommendations: %v", err)
+		}
+		if shelf.MinVRAM != 4 {
+			t.Fatalf("tier = %d, want 4: 7.5 GiB free and no card size", shelf.MinVRAM)
+		}
+		if got := shelfPick(t, shelf, "lfm3-1.7b").Placement; got != "fits" {
+			t.Errorf("placement = %q, want fits on the free memory that was reported", got)
+		}
+	})
+
+	t.Run("a card size and no free memory claims no placement", func(t *testing.T) {
+		shelf, err := a.HubRecommendations(0, 8*hub.GiB)
+		if err != nil {
+			t.Fatalf("HubRecommendations: %v", err)
+		}
+		if !shelf.Measured || shelf.MinVRAM != 8 {
+			t.Fatalf("measured = %v, tier = %d; want the 8 GiB tier from the size alone", shelf.Measured, shelf.MinVRAM)
+		}
+		row := shelfPick(t, shelf, "ternary-bonsai-27b")
+		if row.Placement != "unchecked" || row.OnCardBytes != 0 || row.InRamBytes != 0 {
+			t.Errorf("placement = %q, split %d+%d; want unchecked and no claim", row.Placement, row.OnCardBytes, row.InRamBytes)
+		}
+	})
 }
 
 // shelfPick looks a row up in the shelf, failing when the tier did not produce it.
@@ -579,9 +681,9 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
 			hubTree("Ornith-1.5-9B-Q4_K_M.gguf", 5_780_000_000) + `,` +
 			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
-		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
-			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
-			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": `[` +
+			hubTree("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", 5_993_834_848) + `,` +
+			hubTree("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", 629_246_976) + `]`,
 	})
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
@@ -617,11 +719,13 @@ func TestHubRecommendationsDropsARowWhosePatternIsGone(t *testing.T) {
 		"ornith-ai/Ornith-1.5-9B-GGUF": `[` +
 			hubTree("Ornith-1.5-9B-Q5_K_M.gguf", 6_640_000_000) + `,` +
 			hubTree("mmproj-Ornith-1.5-9B-BF16.gguf", 920_000_000) + `]`,
-		// The tier's other row, intact: this test is about the pattern that is gone, not
+		// The tier's other rows, intact: this test is about the pattern that is gone, not
 		// about a repository the fixture never mentioned.
-		"prism-ml/Ternary-Bonsai-2-27B-gguf": `[` +
-			hubTree("Ternary-Bonsai-2-27B-PTQ1_0.gguf", 5_950_000_000) + `,` +
-			hubTree("Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf", 630_000_000) + `]`,
+		"prism-ml/Ternary-Bonsai-2.5-27B-GGUF": `[` +
+			hubTree("Ternary-Bonsai-2.5-27B-PTQ1_0.gguf", 5_993_834_848) + `,` +
+			hubTree("Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf", 629_246_976) + `]`,
+		"XHToken/Spark-X2.6-4B-GGUF": `[` +
+			hubTree("Spark-X2.6-4B-Q4_K_M.gguf", 3_543_441_312) + `]`,
 	})
 	defer srv.Close()
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
@@ -696,8 +800,8 @@ func TestAStoreProjectorIsTheOneAStartWouldLoad(t *testing.T) {
 
 	// The other spelling: a publisher that ships one nameless projector per repo
 	// (`mmproj-BF16.gguf`, which is what unsloth's Qwen3.5-4B repository holds). Its name
-	// carries no model tokens, so the containment rule keeps it — which is what makes the
-	// 4B pick's vision work after install.
+	// carries no model tokens, so the containment rule keeps it — which is what makes any
+	// such repository's vision work after install.
 	const qwen = "unsloth/Qwen3.5-4B-GGUF"
 	qdir := t.TempDir()
 	qmodel, err := hub.TargetPath(qdir, qwen, "Qwen3.5-4B-Q4_K_M.gguf")
