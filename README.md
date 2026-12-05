@@ -79,16 +79,31 @@ and its free memory), so you can see whether it is really on the card. On unifie
 is bandwidth rather than capacity. CPU-only is a real option: a 4B at short context is usable on
 any laptop.
 
-KiChat does not download model weights yet — it lists the GGUFs already in your LM Studio folders,
-or wherever you point it. A curated catalogue is [on the roadmap](#roadmap).
+KiChat fetches the weights too. **Store** in the sidebar — and *Find models* in Settings →
+Backends, which opens the same store over the settings draft — searches Hugging Face's GGUF
+repositories and installs into the models folder the panel already scans, pausable and resumable
+at any point: the folder list, the projector pairing and the chat picker see the file like any
+other, and nothing records it a second time, because the folder is the truth.
+
+The shelf above the search box is that table, as code. It opens on the rows for *this* machine,
+taking the tier from the free device memory the launcher reports and reading each file's size from
+the repository rather than a number typed here; a row is a repository and a pattern, so a re-upload
+keeps the link and a file that has moved hides its row instead of offering a download that would
+404. A mixture larger than the card is offered anyway, in its own group with the system RAM it
+needs — the case this app is unusually good at running — and the one ternary pick shows *Needs
+PrismML* with its Install shut while the configured build is upstream's. With nothing measured it
+says so and offers **Show all tiers** rather than guessing. The list ships with the version
+instead of being fetched, so a newer KiChat recommends newer models. The 96 GB row is the one
+absent: those weights ship as split files, which the installer does not do yet.
 
 ## First run
 
 1. **Start a backend.** Run LM Studio or Ollama, or let KiChat fetch its own:
    **Settings → Backends → llama.cpp → Install runtime**, pick your accelerator (CUDA, ROCm,
-   Vulkan or CPU), choose a GGUF — [Which local model fits your
-   machine](#which-local-model-fits-your-machine) names one per memory tier — press **Start**.
-   KiChat downloads the build, starts `llama-server` on a free port and stops it with the app.
+   Vulkan or CPU), then press **Find models**: the store's shelf names a GGUF for this machine's
+   memory. Install it, press **Start**, and KiChat runs `llama-server` on a free port and stops it
+   with the app; [which local model fits your
+   machine](#which-local-model-fits-your-machine) has the reasoning behind each pick.
 2. **Pick a model and a prompt.** The dropdown lists everything each enabled backend offers; the
    preset row has *Research*, *Small local models*, *Code & engineering*, *Coding agent (project)*,
    *Neutral assistant* and *Empty*, all editable.
@@ -315,7 +330,8 @@ start; two quants of one projector, or a projector named for another model, is a
 
 No KiChat account, no telemetry, no analytics, no crash reporting. KiChat talks only to what you
 pointed it at — your backends, your search provider, a picture server that is not on this machine
-— and to GitHub when you install or update a llama.cpp build or download the Real-ESRGAN archive.
+— and to GitHub when you install or update a llama.cpp build or download the Real-ESRGAN archive,
+and to Hugging Face when you search the store or download a model from it.
 
 `kichat.db` is **encrypted**, not a plaintext SQLite file. The key lives in your OS keyring;
 `kichat.key` beside the database keeps a copy protected by a passphrase you choose in
@@ -409,10 +425,12 @@ ceiling and the rate-limit remainder really are readable from a live response.
 **Delivered:** chat, research, images (local and hosted), enlarging, coding — a project folder
 with approval-gated edits, a terminal, a Changes panel with undo, and the working tree in the
 prompt — the managed llama.cpp runtime with GPU offload, vision projectors, the free-tier budget
-machinery, an encrypted database and encrypted chat exports.
+machinery, an encrypted database and encrypted chat exports, and the model store: a Hugging Face
+search, resumable downloads, and the per-tier recommendation shelf.
 
-- **A curated model catalogue.** Pick your machine, or let KiChat read it, and get a recommended
-  GGUF with its window, GPU layers and sampler settings, downloaded and launched in one click.
+- **A recommended pick that also starts.** The shelf names the file and installs it; the window,
+  GPU layers and sampler settings are still set by hand in the model panel, and the store does
+  not launch what it downloads.
 - **Video generation.** Short clips from open video models, a sibling of the picture path with the
   same rules for parameters, progress and cancellation.
 - **More picture backends and operations.** ComfyUI, more hosted image APIs, then `img2img`,
@@ -438,6 +456,7 @@ and each one distinguishes what was observed from what is expected.
 | [`UPSCALING.md`](documentation/UPSCALING.md) | enlarging: the resampler, Real-ESRGAN, targets, the Enlarge panel |
 | [`ENCRYPTION.md`](documentation/ENCRYPTION.md) | the encrypted database: page encryption, the key and its recovery copy, the limits |
 | [`LLAMACPP.md`](documentation/LLAMACPP.md) | the llama.cpp provider and runtime, the CUDA/ROCm prerequisites, projectors, ternary models, multi-token prediction |
+| [`STORE.md`](documentation/STORE.md) | the model store: search and the models folder, the download queue, placement tiers and the recommendation table |
 | [`MLX.md`](documentation/MLX.md) | the MLX provider and the `mlx-lm` environment KiChat installs on Apple silicon |
 | [`GROQ.md`](documentation/GROQ.md) | the Groq backend: listings, refusals, ceilings, pacing |
 | [`NVIDIA.md`](documentation/NVIDIA.md) | the build.nvidia.com backend and its availability check |
