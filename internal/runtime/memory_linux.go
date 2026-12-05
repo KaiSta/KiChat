@@ -21,7 +21,9 @@ func systemMemoryBytes() int64 {
 //
 // Split out from the read so the shape is testable without depending on the machine the
 // suite runs on: the line is `MemTotal:       32768456 kB`, and the unit is part of the
-// contract rather than something to guess at.
+// contract rather than something to guess at. The two zero returns for a line without a
+// number are guards, not code paths — the kernel always writes one, and a malformed line
+// must not panic a bound call.
 func parseMemTotal(meminfo string) int64 {
 	for _, line := range strings.Split(meminfo, "\n") {
 		rest, ok := strings.CutPrefix(line, "MemTotal:")
