@@ -753,7 +753,8 @@ start that finds one passes `-ot per_layer_token_embd=CPU`. Without it, the row'
 a 16 GiB card plus an 11.5 GB table is a start that asks for more VRAM than the card has —
 on ROCm that stalls the desktop instead of failing cleanly. A user's own `-ot` naming that
 tensor wins, and asking the build for the lazy path itself (`--load-mode mmap --lazy-mode
-on`) is still left to its default.
+on`) is still left to its default. What the start does when the card cannot hold even the
+pinned model is the runtime's business: see the memory check in `documentation/LLAMACPP.md`.
 
 **Phasing.**
 

@@ -754,7 +754,7 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	// unknown argument stops the server rather than a report. A downloaded build is
 	// days old and always has it; a path in BinaryPath is of unknown age.
 	verboseTrace := strings.TrimSpace(settings.Runtime.BinaryPath) == ""
-	err = srv.Start(rt.Options{
+	opts := rt.Options{
 		Binary:         binary,
 		Model:          mm.ModelPath,
 		MMProj:         projector,
@@ -773,21 +773,61 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		Trace:          verboseTrace,
 		Parallel:       mm.Parallel,
 		Extra:          rt.SplitArgs(mm.ExtraArgs),
-	})
-	if err == nil {
-		// The server that just came up runs the launcher that is on disk now, which
-		// is what the panel's "restart the model" reminder is waiting for. A start
-		// that failed leaves the reminder in place: that model is still on the old
-		// build.
-		a.clearInstallCompleted()
-		// The catalogue and the providers' metadata describe the server that was
-		// running before this one, and llama.cpp's loaded window is chosen at start:
-		// switching from a model loaded at 16384 to one loaded at 4096 otherwise kept
-		// the old window, and the turn was budgeted against a size the new server
-		// refuses. Cheap here, and the alternative is a wrong number for 30 seconds.
-		a.invalidateModels()
 	}
-	return err
+	// The card is checked before the server is asked for it: a start that hands the driver
+	// more memory than the device has does not fail, it spills into system memory and takes
+	// the desktop with it.
+	if err := a.refuseOvercommittedCard(opts, settings); err != nil {
+		return err
+	}
+	if err := srv.Start(opts); err != nil {
+		return err
+	}
+	// The server that just came up runs the launcher that is on disk now, which
+	// is what the panel's "restart the model" reminder is waiting for. A start
+	// that failed leaves the reminder in place: that model is still on the old
+	// build.
+	a.clearInstallCompleted()
+	// The catalogue and the providers' metadata describe the server that was
+	// running before this one, and llama.cpp's loaded window is chosen at start:
+	// switching from a model loaded at 16384 to one loaded at 4096 otherwise kept
+	// the old window, and the turn was budgeted against a size the new server
+	// refuses. Cheap here, and the alternative is a wrong number for 30 seconds.
+	a.invalidateModels()
+	return nil
+}
+
+// refuseOvercommittedCard refuses a start that asks the device for more memory than it has.
+//
+// The figures are the ones that froze a 20 GB card: Qwen4's 24.5 GB of weights and projector
+// plus its 11.5 GB engram table is 36 GB, and the ROCm driver answers a request that size by
+// spilling into system memory instead of failing, which stalls the desktop. The sum is what
+// the start would place on the card — the table only when this start leaves it there — plus
+// the context window the store's own placement reserves beside the weights.
+//
+// Only a start that puts every layer on the card is refused: the fitting mode is supposed to
+// leave the rest of the model in system RAM, and refusing that would turn a slow start into
+// no start. A machine that reported no device is not a full card, and a failed reading is not
+// a reason to stop a start.
+func (a *App) refuseOvercommittedCard(opts rt.Options, settings config.Settings) error {
+	if opts.Offload != rt.OffloadAll {
+		return nil
+	}
+	status, err := a.GetRuntimeStatus()
+	if err != nil {
+		return nil
+	}
+	need := rt.CardBytes(opts.Model, opts.MMProj, a.hubDownloadDir(), settings.Runtime.EngramDir, opts.KeepsTableOnCPU()) + hub.KVReserve
+	if rt.DeviceShortfall(opts.Offload, need, status.DeviceFreeBytes, hub.VRAMMargin) == 0 {
+		return nil
+	}
+	return uimsg.Errorf("runtime.vramShort", gigabytes(need), gigabytes(status.DeviceFreeBytes))
+}
+
+// gigabytes is a byte count in the unit the panel shows a device's memory in, so the two
+// numbers in the refusal read as the same kind of figure.
+func gigabytes(n int64) string {
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 }
 
 // startManagedMLX starts the mlx_lm.server of one backend.
