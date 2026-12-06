@@ -80,6 +80,12 @@ and each surface polls `GetHubStatus` while it is mounted (`useHubQueue` in
 overlay is therefore free, and closing an overlay cancels nothing — measured by starting a
 download in the overlay and watching it advance in the view afterwards.
 
+The store opens on the models already in its folder: one row per model with its size and
+quant, and an **Uninstall** that asks once (naming the bytes it would delete) before it
+deletes. A shelf row or repository file whose bytes are already there says **Installed**
+in place of Install, because a second download of the same file is not an offer anyone
+wants (§6.4).
+
 Escape closes the overlay and, in the view, returns to the chat — the same handling the
 settings view already has.
 
@@ -263,6 +269,20 @@ On launch, any row still marked downloading becomes **paused**, with its byte co
 re-read from the file, because the database's number can be ahead of what reached the
 disk. That is what makes "quit during a 20 GB download" a shrug instead of a restart from
 zero.
+
+The installed list is not a table at all: `hub.InstalledModels` scans the store's folder
+(and the engram folder's counterpart of each quant folder) on every read, so a folder
+copied in by hand, a download that finished and a model installed before the list existed
+all appear the same way. An uninstall deletes exactly the files `runtime.ModelFiles`
+names for that model — every shard wherever it was installed, the projector included —
+and then removes the folders it left empty, up to the models root and the engram folder.
+The bridge accepts only a path that list already holds, so it cannot be asked to delete
+something by name.
+
+Both the installed list and a repository file row count a shard in either place a start
+would look for it — beside its siblings, or under the engram folder — so a Qwen4 set whose
+table was moved there reads installed instead of offering a second copy of it, and a set
+downloaded whole before the folder was set does not read as missing a file.
 
 ### 6.5 Where progress is visible
 

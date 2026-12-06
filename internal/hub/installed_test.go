@@ -1,0 +1,225 @@
+package hub
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// put writes a file of n bytes, creating its folders. The sizes here are what a test
+// asserts, and a real byte count is easier to trust than a struct literal.
+func put(t *testing.T, path string, n int) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, make([]byte, n), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// writeSplitSet writes the Qwen4 arrangement the store produces: shard 1 and the projector
+// beside each other in the models folder, shard 2 in the engram folder's copy of the same
+// quant folder. It returns every path it wrote, in the order the row should list them.
+func writeSplitSet(t *testing.T) (modelsRoot, engramDir string, files []string) {
+	t.Helper()
+	root := t.TempDir()
+	modelsRoot = filepath.Join(root, "models")
+	engramDir = filepath.Join(root, "engram")
+	quant := filepath.Join("unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M")
+	first := filepath.Join(modelsRoot, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf")
+	second := filepath.Join(engramDir, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf")
+	projector := filepath.Join(modelsRoot, "unsloth", "Qwen4-35B-A3B-GGUF", "mmproj-F16.gguf")
+	put(t, first, 8)
+	put(t, second, 4)
+	put(t, projector, 2)
+	return modelsRoot, engramDir, []string{first, second, projector}
+}
+
+// TestInstalledModelsIsOneRowAtTheSizeOfEveryFile: a set split across the two roots is one
+// installed model, listed at its first shard, sized at everything an uninstall frees and
+// carrying the projector that belongs to it.
+func TestInstalledModelsIsOneRowAtTheSizeOfEveryFile(t *testing.T) {
+	modelsRoot, engramDir, files := writeSplitSet(t)
+
+	models, err := InstalledModels(modelsRoot, engramDir)
+	if err != nil {
+		t.Fatalf("InstalledModels: %v", err)
+	}
+	if len(models) != 1 {
+		t.Fatalf("got %d rows, want 1: %+v", len(models), models)
+	}
+	row := models[0]
+	if row.Path != files[0] {
+		t.Errorf("Path = %q, want the first shard %q", row.Path, files[0])
+	}
+	if want := filepath.Join("unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M"); row.Model != want {
+		t.Errorf("Model = %q, want %q", row.Model, want)
+	}
+	// 8 + 4 bytes of shards and 2 of projector: a row that left the projector out would
+	// claim less than it frees, and a row that left shard 2 out would offer half a model.
+	if row.Size != 14 {
+		t.Errorf("Size = %d, want 14", row.Size)
+	}
+	if len(row.Files) != len(files) {
+		t.Fatalf("Files = %v, want all of %v", row.Files, files)
+	}
+	for _, want := range files {
+		found := false
+		for _, got := range row.Files {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("Files = %v, missing %q", row.Files, want)
+		}
+	}
+}
+
+// TestUninstallDeletesEveryFileAndTheFoldersItEmpties: nothing of the model is left in
+// either root, the folders that held only it are gone, and the roots themselves survive —
+// an uninstall that removed the models folder would take every other model with it.
+func TestUninstallDeletesEveryFileAndTheFoldersItEmpties(t *testing.T) {
+	modelsRoot, engramDir, files := writeSplitSet(t)
+
+	freed, err := Uninstall(modelsRoot, engramDir, files[0])
+	if err != nil {
+		t.Fatalf("Uninstall: %v", err)
+	}
+	if freed != 14 {
+		t.Errorf("freed %d bytes, want 14", freed)
+	}
+	for _, path := range files {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%q is still there", path)
+		}
+	}
+	emptied := []string{
+		filepath.Join(modelsRoot, "unsloth"),
+		filepath.Join(engramDir, "unsloth"),
+	}
+	for _, dir := range emptied {
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%q should have been pruned with the model", dir)
+		}
+	}
+	for _, root := range []string{modelsRoot, engramDir} {
+		if info, err := os.Stat(root); err != nil || !info.IsDir() {
+			t.Errorf("root %q was removed or is not a folder: %v", root, err)
+		}
+	}
+}
+
+// TestUninstallRefusesAPathItNeverListed: the binding takes a path from the window, and
+// the only thing it may delete is something the store reports as installed. A file that
+// exists but is not in the list must be untouched — that is what keeps the binding from
+// becoming a delete-anything call.
+func TestUninstallRefusesAPathItNeverListed(t *testing.T) {
+	modelsRoot, engramDir, _ := writeSplitSet(t)
+	outside := filepath.Join(t.TempDir(), "keep.gguf")
+	put(t, outside, 3)
+
+	if _, err := Uninstall(modelsRoot, engramDir, outside); !errors.Is(err, ErrNotInstalled) {
+		t.Fatalf("Uninstall of an unlisted path: %v, want ErrNotInstalled", err)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("an uninstall deleted a file outside the list: %v", err)
+	}
+}
+
+// TestPickInstalledNeedsEveryFileWhereTheViewWouldPutIt: the shelf says Installed only when
+// a start would find all of it — the lazy shard in the engram folder, not beside the model
+// — and a pick without all of its files is still an Install.
+func TestPickInstalledNeedsEveryFileWhereTheViewWouldPutIt(t *testing.T) {
+	root := t.TempDir()
+	modelsRoot := filepath.Join(root, "models")
+	engramDir := filepath.Join(root, "engram")
+	pick := Pick{
+		Repo: "unsloth/Qwen4-35B-A3B-GGUF",
+		Files: []PickFile{
+			{Path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"},
+			{Path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", Lazy: true},
+		},
+		Projector: "mmproj-F16.gguf",
+	}
+	beside, err := TargetPath(modelsRoot, pick.Repo, pick.Files[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projector, err := TargetPath(modelsRoot, pick.Repo, pick.Projector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lazy, err := TargetPath(engramDir, pick.Repo, pick.Files[1].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, beside, 8)
+	if PickInstalled(pick, modelsRoot, engramDir) {
+		t.Fatal("a pick with its shards and projector missing is not installed")
+	}
+	put(t, projector, 2)
+	if PickInstalled(pick, modelsRoot, engramDir) {
+		t.Fatal("a pick whose lazy shard is nowhere is not installed")
+	}
+	put(t, lazy, 4)
+	if !PickInstalled(pick, modelsRoot, engramDir) {
+		t.Fatal("every file is where the view would put it, so the pick is installed")
+	}
+
+	// The other way round: a set downloaded whole before the engram folder was set has its
+	// table beside the model, which is where a start looks first. That set is installed
+	// too, not missing a file because the folder moved on.
+	if err := os.Remove(lazy); err != nil {
+		t.Fatal(err)
+	}
+	besideShard := filepath.Join(modelsRoot, pick.Repo, pick.Files[1].Path)
+	put(t, besideShard, 4)
+	if !PickInstalled(pick, modelsRoot, engramDir) {
+		t.Fatal("a set whole beside the model is installed")
+	}
+}
+
+// TestInstalledFileCountsAShardInEitherPlace: the store installs the shard llama.cpp
+// reads from disk under the engram folder, so that file's row must not offer a second
+// 11.5 GB download — while a file the store never moves is looked for beside the model
+// alone.
+func TestInstalledFileCountsAShardInEitherPlace(t *testing.T) {
+	root := t.TempDir()
+	modelsRoot := filepath.Join(root, "models")
+	engramDir := filepath.Join(root, "engram")
+	const repo = "unsloth/Qwen4-35B-A3B-GGUF"
+	const shard = "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf"
+	const projector = "mmproj-F16.gguf"
+	at := func(dir, path string) string {
+		t.Helper()
+		target, err := TargetPath(dir, repo, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+
+	if InstalledFile(modelsRoot, engramDir, repo, shard) {
+		t.Fatal("nothing has been installed")
+	}
+	// The store never moves a projector, so one lying in the engram folder is not this
+	// file's install and must not hide its Install button.
+	put(t, at(engramDir, projector), 2)
+	if InstalledFile(modelsRoot, engramDir, repo, projector) {
+		t.Fatal("a projector in the engram folder is not where a start looks")
+	}
+	put(t, at(engramDir, shard), 4)
+	if !InstalledFile(modelsRoot, engramDir, repo, shard) {
+		t.Fatal("the shard is in the engram folder, so it is installed")
+	}
+	put(t, at(modelsRoot, shard), 4)
+	if !InstalledFile(modelsRoot, engramDir, repo, shard) {
+		t.Fatal("a shard beside its siblings is installed too")
+	}
+}

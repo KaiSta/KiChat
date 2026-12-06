@@ -1432,6 +1432,7 @@ export namespace main {
 	    size: number;
 	    digest: string;
 	    projector: boolean;
+	    installed: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new HubFile(source);
@@ -1444,6 +1445,25 @@ export namespace main {
 	        this.size = source["size"];
 	        this.digest = source["digest"];
 	        this.projector = source["projector"];
+	        this.installed = source["installed"];
+	    }
+	}
+	export class HubInstalledModel {
+	    path: string;
+	    name: string;
+	    model: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubInstalledModel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	        this.size = source["size"];
 	    }
 	}
 	export class HubPickFile {
@@ -1478,6 +1498,7 @@ export namespace main {
 	    engramDir: string;
 	    onCardBytes: number;
 	    inRamBytes: number;
+	    installed: boolean;
 	    overRam: boolean;
 	    why: string;
 	    needs: string[];
@@ -1506,6 +1527,7 @@ export namespace main {
 	        this.engramDir = source["engramDir"];
 	        this.onCardBytes = source["onCardBytes"];
 	        this.inRamBytes = source["inRamBytes"];
+	        this.installed = source["installed"];
 	        this.overRam = source["overRam"];
 	        this.why = source["why"];
 	        this.needs = source["needs"];

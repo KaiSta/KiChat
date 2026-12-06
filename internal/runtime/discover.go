@@ -344,7 +344,11 @@ func ProjectorsBeside(modelPath string) []string {
 	if modelPath == "" || !filepath.IsAbs(modelPath) {
 		return []string{}
 	}
-	dir := filepath.Dir(modelPath)
+	return projectorsIn(filepath.Dir(modelPath))
+}
+
+// projectorsIn lists the projector GGUFs directly in one folder, sorted by name.
+func projectorsIn(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return []string{}
@@ -384,7 +388,18 @@ func ProjectorsBeside(modelPath string) []string {
 // before their tokens are taken: `.GGUF` is a spelling of the extension and not part of
 // any model's name.
 func MatchProjector(modelPath string) string {
-	candidates := ProjectorsBeside(modelPath)
+	modelPath = strings.TrimSpace(modelPath)
+	if modelPath == "" || !filepath.IsAbs(modelPath) {
+		return ""
+	}
+	return matchProjectorIn(filepath.Dir(modelPath), modelPath)
+}
+
+// matchProjectorIn is MatchProjector against one folder, which is what lets a model in a
+// quant subfolder also be measured against the repository root above it — where the store
+// installs `mmproj-*.gguf` for a vision pick.
+func matchProjectorIn(dir, modelPath string) string {
+	candidates := projectorsIn(dir)
 	if len(candidates) == 0 {
 		return ""
 	}

@@ -3782,6 +3782,16 @@ Available tools: {{tool_list}}`,
     ],
   }
 
+  // Two models on disk, and the shelf and file rows that name them say Installed: the list
+  // and the badge are the two halves of one answer, and a harness that disagreed with
+  // itself would hide the state both exist to render.
+  let hubInstalledRows = [
+    { path: `${hubDir}/ornith-ai/Ornith-1.5-9B-GGUF/Ornith-1.5-9B-Q4_K_M.gguf`, name: 'Ornith-1.5-9B-Q4_K_M.gguf', model: 'ornith-ai/Ornith-1.5-9B-GGUF', size: 5780000000 },
+    { path: `${hubDir}/unsloth/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf`, name: 'Qwen3-8B-Q4_K_M.gguf', model: 'unsloth/Qwen3-8B-GGUF', size: 5033000000 },
+  ]
+  const hubInstalledAt = (repo, path) =>
+    hubInstalledRows.some((m) => m.path === `${hubDir}/${repo}/${path}`)
+
         // The curated shelf, keyed by the tier floor a row belongs to
   // (documentation/STORE.md §7). The mixture is on the 12 GiB floor on purpose: 22.1 GB of
   // experts against a 12 GiB card is the case the store exists for. It is carried up to
@@ -3861,6 +3871,16 @@ Available tools: {{tool_list}}`,
     running.done = Math.min(running.size, running.done + Math.round(running.size / 12))
     if (running.done < running.size) return
     running.state = 'done'
+    // What finished is on disk now, which is what the installed list reads and what turns
+    // this row's Install into Installed on the next shelf read.
+    if (!hubInstalledAt(running.repo, running.path)) {
+      hubInstalledRows.push({
+        path: `${hubDir}/${running.repo}/${running.path}`,
+        name: running.path.split('/').pop(),
+        model: running.repo,
+        size: running.size,
+      })
+    }
     const next = hubRows.find((r) => r.state === 'queued')
     if (next) next.state = 'downloading'
   }
@@ -5068,7 +5088,15 @@ Available tools: {{tool_list}}`,
       const found = hubRepos.filter((r) => !needle || r.id.toLowerCase().includes(needle))
       return Promise.resolve(found.slice(0, limit > 0 ? limit : 25).map((r) => ({ ...r })))
     },
-    HubRepoFiles: (repo) => Promise.resolve((hubFiles[repo] || []).map((f) => ({ ...f }))),
+    HubRepoFiles: (repo) =>
+      Promise.resolve((hubFiles[repo] || []).map((f) => ({ ...f, installed: hubInstalledAt(repo, f.path) }))),
+    HubInstalled: () => Promise.resolve(hubInstalledRows.map((m) => ({ ...m }))),
+    HubUninstall: (path) => {
+      const gone = hubInstalledRows.find((m) => m.path === path)
+      if (!gone) return Promise.reject(new Error(`err.hub.notInstalled: ${path}`))
+      hubInstalledRows = hubInstalledRows.filter((m) => m.path !== path)
+      return Promise.resolve(gone.size)
+    },
     StartHubDownload: (spec) => {
       const id = `${spec.repo}:${spec.path}`
       const existing = hubRow(id)
@@ -5160,6 +5188,7 @@ Available tools: {{tool_list}}`,
         blocked: forkMissing && r.needs.includes('prism') ? 'hub.needPrismHint' : '',
         // The Go rule (hub.OverSystemRAM): more in system RAM than the machine has.
         overRam: r.inRamBytes > systemRamBytes,
+        installed: hubInstalledAt(r.repo, r.path),
       }))
       const dense = blockedRows.filter((r) => r.placement !== 'experts-ram')
       const mixture = blockedRows.filter((r) => r.placement === 'experts-ram')
