@@ -878,36 +878,19 @@ func (a *App) invalidateModels() {
 	}
 }
 
-// managedProjector resolves the multimodal projector for a managed model: the file the
-// user named, or the one sitting beside the model when they named none.
-//
-// A detected file is deliberately *not* written back into the settings. An empty field
-// keeps meaning "whatever is beside the model", so a projector replaced by another quant
-// — or a whole model folder moved with its projector — is picked up on the next start
-// without anyone clearing a stale path first.
 // managedShards names the shard files a start has to point llama.cpp at, `--shard`: the
 // ones that are not beside the model.
 //
 // llama.cpp loads a split set's other shards from the first shard's directory itself, so a
 // set installed whole needs nothing here. What it cannot find is a file kept elsewhere —
-// Qwen4's 11.5 GB engram table, installed into the engram folder when Runtime.EngramDir
-// names one — and naming it is what that folder is for. A typed path wins over the
-// derivation, the rule the projector already follows, and a path that is gone stops the
-// start here rather than after the weights have taken twenty seconds to load.
+// Qwen4's 11.5 GB engram table, installed under Runtime.EngramDir when that names a folder
+// — and naming it is what that folder is for: the same repository layout, under the other
+// root. A set in neither place stops the start here, by name, rather than after the weights
+// have taken twenty seconds to load.
 func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot string) ([]string, error) {
 	model := strings.TrimSpace(mm.ModelPath)
-	if named := strings.TrimSpace(mm.Engram); named != "" {
-		info, err := os.Stat(named)
-		if err != nil {
-			return nil, uimsg.Errorf("runtime.shardMissing", named)
-		}
-		if info.IsDir() {
-			return nil, uimsg.Errorf("runtime.shardIsFolder", named)
-		}
-		return []string{named}, nil
-	}
 	prefix, index, count, ok := rt.SplitShard(filepath.Base(model))
-	if !ok || count < 2 {
+	if !ok {
 		return nil, nil
 	}
 	shards := make([]string, 0, count-1)
@@ -921,7 +904,8 @@ func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot 
 		}
 		// The same repository layout under the engram folder, which is where the store
 		// installs that file when the setting names one. A model outside the store's own
-		// folder has no relative path to carry over, so it needs the typed path.
+		// folder has no relative path to carry over, and then there is no second place to
+		// look: the set has to stay together.
 		engramDir := strings.TrimSpace(settings.Runtime.EngramDir)
 		rel, relErr := filepath.Rel(modelsRoot, filepath.Dir(model))
 		if engramDir == "" || relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
@@ -936,6 +920,13 @@ func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot 
 	return shards, nil
 }
 
+// managedProjector resolves the multimodal projector for a managed model: the file the
+// user named, or the one sitting beside the model when they named none.
+//
+// A detected file is deliberately *not* written back into the settings. An empty field
+// keeps meaning "whatever is beside the model", so a projector replaced by another quant
+// — or a whole model folder moved with its projector — is picked up on the next start
+// without anyone clearing a stale path first.
 func managedProjector(mm config.ManagedModel) (string, error) {
 	if named := strings.TrimSpace(mm.MMProj); named != "" {
 		// Named but unusable. llama-server would load the whole language model first and

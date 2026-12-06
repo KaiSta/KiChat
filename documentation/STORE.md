@@ -696,12 +696,11 @@ a model that dies at load with *expected N shards*.
 **The start line only changes for a shard that moved.** llama.cpp loads the siblings itself
 once shard 1 is named and the rest sit beside it (`additional N GGUFs metadata loaded`), so
 `supervise.go`'s single `-m` stands for a set installed whole. A file that is not there is
-named with `--shard` instead, which is all phase 4 below adds — an entry's `Engram` path
-when it has one, otherwise the engram folder's copy of the shard. What changes for every
-set is the folder scan: `ScanModelFolder`
-lists every non-projector `.gguf`, so shard 2+ would appear as its own model. It needs
-`IsShard` (`-\d{5}-of-\d{5}\.gguf$`), listing only the first shard present, and a display
-name without the shard suffix.
+named with `--shard` instead, which is all phase 4 below adds — the engram folder's copy of
+the shard. What changes for every set is the folder scan: `ScanModelFolder` lists every
+non-projector `.gguf`, so shard 2+ would appear as its own model. It needs `IsShard`
+(`-\d{5}-of-\d{5}\.gguf$`), listing only the first shard present, and a display name without
+the shard suffix.
 
 **The lazy shard is a placement question, not a size one.** Qwen4's second file is its
 20.5B-parameter n-gram table (`per_layer_token_embd.weight`, 11.52 GB), which llama.cpp
@@ -753,11 +752,11 @@ not, and the row's figures depend on which is true.
    the lazy entry alone — the weights have to stay where llama.cpp looks for their
    siblings). The start then names it: `rt.Options.Shards` → one `--shard <path>` per file
    that is not beside the model (PR #31185, alias `--ple`), resolved by `managedShards`,
-   which prefers an entry's own `Engram` path, accepts a sibling without a flag, and
-   refuses by name when the shard is in neither place rather than loading 24 GB and failing
-   at the end. So a 35 GB set can keep its 11.5 GB table where the disk is faster or has
-   room. Not shipped: showing the resolved shard in the model panel (it is one directory in
-   the row's text, and a second path there needs three languages of new string).
+   which accepts a sibling without a flag and refuses by name when the shard is in neither
+   place rather than loading 24 GB and failing at the end. So a 35 GB set can keep its
+   11.5 GB table where the disk is faster or has room. Not shipped: showing the resolved
+   shard in the model panel (it is one directory in the row's text, and a second path there
+   needs three languages of new string).
 
 **Risks.**
 

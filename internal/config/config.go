@@ -898,13 +898,6 @@ type ManagedModel struct {
 	// beside the model": that is where every download puts the pair, and the app
 	// finds it itself. A path here pins it to that file instead.
 	MMProj string `json:"mmproj"`
-	// Engram is the read-from-disk shard this entry names with llama.cpp's `--shard`,
-	// for a table that is not beside the model. Empty means "whatever the app works
-	// out": a sibling shard is found by llama.cpp itself, and one installed into the
-	// engram folder is found there under the same repository layout (Runtime.EngramDir).
-	// A path here pins it instead, and a start refuses rather than loading the weights
-	// first and failing at the shard.
-	Engram string `json:"engram"`
 	// CtxSize is the context window to load it with; 0 lets the server choose,
 	// which is llama.cpp's own `-c` default of "loaded from model".
 	CtxSize int `json:"ctxSize"`

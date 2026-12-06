@@ -453,7 +453,6 @@ export namespace config {
 	    enabled: boolean;
 	    modelPath: string;
 	    mmproj: string;
-	    engram: string;
 	    ctxSize: number;
 	    flashAttention: string;
 	    cacheTypeK: string;
@@ -477,7 +476,6 @@ export namespace config {
 	        this.enabled = source["enabled"];
 	        this.modelPath = source["modelPath"];
 	        this.mmproj = source["mmproj"];
-	        this.engram = source["engram"];
 	        this.ctxSize = source["ctxSize"];
 	        this.flashAttention = source["flashAttention"];
 	        this.cacheTypeK = source["cacheTypeK"];

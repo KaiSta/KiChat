@@ -15,7 +15,7 @@ import (
 func TestManagedShardsNamesOnlyTheFileThatMoved(t *testing.T) {
 	root := t.TempDir()
 	engram := t.TempDir()
-	var write = func(path string) {
+	write := func(path string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatalf("mkdir for %s: %v", path, err)
@@ -60,17 +60,5 @@ func TestManagedShardsNamesOnlyTheFileThatMoved(t *testing.T) {
 	if _, err := managedShards(config.ManagedModel{ModelPath: first}, settings, root); err == nil ||
 		!strings.Contains(err.Error(), filepath.Base(second)) {
 		t.Errorf("a missing shard = %v, want an error naming %s", err, filepath.Base(second))
-	}
-
-	// A typed path is used as it is, and is checked like the projector's.
-	typed := filepath.Join(engram, "table.gguf")
-	write(typed)
-	shards, err = managedShards(config.ManagedModel{ModelPath: first, Engram: typed}, settings, root)
-	if err != nil || len(shards) != 1 || shards[0] != typed {
-		t.Fatalf("a typed shard = %v, %v; want %s", shards, err, typed)
-	}
-	if _, err := managedShards(config.ManagedModel{ModelPath: first, Engram: typed + ".gone"}, settings, root); err == nil ||
-		!strings.Contains(err.Error(), typed+".gone") {
-		t.Errorf("a typed shard that is gone = %v, want an error naming it", err)
 	}
 }
