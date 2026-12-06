@@ -700,7 +700,9 @@ named with `--shard` instead, which is all phase 4 below adds — the engram fol
 the shard. What changes for every set is the folder scan: `ScanModelFolder` lists every
 non-projector `.gguf`, so shard 2+ would appear as its own model. It needs `IsShard`
 (`-\d{5}-of-\d{5}\.gguf$`), listing only the first shard present, and a display name without
-the shard suffix.
+the shard suffix. It reads the engram folder as the second place a set's shards can be, so a
+set with its table on another disk is one model rather than an incomplete one that vanishes
+from the list.
 
 **The lazy shard is a placement question, not a size one.** Qwen4's second file is its
 20.5B-parameter n-gram table (`per_layer_token_embd.weight`, 11.52 GB), which llama.cpp

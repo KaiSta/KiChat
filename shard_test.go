@@ -61,4 +61,12 @@ func TestManagedShardsNamesOnlyTheFileThatMoved(t *testing.T) {
 		!strings.Contains(err.Error(), filepath.Base(second)) {
 		t.Errorf("a missing shard = %v, want an error naming %s", err, filepath.Base(second))
 	}
+
+	// A model outside the models root has no relative path to carry over, so there is no
+	// counterpart under the engram folder to look in: the same rule the folder scan applies,
+	// and the set is refused by name instead of pointing at a file that cannot be there.
+	if _, err := managedShards(config.ManagedModel{ModelPath: first}, settings, filepath.Join(root, "not-the-root")); err == nil ||
+		!strings.Contains(err.Error(), filepath.Base(second)) {
+		t.Errorf("a missing shard outside the store = %v, want an error naming %s", err, filepath.Base(second))
+	}
 }
