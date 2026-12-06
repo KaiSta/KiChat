@@ -86,6 +86,34 @@ func ModelFiles(path, modelsRoot, engramDir string) []string {
 	return files
 }
 
+// LazyTableSize is the size of the split set's read-from-disk table, 0 when the set has
+// none: its last shard is not installed — beside the model, or in the engram folder's copy
+// of that folder — or that shard's header carries no per-layer token embedding.
+//
+// It is the question a start asks before pinning that tensor to the CPU. The store's
+// placement counts the table as absent from the card (Resident excludes LazyBytes), and
+// llama.cpp would otherwise place it with the weights: 11.5 GB beside the 14 GB a 16 GiB
+// card leaves is a start that asks for more memory than the card has. The header answers,
+// not the file name, because a set of ordinary shards has nothing to pin — and the size is
+// what the memory guard takes off the card's share, so one answer serves both.
+func LazyTableSize(modelPath, modelsRoot, engramDir string) int64 {
+	path := strings.TrimSpace(modelPath)
+	prefix, _, count, ok := SplitShard(filepath.Base(path))
+	if !ok || count < 2 {
+		return 0
+	}
+	dir := filepath.Dir(path)
+	last, size, ok := shardFile(dir, EngramCounterpart(modelsRoot, dir, engramDir), ShardName(prefix, count, count))
+	if !ok {
+		return 0
+	}
+	info, err := ProbeGGUF(last)
+	if err != nil || !info.EngramTensor {
+		return 0
+	}
+	return size
+}
+
 // IsSplitShard reports whether a file name is one shard of a split GGUF.
 func IsSplitShard(name string) bool {
 	_, _, _, ok := SplitShard(name)

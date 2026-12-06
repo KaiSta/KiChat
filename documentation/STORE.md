@@ -747,9 +747,13 @@ never as the way the figures are decided: it is a second start-flag surface and 
 non-standard layout, and it does not avoid the multi-file install, so the declared shard
 still names which file is lazy.
 
-Whether KiChat passes `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`
-itself or relies on the default is deliberately open: the first is testable, the second is
-not, and the row's figures depend on which is true.
+The start keeps that table in system RAM, which is the reading the row's figures depend on:
+`runtime.LazyTableSize` asks the set's last shard for a `per_layer_token_embd` tensor, and a
+start that finds one passes `-ot per_layer_token_embd=CPU`. Without it, the row's 13.96 GB on
+a 16 GiB card plus an 11.5 GB table is a start that asks for more VRAM than the card has —
+on ROCm that stalls the desktop instead of failing cleanly. A user's own `-ot` naming that
+tensor wins, and asking the build for the lazy path itself (`--load-mode mmap --lazy-mode
+on`) is still left to its default.
 
 **Phasing.**
 

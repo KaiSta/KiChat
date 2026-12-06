@@ -811,6 +811,13 @@ so the model is still in the list while its table lives there. The flag goes jus
 user's own arguments, like every other one, so a typed `--shard` still wins; paths may be on
 different drives.
 
+The start also keeps the table itself out of VRAM: `LazyTableSize` reads the set's last
+shard and, when it carries a `per_layer_token_embd` tensor, the command line gets
+`-ot per_layer_token_embd=CPU`. Without it llama.cpp places the table like the weights, and
+that is the arithmetic `STORE.md` §13.1 tells for a card sized around the pinned set: a start
+asking for more memory than exists, which on ROCm stalls the desktop instead of failing. A
+typed `-ot` for the same tensor wins over the built-in one.
+
 The folder is read, not guessed, and `MatchProjector`
 ([internal/runtime/discover.go:327](../internal/runtime/discover.go#L327)) answers `""` rather than
 picking:

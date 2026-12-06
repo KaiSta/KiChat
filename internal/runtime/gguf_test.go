@@ -453,3 +453,31 @@ func TestGGUFProbeFindsTheMTPHeads(t *testing.T) {
 			info.MTPLayers, SuggestMTPDraftTokens(info), SuggestMTPConfidence(info))
 	}
 }
+
+// TestGGUFProbeSeesTheEngramTensor: Qwen4's read-from-disk table is recognised from the
+// header's tensor names — the property llama.cpp keys on — so a start can keep it off the
+// card, and a file of ordinary weights reports no table.
+func TestGGUFProbeSeesTheEngramTensor(t *testing.T) {
+	header := func(tensors ...string) []byte {
+		return ggufTensors(3, tensors,
+			kvString("general.architecture", "qwen3moe"),
+			kvU32("qwen3moe.block_count", 48),
+			// Declared, so the head count is not what sends the parse into the table:
+			// the table is read for the engram tensor whether or not it is wanted.
+			kvU32("qwen3moe.nextn_predict_layers", 1))
+	}
+	with, err := parseGGUFInfo(header("token_embd.weight", "per_layer_token_embd.weight"))
+	if err != nil {
+		t.Fatalf("parseGGUFInfo: %v", err)
+	}
+	if !with.EngramTensor {
+		t.Error("the per-layer token embedding was not recognised")
+	}
+	plain, err := parseGGUFInfo(header("token_embd.weight"))
+	if err != nil {
+		t.Fatalf("parseGGUFInfo: %v", err)
+	}
+	if plain.EngramTensor {
+		t.Error("a file without the tensor was reported as carrying one")
+	}
+}

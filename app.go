@@ -710,6 +710,11 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	if err != nil {
 		return err
 	}
+	// A set whose last shard is the read-from-disk engram table keeps that tensor off the
+	// card: the placement counts it as absent (Resident excludes LazyBytes), and llama.cpp
+	// would otherwise place it with the weights, which is the shortfall §13.1 of STORE.md
+	// works out for a card sized around the pinned set.
+	lazyTable := rt.LazyTableSize(mm.ModelPath, a.hubDownloadDir(), settings.Runtime.EngramDir) > 0
 	// The expert placement belongs to the file, not to the entry: a count tuned for a
 	// 48-layer mixture is the wrong answer for a 32-layer one, and the chat's picker
 	// moves only the path. A file with no stored choice gets llama.cpp's own placement.
@@ -754,6 +759,7 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		Model:          mm.ModelPath,
 		MMProj:         projector,
 		Shards:         shards,
+		LazyTable:      lazyTable,
 		Ctx:            mm.CtxSize,
 		FlashAttention: mm.FlashAttention,
 		CacheTypeK:     mm.CacheTypeK,
