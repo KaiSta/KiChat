@@ -46,6 +46,46 @@ func SplitShard(name string) (prefix string, index, count int, ok bool) {
 	return base[:start-1], index, count, true
 }
 
+// ModelFiles lists every file one installed model occupies: the shards of a split set —
+// beside the first shard, or in the engram folder's copy of that folder — and the projector
+// that sits beside it.
+//
+// It is what an uninstall deletes, so a set installed across two roots leaves nothing behind,
+// and a folder holding two quants of one model loses only the one that was asked for. The
+// first path is always the file itself: the one a start names.
+func ModelFiles(path, modelsRoot, engramDir string) []string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return []string{}
+	}
+	files := []string{path}
+	prefix, index, count, ok := SplitShard(filepath.Base(path))
+	if ok && index == 1 && count > 1 {
+		dir := filepath.Dir(path)
+		elsewhere := EngramCounterpart(modelsRoot, dir, engramDir)
+		for i := 2; i <= count; i++ {
+			if shard, _, ok := shardFile(dir, elsewhere, ShardName(prefix, i, count)); ok {
+				files = append(files, shard)
+			}
+		}
+	}
+	// A projector belongs to the model it was installed with: the store puts one beside the
+	// model file, and for a quant in its own folder (`UD-Q4_K_M/`) at the repository root
+	// above it. An uninstall that left one behind would keep a gigabyte for a model that is
+	// gone.
+	projector := MatchProjector(path)
+	if projector == "" && modelsRoot != "" {
+		repoRoot := filepath.Dir(filepath.Dir(path))
+		if strings.HasPrefix(repoRoot, filepath.Clean(modelsRoot)+string(filepath.Separator)) {
+			projector = matchProjectorIn(repoRoot, path)
+		}
+	}
+	if projector != "" {
+		files = append(files, projector)
+	}
+	return files
+}
+
 // IsSplitShard reports whether a file name is one shard of a split GGUF.
 func IsSplitShard(name string) bool {
 	_, _, _, ok := SplitShard(name)

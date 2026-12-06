@@ -104,6 +104,8 @@ export namespace hub {
   export type ShelfGroup = Plain<Gen.main.HubShelfGroup>
   /** The store's first screen: the picks for the measured tier, and the tier floors. */
   export type Shelf = Plain<Gen.main.HubShelf>
+  /** One model already in the store's folder, as the installed list draws it. */
+  export type Installed = Plain<Gen.main.HubInstalledModel>
 }
 
 export namespace main {
