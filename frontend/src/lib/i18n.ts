@@ -1442,6 +1442,8 @@ const de = {
   'err.runtime.mmprojMissing': 'die mmproj-Datei {{1}} ist nicht vorhanden',
   'err.runtime.mmprojIsFolder': '{{1}} ist ein Ordner, keine mmproj-Datei',
   'err.runtime.shardMissing': 'der Shard {{1}} des Modells ist nicht vorhanden',
+  'err.runtime.vramShort':
+    'dieser Start legt das ganze Modell auf die Karte: {{1}} nötig, {{2}} frei — Offload auf Auto, kleinerer Kontext oder mehr Experten auf der CPU',
   'err.runtime.notInstalled': 'llama-server ist noch nicht installiert',
   'err.image.noCaptionModel': 'kein Modell für die Bildbeschreibung verfügbar',
   'err.model.backendUnavailable': 'Backend {{1}} ist nicht verfügbar',
@@ -3159,6 +3161,8 @@ const en: Record<keyof typeof de, string> = {
   'err.runtime.mmprojMissing': 'the mmproj file {{1}} does not exist',
   'err.runtime.mmprojIsFolder': '{{1}} is a folder, not an mmproj file',
   'err.runtime.shardMissing': "the model's shard {{1}} is not there",
+  'err.runtime.vramShort':
+    'this start puts the whole model on the card: {{1}} needed, {{2}} free — set the offload to auto, a smaller context or more experts on the CPU',
   'err.runtime.notInstalled': 'llama-server is not installed yet',
   'err.image.noCaptionModel': 'no model is available to caption pictures',
   'err.model.backendUnavailable': 'backend {{1}} is not available',
@@ -4746,6 +4750,8 @@ const zh: Record<keyof typeof de, string> = {
   'err.runtime.mmprojMissing': 'mmproj 文件 {{1}} 不存在',
   'err.runtime.mmprojIsFolder': '{{1}} 是一个文件夹，不是 mmproj 文件',
   'err.runtime.shardMissing': '模型的 shard {{1}} 不存在',
+  'err.runtime.vramShort':
+    '这次启动会把整个模型放到显卡上：需要 {{1}}，可用 {{2}} — 请改用自动卸载、更小的上下文，或把更多专家放到 CPU',
   'err.runtime.notInstalled': 'llama-server 尚未安装',
   'err.image.noCaptionModel': '没有可用于描述图片的模型',
   'err.model.backendUnavailable': '后端 {{1}} 不可用',

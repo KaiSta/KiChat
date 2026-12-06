@@ -818,6 +818,15 @@ that is the arithmetic `STORE.md` §13.1 tells for a card sized around the pinne
 asking for more memory than exists, which on ROCm stalls the desktop instead of failing. A
 typed `-ot` for the same tensor wins over the built-in one.
 
+Before a managed start the app also checks the card itself. `rt.CardBytes` counts the set's
+shards and the projector — adding the table only when this start leaves it on the card — and
+`hub.KVReserve` adds the context window the store's placement keeps beside the weights; a
+start whose every layer is pinned to the device is refused with both figures when that sum
+exceeds the free memory, because the ROCm driver answers an oversized request by spilling
+into system memory and stalling the desktop instead of failing. The fitting mode is not
+refused: there the rest of the model belongs in RAM, and a slow start is not a broken one. A
+machine that reported no device, or a failed reading, is not refused either.
+
 The folder is read, not guessed, and `MatchProjector`
 ([internal/runtime/discover.go:327](../internal/runtime/discover.go#L327)) answers `""` rather than
 picking:
