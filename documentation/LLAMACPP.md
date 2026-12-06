@@ -806,8 +806,10 @@ passes no `--shard` at all for a set installed whole; it passes one per file tha
 there, which is how Qwen4's 11.5 GB engram table can live on a faster disk while the weights
 stay in the models folder (STORE §13.1). `Runtime.EngramDir` is where the store installs the
 lazy shard when it is set — empty means beside the model, and the path the start names is the
-same repository layout under that folder. The flag goes just before the user's own arguments,
-like every other one, so a typed `--shard` still wins; paths may be on different drives.
+same repository layout under that folder. `ScanModelFolder` resolves that same second root,
+so the model is still in the list while its table lives there. The flag goes just before the
+user's own arguments, like every other one, so a typed `--shard` still wins; paths may be on
+different drives.
 
 The folder is read, not guessed, and `MatchProjector`
 ([internal/runtime/discover.go:327](../internal/runtime/discover.go#L327)) answers `""` rather than

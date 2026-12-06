@@ -61,22 +61,48 @@ func ShardName(prefix string, index, count int) string {
 }
 
 // ShardSetSize is what a split set takes on disk, and false when any of its shards is
-// missing from dir.
+// missing from both places it can be.
 //
 // Complete or nothing is the whole answer, because half a set is not a smaller model: a
 // folder that lists shard 1 of a 35 GB quant with shard 2 still downloading offers a
 // model that dies at load with *expected 2 shards*, which is a worse first experience
 // than an empty list.
-func ShardSetSize(dir, prefix string, count int) (int64, bool) {
+//
+// beside is the folder the first shard sits in, which is where the set normally lives.
+// elsewhere is the engram folder's counterpart of that folder (Runtime.EngramDir), where the
+// store installs only the read-from-disk shard: a set split across the two is still one
+// complete set, because llama.cpp is handed that file by name at the start (managedShards).
+// Empty elsewhere means nothing was installed outside beside.
+func ShardSetSize(beside, elsewhere, prefix string, count int) (int64, bool) {
 	var total int64
 	for i := 1; i <= count; i++ {
 		// The extension is spelled as the Hub publishes it; a set that mixed `.GGUF` with
 		// `.gguf` would be two sets to a case-sensitive folder, and no publisher does.
-		info, err := os.Stat(filepath.Join(dir, ShardName(prefix, i, count)))
-		if err != nil {
+		_, size, ok := shardFile(beside, elsewhere, ShardName(prefix, i, count))
+		if !ok {
 			return 0, false
 		}
-		total += info.Size()
+		total += size
 	}
 	return total, true
+}
+
+// shardFile is where one shard of a set sits, and how big it is: beside the first shard, or
+// in the engram folder's copy of that folder when it is not there.
+//
+// The completion check and the uninstall both read a shard through this, so a set spread
+// across the two roots cannot be complete for one and short a file for the other.
+func shardFile(beside, elsewhere, name string) (path string, size int64, ok bool) {
+	for _, dir := range []string{beside, elsewhere} {
+		if dir == "" {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		return path, info.Size(), true
+	}
+	return "", 0, false
 }

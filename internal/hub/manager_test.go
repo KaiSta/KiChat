@@ -588,7 +588,7 @@ func TestASplitSetLandsInOneFolder(t *testing.T) {
 
 	// And the scan reads the pair as one model at its first shard, which is the other half
 	// of the dependency: the start is given shard 1, so the list must not offer shard 2.
-	scan, err := rt.ScanModelFolder(dir)
+	scan, err := rt.ScanModelFolder(dir, "")
 	if err != nil {
 		t.Fatalf("ScanModelFolder: %v", err)
 	}
@@ -702,7 +702,7 @@ func TestCancellingOneShardDeletesTheWholeSet(t *testing.T) {
 			t.Errorf("%s is still in the queue", id)
 		}
 	}
-	scan, err := rt.ScanModelFolder(dir)
+	scan, err := rt.ScanModelFolder(dir, "")
 	if err != nil {
 		t.Fatalf("ScanModelFolder: %v", err)
 	}

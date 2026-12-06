@@ -885,8 +885,9 @@ func (a *App) invalidateModels() {
 // set installed whole needs nothing here. What it cannot find is a file kept elsewhere —
 // Qwen4's 11.5 GB engram table, installed under Runtime.EngramDir when that names a folder
 // — and naming it is what that folder is for: the same repository layout, under the other
-// root. A set in neither place stops the start here, by name, rather than after the weights
-// have taken twenty seconds to load.
+// root. That layout is rt.EngramCounterpart's rule, shared with the folder scan rather than
+// spelled a second time here. A set in neither place stops the start here, by name, rather
+// than after the weights have taken twenty seconds to load.
 func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot string) ([]string, error) {
 	model := strings.TrimSpace(mm.ModelPath)
 	prefix, index, count, ok := rt.SplitShard(filepath.Base(model))
@@ -903,15 +904,14 @@ func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot 
 			continue
 		}
 		// The same repository layout under the engram folder, which is where the store
-		// installs that file when the setting names one. A model outside the store's own
-		// folder has no relative path to carry over, and then there is no second place to
-		// look: the set has to stay together.
-		engramDir := strings.TrimSpace(settings.Runtime.EngramDir)
-		rel, relErr := filepath.Rel(modelsRoot, filepath.Dir(model))
-		if engramDir == "" || relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		// installs that file when the setting names one. Empty means there is no second
+		// place to look — no folder is set, or this model is outside the store's own — and
+		// then the set has to stay together.
+		counterpart := rt.EngramCounterpart(modelsRoot, filepath.Dir(model), settings.Runtime.EngramDir)
+		if counterpart == "" {
 			return nil, uimsg.Errorf("runtime.shardMissing", name)
 		}
-		elsewhere := filepath.Join(engramDir, rel, name)
+		elsewhere := filepath.Join(counterpart, name)
 		if _, err := os.Stat(elsewhere); err != nil {
 			return nil, uimsg.Errorf("runtime.shardMissing", elsewhere)
 		}
