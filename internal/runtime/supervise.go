@@ -71,6 +71,11 @@ type Options struct {
 	// llama.cpp loads a split set's siblings from the first shard's directory by name,
 	// so only a file kept elsewhere needs naming — the engram table on another disk.
 	Shards []string
+	// LazyTable keeps a read-from-disk engram tensor in system RAM: a split set whose last
+	// shard is Qwen4's per-layer token embedding, which llama.cpp otherwise places with the
+	// weights. The store's placement counts that table as absent from the card, so a start
+	// that put it there asks for more memory than the card has — see LazyTableSize.
+	LazyTable bool
 	// Args, when set, is the whole command line after the binary, built by the caller.
 	// It replaces the llama.cpp argument list this package builds, which is how a
 	// second program is supervised by the same code: everything else a start does —
@@ -810,23 +815,67 @@ func (o Options) args() []string {
 			args = append(args, "--shard", shard)
 		}
 	}
+	// The table of a set that reads it from disk: kept on the CPU, which is where the
+	// placement already counts it. A user's own override for this tensor wins; llama.cpp
+	// reads `-ot` patterns in order, so a duplicate would make which one counts a question
+	// of flag order rather than of intent.
+	if o.KeepsTableOnCPU() {
+		args = append(args, "-ot", engramTensor+"=CPU")
+	}
 	return append(args, o.Extra...)
 }
 
 // userOverridesKV reports whether the user's own arguments already set this metadata
 // key, as `--override-kv KEY=TYPE:VALUE` with the pair possibly inside a comma list.
+// KeepsTableOnCPU reports whether this start pins the read-from-disk engram table to the
+// CPU: the set has one and the user has not placed that tensor themselves. The memory guard
+// asks the same question, so the figure it compares and the command line it checks describe
+// one start rather than two.
+func (o Options) KeepsTableOnCPU() bool {
+	return o.LazyTable && !o.userOverridesTensor(engramTensor)
+}
+
+// userOverridesTensor reports whether the user's own arguments already place this tensor,
+// with `-ot`/`--override-tensor`.
+//
+// The pattern is a regular expression to llama.cpp, so one that contains the name is taken
+// as theirs: comparing two expressions for equivalence is not something a start should
+// attempt, and the cost of being wrong the other way is two overrides for one tensor.
+func (o Options) userOverridesTensor(name string) bool {
+	for _, value := range o.flagValues("-ot", "--override-tensor") {
+		for _, pair := range strings.Split(value, ",") {
+			if pattern, _, ok := strings.Cut(pair, "="); ok && strings.Contains(pattern, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// flagValues returns the value of every occurrence of these flags, in both spellings
+// llama.cpp accepts: `-ot X` and `-ot=X`.
+func (o Options) flagValues(names ...string) []string {
+	var out []string
+	for i := 0; i < len(o.Extra); i++ {
+		for _, name := range names {
+			if o.Extra[i] == name {
+				if i+1 < len(o.Extra) {
+					out = append(out, o.Extra[i+1])
+				}
+				break
+			}
+			if value, ok := strings.CutPrefix(o.Extra[i], name+"="); ok {
+				out = append(out, value)
+				break
+			}
+		}
+	}
+	return out
+}
+
 func (o Options) userOverridesKV(key string) bool {
 	key = strings.TrimSpace(key)
-	for i := 0; i < len(o.Extra); i++ {
-		var value string
-		switch {
-		case o.Extra[i] == "--override-kv" && i+1 < len(o.Extra):
-			value = o.Extra[i+1]
-		case strings.HasPrefix(o.Extra[i], "--override-kv="):
-			value = strings.TrimPrefix(o.Extra[i], "--override-kv=")
-		default:
-			continue
-		}
+	for _, value := range o.flagValues("--override-kv") {
 		for _, pair := range strings.Split(value, ",") {
 			if k, _, ok := strings.Cut(pair, "="); ok && strings.TrimSpace(k) == key {
 				return true

@@ -151,3 +151,85 @@ func TestEngramCounterpartCarriesTheLayoutOrSaysNothing(t *testing.T) {
 		t.Errorf("a folder named ..cache: EngramCounterpart = %q, want %q", got, want)
 	}
 }
+
+// splitSet is the layout the engram tests share: a two-shard Qwen4 set whose second shard
+// is the read-from-disk table in the engram folder, and a projector beside the first.
+type splitSet struct {
+	modelsRoot, engramDir string
+	first, second         string
+	projector             string
+}
+
+func newSplitSet(t *testing.T) splitSet {
+	t.Helper()
+	root := t.TempDir()
+	quant := filepath.Join("unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M")
+	set := splitSet{
+		modelsRoot: filepath.Join(root, "models"),
+		engramDir:  filepath.Join(root, "engram"),
+		projector:  filepath.Join(root, "models", "mmproj-F16.gguf"),
+	}
+	set.first = filepath.Join(set.modelsRoot, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf")
+	set.second = filepath.Join(set.engramDir, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf")
+	return set
+}
+
+// writeTestFile puts a file where the set expects it, creating the folder a shard needs.
+func writeTestFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// splitSetHeader is a GGUF header naming these tensors and nothing else: enough for the probe
+// to answer about heads and the table, without a weight.
+func splitSetHeader(tensors ...string) []byte {
+	return ggufTensors(3, tensors,
+		kvString("general.architecture", "qwen3moe"),
+		kvU32("qwen3moe.block_count", 48))
+}
+
+// TestLazyTableSizeAsksTheLastShard: the start pins the engram tensor only when the set
+// really has one and the file is there — beside the model or in the engram folder — because
+// a set of ordinary shards has nothing to keep off the card.
+func TestLazyTableSizeAsksTheLastShard(t *testing.T) {
+	set := newSplitSet(t)
+	weights := splitSetHeader("token_embd.weight")
+	table := splitSetHeader("per_layer_token_embd.weight")
+
+	writeTestFile(t, set.first, weights)
+	if got := LazyTableSize(set.first, set.modelsRoot, set.engramDir); got != 0 {
+		t.Fatalf("no second shard is installed, yet the table is %d bytes", got)
+	}
+	writeTestFile(t, set.second, table)
+	if got, want := LazyTableSize(set.first, set.modelsRoot, set.engramDir), int64(len(table)); got != want {
+		t.Fatalf("the table in the engram folder = %d bytes, want the shard's %d", got, want)
+	}
+
+	// The same set installed whole: beside the model is the other place a shard lives.
+	if err := os.Remove(set.second); err != nil {
+		t.Fatalf("remove the engram copy: %v", err)
+	}
+	beside := filepath.Join(filepath.Dir(set.first), filepath.Base(set.second))
+	writeTestFile(t, beside, table)
+	if got, want := LazyTableSize(set.first, set.modelsRoot, set.engramDir), int64(len(table)); got != want {
+		t.Errorf("the table beside the model = %d bytes, want %d", got, want)
+	}
+
+	// Ordinary shards are not a table: nothing to keep in system RAM.
+	writeTestFile(t, beside, weights)
+	if got := LazyTableSize(set.first, set.modelsRoot, set.engramDir); got != 0 {
+		t.Errorf("a last shard of weights = %d bytes of table, want none", got)
+	}
+
+	// A single file is not a set, and has no second shard to ask about.
+	solo := filepath.Join(filepath.Dir(set.first), "Solo-Q4_K_M.gguf")
+	writeTestFile(t, solo, table)
+	if got := LazyTableSize(solo, set.modelsRoot, set.engramDir); got != 0 {
+		t.Errorf("a single file = %d bytes of table, want none", got)
+	}
+}

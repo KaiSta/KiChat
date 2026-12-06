@@ -421,3 +421,49 @@ func TestOnlyTheServersOwnWordingCounts(t *testing.T) {
 		t.Errorf("reading = %+v, want nothing from lines that are not a placement", off)
 	}
 }
+
+// TestTheEngramTensorStaysOnTheCPU: a set that reads its table from disk must not have the
+// table placed with the weights — 11.5 GB beside the 14 GB a 16 GiB card leaves is more VRAM
+// than the card has, and on ROCm the desktop stalls instead of the start failing. A user's
+// own override for that tensor is still theirs.
+func TestTheEngramTensorStaysOnTheCPU(t *testing.T) {
+	overrides := func(args []string) []string {
+		var out []string
+		for i := 0; i < len(args); i++ {
+			switch {
+			case args[i] == "-ot" || args[i] == "--override-tensor":
+				if i+1 < len(args) {
+					out = append(out, args[i+1])
+				}
+			case strings.HasPrefix(args[i], "-ot="), strings.HasPrefix(args[i], "--override-tensor="):
+				_, value, _ := strings.Cut(args[i], "=")
+				out = append(out, value)
+			}
+		}
+		return out
+	}
+
+	pinned := overrides(Options{Model: "/m.gguf", LazyTable: true}.args())
+	if len(pinned) != 1 || pinned[0] != engramTensor+"=CPU" {
+		t.Errorf("a lazy-table start overrides %v, want %s=CPU", pinned, engramTensor)
+	}
+	if plain := overrides(Options{Model: "/m.gguf"}.args()); len(plain) != 0 {
+		t.Errorf("a start without the table overrode a tensor: %v", plain)
+	}
+
+	// Their pattern is a regular expression to llama.cpp, so one that contains the name
+	// counts as theirs and ours is not sent beside it.
+	theirs := Options{Model: "/m.gguf", LazyTable: true,
+		Extra: []string{"--override-tensor", engramTensor + ".*=CUDA0"}}
+	if got := overrides(theirs.args()); len(got) != 1 || got[0] != engramTensor+".*=CUDA0" {
+		t.Errorf("the user's own override = %v, want only theirs", got)
+	}
+	// The memory guard asks the same question the command line answers, so a table the user
+	// placed themselves is not subtracted from what the card is asked for.
+	if theirs.KeepsTableOnCPU() {
+		t.Error("a table the user placed elsewhere was reported as pinned to the CPU")
+	}
+	if !(Options{Model: "/m.gguf", LazyTable: true}).KeepsTableOnCPU() {
+		t.Error("a detected table without an override was not reported as pinned")
+	}
+}
