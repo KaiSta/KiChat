@@ -218,6 +218,10 @@ export function InstallMLXRuntime() {
   return window['go']['main']['App']['InstallMLXRuntime']();
 }
 
+export function InstallManagedModelBuild(arg1) {
+  return window['go']['main']['App']['InstallManagedModelBuild'](arg1);
+}
+
 export function InstallUpscaler() {
   return window['go']['main']['App']['InstallUpscaler']();
 }

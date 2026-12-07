@@ -464,6 +464,7 @@ export namespace config {
 	    experts?: Record<string, ExpertChoice>;
 	    mtp?: Record<string, number>;
 	    mtpConfidence?: Record<string, number>;
+	    runtime?: Record<string, string>;
 	    extraArgs: string;
 	    parallel: boolean;
 	    mlx?: MLXOptions;
@@ -488,6 +489,7 @@ export namespace config {
 	        this.experts = this.convertValues(source["experts"], ExpertChoice, true);
 	        this.mtp = source["mtp"];
 	        this.mtpConfidence = source["mtpConfidence"];
+	        this.runtime = source["runtime"];
 	        this.extraArgs = source["extraArgs"];
 	        this.parallel = source["parallel"];
 	        this.mlx = this.convertValues(source["mlx"], MLXOptions);
@@ -1869,6 +1871,7 @@ export namespace main {
 	    expertCount: number;
 	    expertUsedCount: number;
 	    mtpLayers: number;
+	    ternary?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ManagedModelTraits(source);
@@ -1881,6 +1884,7 @@ export namespace main {
 	        this.expertCount = source["expertCount"];
 	        this.expertUsedCount = source["expertUsedCount"];
 	        this.mtpLayers = source["mtpLayers"];
+	        this.ternary = source["ternary"];
 	    }
 	}
 	export class ManagedModelProbe {
@@ -1939,6 +1943,13 @@ export namespace main {
 	    offloadLayers: number;
 	    offloadTotal: number;
 	    offloadDevice?: string;
+	    buildTag?: string;
+	    buildSource?: string;
+	    buildFamily?: string;
+	    buildProblem?: string;
+	    devices: string[];
+	    devicesMissingLibs: string[];
+	    deviceFreeBytes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ManagedStatus(source);
@@ -1964,6 +1975,13 @@ export namespace main {
 	        this.offloadLayers = source["offloadLayers"];
 	        this.offloadTotal = source["offloadTotal"];
 	        this.offloadDevice = source["offloadDevice"];
+	        this.buildTag = source["buildTag"];
+	        this.buildSource = source["buildSource"];
+	        this.buildFamily = source["buildFamily"];
+	        this.buildProblem = source["buildProblem"];
+	        this.devices = source["devices"];
+	        this.devicesMissingLibs = source["devicesMissingLibs"];
+	        this.deviceFreeBytes = source["deviceFreeBytes"];
 	    }
 	}
 	export class ModelCheckStatus {

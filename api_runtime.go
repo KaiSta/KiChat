@@ -69,6 +69,27 @@ type ManagedStatus struct {
 	OffloadLayers int    `json:"offloadLayers"`
 	OffloadTotal  int    `json:"offloadTotal"`
 	OffloadDevice string `json:"offloadDevice,omitempty"`
+	// BuildTag is the llama.cpp build a start of this file would run, empty when no
+	// installed build answers it. BuildSource and BuildFamily name the pair it was
+	// resolved for — a file can pin a family, and a ternary file forces PrismML — so the
+	// row can say which build it means rather than only that one is missing.
+	BuildTag    string `json:"buildTag,omitempty"`
+	BuildSource string `json:"buildSource,omitempty"`
+	BuildFamily string `json:"buildFamily,omitempty"`
+	// BuildProblem is the i18n key of why no installed build answers the pair, empty
+	// when a start would find one. It is a key rather than a sentence for the same
+	// reason as every other refusal: the window owns the three languages.
+	BuildProblem string `json:"buildProblem,omitempty"`
+	// Devices, DevicesMissingLibs and DeviceFreeBytes are the reading of *this row's*
+	// build, not the default one. A file pinned to Vulkan under a CPU default would
+	// otherwise be told there is no GPU, and the free-memory warning would compare its
+	// weights against a card the build it runs never reported. An empty list is "no
+	// device", never "not asked". The error and the total are not repeated here: the
+	// panel shows them for the installed build only, and a row that needs them can read
+	// the header's.
+	Devices            []string `json:"devices"`
+	DevicesMissingLibs []string `json:"devicesMissingLibs"`
+	DeviceFreeBytes    int64    `json:"deviceFreeBytes"`
 }
 
 // RuntimeStatus is everything the UI needs about the llama.cpp KiChat would run:
@@ -423,9 +444,27 @@ func (a *App) RemoveOldLlamaBuilds() (int, error) {
 // directory, and a path that is not a build says nothing about which builds exist.
 func (a *App) buildDirsInUse(settings config.Settings) (inUse, running map[string]bool) {
 	inUse, running = map[string]bool{}, map[string]bool{}
-	if binary, err := a.llamaServerPath(settings); err == nil {
+	keep := func(binary string) {
 		if dir := buildDirOf(a.installer.Dir, binary); dir != "" {
 			inUse[dir] = true
+		}
+	}
+	// Every configured file, not only the default: a pinned family is that file's
+	// runtime, and deleting it breaks the same way as deleting the default build.
+	for id, mm := range settings.Runtime.Models {
+		if backendKind(settings, id) == "mlx" {
+			continue
+		}
+		if binary, err := a.llamaServerPath(settings, mm); err == nil {
+			keep(binary)
+		}
+	}
+	// The default pair is kept even with no model configured: it is the build the next
+	// start of an unpinned file would run. A custom launcher replaces the downloaded
+	// builds rather than sitting beside them, so with one there is no build in use.
+	if strings.TrimSpace(settings.Runtime.BinaryPath) == "" {
+		if _, binary := a.managedLauncher(settings); binary != "" {
+			keep(binary)
 		}
 	}
 	a.serversMu.Lock()
@@ -511,6 +550,7 @@ func runtimeStatusBase(settings config.Settings, goos, goarch string) RuntimeSta
 			BackendID: id, Kind: kind, Enabled: mm.Enabled, ModelPath: mm.ModelPath,
 			CtxSize: mm.CtxSize, ExtraArgs: mm.ExtraArgs, State: rt.StateStopped,
 			MMProj: projector, MMProjDetected: detected,
+			Devices: []string{}, DevicesMissingLibs: []string{},
 		})
 	}
 	return status
@@ -580,6 +620,10 @@ type ManagedModelTraits struct {
 	ExpertCount     int    `json:"expertCount"`
 	ExpertUsedCount int    `json:"expertUsedCount"`
 	MTPLayers       int    `json:"mtpLayers"`
+	// Ternary says the weights use the fork's private quantisation types, which
+	// mainline llama.cpp refuses: the start picks PrismML's build on its own, and the
+	// row says why its build is not the one the pickers name.
+	Ternary bool `json:"ternary,omitempty"`
 }
 
 // ManagedModelProbe is those traits plus the values this app would suggest as a
@@ -638,6 +682,7 @@ func managedModelTraits(info rt.GGUFInfo) ManagedModelTraits {
 		ExpertCount:     info.ExpertCount,
 		ExpertUsedCount: info.ExpertUsedCount,
 		MTPLayers:       info.MTPLayers,
+		Ternary:         info.Ternary,
 	}
 }
 
@@ -736,6 +781,38 @@ func (a *App) GetRuntimeStatus() (RuntimeStatus, error) {
 	// present would be unknown exactly on the machines that have none.
 	for i := range status.Models {
 		status.Models[i].ModelBytes = modelFileSize(status.Models[i].ModelPath)
+		// What a start of this row would run. It is answered here because it takes the
+		// file's tensor table — a ternary file forces PrismML, whatever the pickers say —
+		// and the installer's own listing, neither of which the window has.
+		row := &status.Models[i]
+		if row.Kind == "mlx" || row.ModelPath == "" {
+			continue
+		}
+		mm := settings.Runtime.Models[row.BackendID]
+		pair := pairFor(settings, mm)
+		row.BuildSource, row.BuildFamily = pair.dist.ID, pair.family
+		resolved := a.resolveLauncher(settings, mm, pair)
+		switch resolved.problem {
+		case launcherUnpublished:
+			row.BuildProblem = "err.runtime.buildUnpublished"
+		case launcherMissing:
+			row.BuildProblem = "err.runtime.buildNotInstalled"
+		}
+		if row.BuildProblem != "" {
+			continue
+		}
+		row.BuildTag = resolved.tag
+		// The devices this row's build reports, which is the reading the free-memory
+		// warning, the expert suggestion and the start's own over-commit guard use. It can
+		// differ from the status-level list: the default launcher may be a CPU build while
+		// a pinned file runs a GPU one. A custom launcher has no tag — it is not a build
+		// this list knows — and naming none is honest.
+		reading := a.devicesFor(resolved.binary)
+		row.Devices = deviceTexts(reading.devices)
+		row.DeviceFreeBytes = int64(rt.FreeDeviceMemoryMiB(reading.devices)) << 20
+		if reading.missingLibs != nil {
+			row.DevicesMissingLibs = reading.missingLibs
+		}
 	}
 
 	a.installMu.Lock()
@@ -845,7 +922,46 @@ func (a *App) InstallLlamaRuntime(accelerator, source string) error {
 	a.installMu.Unlock()
 	stored := a.Settings()
 	dist := resolvedDistribution(installDistribution(source, stored.Runtime.Distribution))
-	go a.installRuntime(dist, installAccelerator(accelerator, stored.Runtime.Accelerator))
+	go a.installRuntime(dist, installAccelerator(accelerator, stored.Runtime.Accelerator), true)
+	return nil
+}
+
+// InstallManagedModelBuild downloads the build one managed model would start with: the
+// family its file pins, on the source the file forces (PrismML, for a ternary file).
+//
+// It adopts the build only when the pair is the default the settings already name. A file
+// with no pin and no installed build is asking for the picker's own download, and recording
+// it is what keeps the tag and the update comparison in track of what is on disk. A pin (or
+// a ternary file's forced source) is one file's runtime instead: recording that download would
+// move every other model onto the family one file asked for — the silent substitution the
+// picker itself refuses to make.
+func (a *App) InstallManagedModelBuild(backendID string) error {
+	if err := a.ensure(); err != nil {
+		return err
+	}
+	settings := a.Settings()
+	mm, ok := settings.Runtime.Models[backendID]
+	if !ok {
+		return uimsg.Errorf("model.notConfigured", backendID)
+	}
+	if backendKind(settings, backendID) == "mlx" {
+		return uimsg.Errorf("runtime.notManaged", backendID)
+	}
+	if strings.TrimSpace(mm.ModelPath) == "" {
+		return uimsg.Errorf("model.noneSelected")
+	}
+	pair := pairFor(settings, mm)
+	if !pairPublished(pair) {
+		return uimsg.Errorf("runtime.buildUnpublished", pair.dist.ID, pair.family)
+	}
+	a.installMu.Lock()
+	if a.installBusy {
+		a.installMu.Unlock()
+		return uimsg.Errorf("download.running")
+	}
+	a.installBusy, a.installPhase, a.installErr, a.installDone, a.installTotal = true, "lookup", "", 0, 0
+	a.installMu.Unlock()
+	go a.installRuntime(pair.dist, pair.family, adoptInstalledPair(settings, pair))
 	return nil
 }
 
@@ -981,7 +1097,7 @@ func (a *App) ScanMLXModelFolder(dir string) rt.MLXScan {
 }
 
 // installRuntime is the download itself, on its own goroutine.
-func (a *App) installRuntime(dist rt.Distribution, accelerator string) {
+func (a *App) installRuntime(dist rt.Distribution, accelerator string, adopt bool) {
 	asset, err := a.installer.Latest(a.ctx, dist, goruntime.GOOS, goruntime.GOARCH, accelerator)
 	if err != nil {
 		a.finishInstall(err)
@@ -1000,6 +1116,27 @@ func (a *App) installRuntime(dist rt.Distribution, accelerator string) {
 	// disk, which is what the picker has to show. So is the source, because the
 	// installed directory can only be found again by the source whose tag shape
 	// reads its name.
+	if err := a.recordInstall(dist, asset, binary, adopt); err != nil {
+		a.finishInstall(fmt.Errorf("Installation speichern: %w", err))
+		return
+	}
+	a.finishInstall(nil)
+}
+
+// recordInstall writes what an install fetched into the settings — but only when the
+// download was the picker's own.
+//
+// A build fetched for one pinned file is deliberately not adopted: recording it would move
+// every other model onto the family that file asked for, which is the silent substitution
+// the picker itself refuses to make. It is a function of its own so that half can be
+// tested without a download.
+func (a *App) recordInstall(dist rt.Distribution, asset rt.Asset, binary string, adopt bool) error {
+	if !adopt {
+		if a.ctx != nil {
+			runtime.LogInfof(a.ctx, "%s llama-server %s (%s) für ein gepinntes Modell installiert, Standard bleibt unverändert: %s", dist.ID, asset.Dir(), asset.Variant, binary)
+		}
+		return nil
+	}
 	a.settingsMu.Lock()
 	a.settings.Runtime.Distribution = dist.ID
 	a.settings.Runtime.Tag = asset.Dir()
@@ -1009,16 +1146,17 @@ func (a *App) installRuntime(dist rt.Distribution, accelerator string) {
 	updated := a.settings.Clone()
 	a.settingsMu.Unlock()
 	if err := a.sanitize(updated).Save(a.store); err != nil {
-		a.finishInstall(fmt.Errorf("Installation speichern: %w", err))
-		return
+		return err
 	}
-	runtime.LogInfof(a.ctx, "%s llama-server %s (%s) installiert: %s", dist.ID, asset.Dir(), asset.Variant, binary)
-	// What was just fetched is the newest published build by definition, so the
-	// cached reading is replaced rather than left saying "update available" about
-	// the build that is now on disk and starting.
+	if a.ctx != nil {
+		runtime.LogInfof(a.ctx, "%s llama-server %s (%s) installiert: %s", dist.ID, asset.Dir(), asset.Variant, binary)
+	}
+	// What was just fetched is the newest published build by definition, so the cached
+	// reading is replaced rather than left saying "update available" about the build that
+	// is now on disk and starting.
 	a.setUpdate(updateReadingOf(dist, asset, dist.TagOfDir(asset.Dir())))
 	a.rebuildServices(updated)
-	a.finishInstall(nil)
+	return nil
 }
 
 // recordInstallProgress is the installer's progress callback.

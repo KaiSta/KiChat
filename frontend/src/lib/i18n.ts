@@ -558,6 +558,11 @@ const de = {
   'settings.managed.distPrismHint':
     'PrismMLs Fork bringt die ternären Kernel mit: nur damit laufen ternäre Modelle wie Bonsai 2.',
   'settings.managed.accelerator': 'Build',
+  'settings.managed.buildFor': 'Build für diese Datei',
+  'settings.managed.buildDefault': 'wie in den Einstellungen',
+  'settings.managed.buildRuns': 'startet mit {{build}}',
+  'settings.managed.buildInstall': 'Diesen Build herunterladen',
+  'settings.managed.buildTernary': 'ternär — nur PrismMLs Build kann die Datei laden',
   'settings.managed.accelCpu': 'CPU (läuft überall)',
   'settings.managed.accelVulkan': 'Vulkan (GPU)',
   'settings.managed.accelRocm': 'ROCm (AMD-GPU)',
@@ -1447,7 +1452,10 @@ const de = {
   'err.runtime.shardMissing': 'der Shard {{1}} des Modells ist nicht vorhanden',
   'err.runtime.vramShort':
     'dieser Start legt das ganze Modell auf die Karte: {{1}} nötig, {{2}} frei — Offload auf Auto, kleinerer Kontext oder mehr Experten auf der CPU',
-  'err.runtime.notInstalled': 'llama-server ist noch nicht installiert',
+  'err.runtime.buildNotInstalled':
+    'dieses Modell braucht den {{2}}-Build von {{1}}, der nicht installiert ist — im Modell-Eintrag herunterladen',
+  'err.runtime.buildUnpublished':
+    '{{1}} veröffentlicht keinen {{2}}-Build für diese Plattform — im Modell-Eintrag eine andere Familie wählen',
   'err.image.noCaptionModel': 'kein Modell für die Bildbeschreibung verfügbar',
   'err.model.backendUnavailable': 'Backend {{1}} ist nicht verfügbar',
   'err.image.notLocalServer': 'die Bildgenerierung steht nicht auf dem lokalen Server',
@@ -2305,6 +2313,11 @@ const en: Record<keyof typeof de, string> = {
   'settings.managed.distPrismHint':
     "PrismML's fork carries the ternary kernels: it is the only build that runs a ternary model such as Bonsai 2.",
   'settings.managed.accelerator': 'Build',
+  'settings.managed.buildFor': 'Build for this file',
+  'settings.managed.buildDefault': 'same as Settings',
+  'settings.managed.buildRuns': 'starts with {{build}}',
+  'settings.managed.buildInstall': 'Download this build',
+  'settings.managed.buildTernary': "ternary — only PrismML's build can load it",
   'settings.managed.accelCpu': 'CPU (runs anywhere)',
   'settings.managed.accelVulkan': 'Vulkan (GPU)',
   'settings.managed.accelRocm': 'ROCm (AMD GPU)',
@@ -3169,7 +3182,10 @@ const en: Record<keyof typeof de, string> = {
   'err.runtime.shardMissing': "the model's shard {{1}} is not there",
   'err.runtime.vramShort':
     'this start puts the whole model on the card: {{1}} needed, {{2}} free — set the offload to auto, a smaller context or more experts on the CPU',
-  'err.runtime.notInstalled': 'llama-server is not installed yet',
+  'err.runtime.buildNotInstalled':
+    'this model needs the {{2}} build of {{1}}, which is not installed — download it from the model entry',
+  'err.runtime.buildUnpublished':
+    '{{1}} does not publish a {{2}} build for this platform — choose another family in the model entry',
   'err.image.noCaptionModel': 'no model is available to caption pictures',
   'err.model.backendUnavailable': 'backend {{1}} is not available',
   'err.image.notLocalServer': 'picture generation is not set to the local server',
@@ -3972,6 +3988,11 @@ const zh: Record<keyof typeof de, string> = {
   'settings.managed.distLlamacppHint': '官方发行版——llama.cpp 能直接加载的模型都选它。',
   'settings.managed.distPrismHint': 'PrismML 的分支内置三值内核：只有它才能运行 Bonsai 2 这类三值模型。',
   'settings.managed.accelerator': '构建版本',
+  'settings.managed.buildFor': '此文件的构建',
+  'settings.managed.buildDefault': '与设置相同',
+  'settings.managed.buildRuns': '将以 {{build}} 启动',
+  'settings.managed.buildInstall': '下载此构建',
+  'settings.managed.buildTernary': '三值量化 —— 只有 PrismML 构建能加载',
   'settings.managed.accelCpu': 'CPU（随处可用）',
   'settings.managed.accelVulkan': 'Vulkan（GPU）',
   'settings.managed.accelRocm': 'ROCm（AMD GPU）',
@@ -4761,7 +4782,10 @@ const zh: Record<keyof typeof de, string> = {
   'err.runtime.shardMissing': '模型的 shard {{1}} 不存在',
   'err.runtime.vramShort':
     '这次启动会把整个模型放到显卡上：需要 {{1}}，可用 {{2}} — 请改用自动卸载、更小的上下文，或把更多专家放到 CPU',
-  'err.runtime.notInstalled': 'llama-server 尚未安装',
+  'err.runtime.buildNotInstalled':
+    '该模型需要 {{1}} 的 {{2}} 构建，但尚未安装 —— 请在模型条目中下载',
+  'err.runtime.buildUnpublished':
+    '{{1}} 没有为当前平台发布 {{2}} 构建 —— 请在模型条目中选择其他构建',
   'err.image.noCaptionModel': '没有可用于描述图片的模型',
   'err.model.backendUnavailable': '后端 {{1}} 不可用',
   'err.image.notLocalServer': '图片生成未设置为本机服务器',

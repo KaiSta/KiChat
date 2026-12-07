@@ -967,6 +967,16 @@ type ManagedModel struct {
 	// together — a longer draft only pays with a floor — yet either can be set alone.
 	// Absent follows the recommendation (0.75); a stored 0 is a deliberate "no floor".
 	MTPConfidence map[string]float64 `json:"mtpConfidence,omitempty"`
+	// Runtime keeps, per file, the build family a start runs it with — the preference a
+	// global picker cannot express: Qwen4 on the Vulkan build while everything else stays
+	// on ROCm. Keyed by path for the same reason as Experts: the chat's picker moves only
+	// ModelPath, and a family chosen for one file is the wrong answer for the next.
+	//
+	// An absent path means the file follows Settings → Backends, which is what every blob
+	// written before this field existed says. The release source is not part of it: a
+	// ternary file forces PrismML because mainline cannot load it at all, and every other
+	// file uses the source in Settings rather than a second pin of its own.
+	Runtime map[string]string `json:"runtime,omitempty"`
 	// ExtraArgs is the rest of the command line, for the flags this app has no
 	// field for (--n-gpu-layers 24, a chat template).
 	ExtraArgs string `json:"extraArgs"`
@@ -988,6 +998,14 @@ type ManagedModel struct {
 	// kind, which is what keeps a llama.cpp entry from growing a section of
 	// fields that mean nothing to it.
 	MLX *MLXOptions `json:"mlx,omitempty"`
+}
+
+// RuntimeFor is the family this entry runs one file with, empty when the file follows
+// Settings. An unknown path deliberately gets no family of its own — the default is the
+// safe answer for a file nobody has pinned, and the alternative is running a model with
+// a build chosen for a different one.
+func (m ManagedModel) RuntimeFor(path string) string {
+	return strings.TrimSpace(m.Runtime[strings.TrimSpace(path)])
 }
 
 // ExpertChoice is one file's expert placement: the mode and, for the layer mode, the
@@ -1345,6 +1363,32 @@ func normaliseMTPChoices(mm *ManagedModel) {
 		out = nil
 	}
 	mm.MTP = out
+}
+
+// normaliseRuntimeChoices repairs the per-file build families.
+//
+// An empty or unknown family is dropped rather than repaired to the default: the entry
+// that is absent means "follow Settings", so writing the default in would turn a moved
+// global picker into a pin nobody asked for. A valid family is kept even when the source
+// in Settings does not publish it — the start refuses that pair by name, and the panel
+// has to show the choice the user made rather than silently swap it.
+func normaliseRuntimeChoices(mm *ManagedModel) {
+	if len(mm.Runtime) == 0 {
+		mm.Runtime = nil
+		return
+	}
+	out := make(map[string]string, len(mm.Runtime))
+	for path, family := range mm.Runtime {
+		path, family = strings.TrimSpace(path), strings.TrimSpace(family)
+		if path == "" || !IsAccelerator(family) {
+			continue
+		}
+		out[path] = family
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	mm.Runtime = out
 }
 
 // normaliseMTPConfidence repairs the per-file confidence floors.
@@ -1980,6 +2024,16 @@ func (s Settings) Clone() Settings {
 				}
 				mm.MTPConfidence = floors
 			}
+			// And the fifth: the build family pinned to a file. A shared map would be
+			// written by a picker while another goroutine marshals the settings, the
+			// same race the four above exist to avoid.
+			if mm.Runtime != nil {
+				runtimes := make(map[string]string, len(mm.Runtime))
+				for path, family := range mm.Runtime {
+					runtimes[path] = family
+				}
+				mm.Runtime = runtimes
+			}
 			out.Runtime.Models[id] = mm
 		}
 	}
@@ -2174,6 +2228,7 @@ func (s *Settings) normalise() {
 		mm.FitTargetMiB = normaliseFitTarget(mm.FitTargetMiB)
 		normaliseExpertChoices(&mm)
 		normaliseMTPChoices(&mm)
+		normaliseRuntimeChoices(&mm)
 		normaliseMTPConfidence(&mm)
 		mm.MLX = NormaliseMLX(mm.MLX)
 		s.Runtime.Models[id] = mm
