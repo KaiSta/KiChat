@@ -548,7 +548,7 @@ func TestOldToolResultsAreAgedOutOfTheRequest(t *testing.T) {
 		current = append(current, false, true)
 	}
 
-	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	if len(dropped) == 0 || saved <= 0 {
 		t.Fatalf("nothing was aged out: %d dropped, %d tokens saved", len(dropped), saved)
@@ -603,7 +603,7 @@ func TestAToolResultFromAnEarlierTurnIsNotAged(t *testing.T) {
 		{Role: llm.RoleUser, Content: "zweite Frage"},
 	}
 	// Only the last message belongs to the reply being answered.
-	aged, dropped, saved := ageToolResults(msgs, []bool{false, false, false, true}, ranAll(msgs))
+	aged, dropped, saved := ageToolResults(msgs, []bool{false, false, false, true}, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	if len(dropped) != 0 || saved != 0 {
 		t.Errorf("an earlier turn was aged out: %v, %d tokens", dropped, saved)
@@ -627,7 +627,7 @@ func TestARepeatedReadReplacesTheOneBeforeIt(t *testing.T) {
 			readArgs(path, 0, 0), readResult(path)+fmt.Sprintf("// runde %d\n", i))
 	}
 
-	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	superseded := 0
 	for _, m := range aged {
@@ -667,7 +667,7 @@ func TestOnlyACoveringReadReplacesAnEarlierOne(t *testing.T) {
 	msgs, current = appendRead(msgs, current, "call-3", path,
 		fmt.Sprintf(`{"path":%q,"outline":true}`, path), "1: func main()\n40: func run()\n")
 
-	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 	if saved != 0 || len(dropped) != 0 {
 		t.Fatalf("two windows and an outline were not left alone: saved %d, dropped %v", saved, dropped)
 	}
@@ -680,7 +680,7 @@ func TestOnlyACoveringReadReplacesAnEarlierOne(t *testing.T) {
 	// A read wide enough to cover the first window — but not the second — replaces only that
 	// one, and names the lines it stands in for.
 	msgs, current = appendRead(msgs, current, "call-4", path, readArgs(path, 1, 1500), readResult(path))
-	aged, dropped, saved = ageToolResults(msgs, current, ranAll(msgs))
+	aged, dropped, saved = ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 	if saved <= 0 || len(dropped) != 0 {
 		t.Fatalf("a covering read replaced nothing: saved %d, dropped %v", saved, dropped)
 	}
@@ -719,7 +719,7 @@ func TestAFileIsForgottenOnlyWhenNoCopyOfItIsSent(t *testing.T) {
 			readArgs(name, 0, 0), small)
 	}
 
-	_, dropped, saved := ageToolResults(msgs, current, ranAll(msgs))
+	_, dropped, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 	if saved <= 0 {
 		t.Fatal("nothing was left out, so the forgetting rule was not tested")
 	}
@@ -761,7 +761,7 @@ func TestAnEditMarksTheReadItMovedPast(t *testing.T) {
 	msgs, current = appendRead(msgs, current, "call-3", "ander.go", readArgs("ander.go", 0, 0),
 		readResult("ander.go"))
 
-	aged, _, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, _, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	if !strings.HasPrefix(aged[2].Content, "[Hinweis:") {
 		t.Errorf("the read was not marked as pre-edit:\n%.120s", aged[2].Content)
@@ -785,7 +785,7 @@ func TestAnEditMarksTheReadItMovedPast(t *testing.T) {
 	// A second edit of the same file does not stack a second note on the same window.
 	msgs, current = appendTool(msgs, current, "call-4", tools.ToolEditFile,
 		fmt.Sprintf(`{"path":%q,"old_string":"b","new_string":"c"}`, path), "1 Änderung.")
-	aged, _, _ = ageToolResults(msgs, current, ranAll(msgs))
+	aged, _, _ = ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 	notes := 0
 	for _, m := range aged {
 		notes += strings.Count(m.Content, "[Hinweis:")
@@ -851,7 +851,7 @@ func TestAWholeFileRewriteReplacesTheRead(t *testing.T) {
 	msgs, current = appendTool(msgs, current, "call-2", tools.ToolWriteFile,
 		fmt.Sprintf(`{"path":%q,"content":"package chat\n"}`, path), "geschrieben")
 
-	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, dropped, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	if strings.Contains(aged[2].Content, "x = 1") {
 		t.Error("a read from before a whole-file rewrite was still sent in full")
@@ -882,7 +882,7 @@ func TestADeniedEditMarksNothing(t *testing.T) {
 
 	applied := ranAll(msgs)
 	applied[4] = false // the edit result: the card was denied, nothing was written
-	aged, _, saved := ageToolResults(msgs, current, applied)
+	aged, _, saved := ageToolResults(msgs, current, applied, toolsKeptVerbatimTokens)
 
 	if aged[2].Content != readResult(path) {
 		t.Error("a read was marked for an edit that never ran")
@@ -914,7 +914,7 @@ func TestAReadAfterTheEditIsCurrent(t *testing.T) {
 	msgs, current = appendRead(msgs, current, "call-3", path, readArgs(path, 0, 0),
 		readResult(path)+"// nachher\n")
 
-	aged, _, _ := ageToolResults(msgs, current, ranAll(msgs))
+	aged, _, _ := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 
 	// The re-read covers the first window, so it is gone: no note on text that is not sent, and
 	// no duplicate of the file either.
@@ -965,7 +965,7 @@ func TestAShortToolResultIsNeverAged(t *testing.T) {
 		current = append(current, false, true)
 	}
 
-	aged, _, saved := ageToolResults(msgs, current, ranAll(msgs))
+	aged, _, saved := ageToolResults(msgs, current, ranAll(msgs), toolsKeptVerbatimTokens)
 	if saved <= 0 {
 		t.Fatal("nothing was aged out, so the floor was not tested")
 	}
@@ -1047,5 +1047,92 @@ func TestAssembleAgesTheReplyItIsAssembling(t *testing.T) {
 	// The meter describes what is sent: the dropped text is gone from the history segment.
 	if assembly.Budget.History <= 0 {
 		t.Errorf("history segment = %d tokens", assembly.Budget.History)
+	}
+}
+
+// TestTheToolBudgetIsAShareOfTheWindow pins the number ageing is given. The fixed 32 000 is a
+// large model's allowance; handing it to a 32k window means the request can never fit, and there
+// is nothing for a fold to summarise when the growth is the turn being answered.
+func TestTheToolBudgetIsAShareOfTheWindow(t *testing.T) {
+	cases := []struct {
+		limit int
+		want  int
+	}{
+		{0, toolsKeptVerbatimTokens}, // unknown: nothing to take a share of
+		{32_768, 16_384},
+		{8_192, 4_096},
+		{131_072, toolsKeptVerbatimTokens},
+		{1_000_000, toolsKeptVerbatimTokens},
+	}
+	for _, c := range cases {
+		if got := toolKeepBudget(c.limit); got != c.want {
+			t.Errorf("toolKeepBudget(%d) = %d, want %d", c.limit, got, c.want)
+		}
+	}
+}
+
+// TestAssembleKeepsAToolHeavyAnswerInsideASmallWindow is the reported failure: a project review
+// on a llama.cpp server loaded with `-c 32768`. One user turn, then eighteen file windows — the
+// fixed 32 000-token budget let the results fill the window, there was no older turn for the
+// fold to summarise, and the request went out at 32 902 tokens and was refused.
+func TestAssembleKeepsAToolHeavyAnswerInsideASmallWindow(t *testing.T) {
+	const window = 32_768
+	var messages []store.Message
+	seq := 1
+	add := func(role, content string) {
+		messages = append(messages, store.Message{ID: fmt.Sprintf("m%d", seq), Seq: seq,
+			Role: role, Content: content, Status: store.StatusComplete})
+		seq++
+	}
+	read := func(name string) {
+		id := fmt.Sprintf("call-%d", seq)
+		messages = append(messages, store.Message{
+			ID: fmt.Sprintf("m%d", seq), Seq: seq, Role: "assistant", Status: store.StatusComplete,
+			ToolCallsJSON: fmt.Sprintf(`[{"id":%q,"name":"read_file","arguments":"{\"path\":\"%s\"}"}]`,
+				id, name),
+		})
+		seq++
+		add("tool", readResult(name))
+		messages[len(messages)-1].Name = tools.ToolReadFile
+		messages[len(messages)-1].ToolCallID = id
+		messages[len(messages)-1].Status = store.ToolOK
+	}
+
+	add("user", "prüfe den Code")
+	for i := 0; i < 18; i++ {
+		read(fmt.Sprintf("datei%d.go", i))
+	}
+
+	assembly := Assemble(AssemblyInput{
+		Chat:       asmChat(strings.Repeat("Regel für die Prüfung.\n", 200)),
+		Messages:   messages,
+		KnownTools: []string{tools.ToolReadFile},
+		Limit:      window, LimitSource: "backend", Reserve: 1024,
+	})
+
+	if assembly.Budget.Projected > assembly.Budget.EffectiveLimit {
+		t.Fatalf("the request is %d tokens against a %d-token window; the backend refuses it and there is no older turn to fold",
+			assembly.Budget.Projected, assembly.Budget.EffectiveLimit)
+	}
+	// The saving is the older windows, not the one the round is working from.
+	var sawStub, sawNewest bool
+	for _, m := range assembly.Messages {
+		if strings.Contains(m.Content, "rufe das Tool bei Bedarf erneut auf") {
+			sawStub = true
+		}
+		if strings.Contains(m.Content, "datei17.go") && strings.Contains(m.Content, "x = 1") {
+			sawNewest = true
+		}
+	}
+	if !sawStub {
+		t.Error("no older window was replaced by a notice")
+	}
+	if !sawNewest {
+		t.Error("the newest read was aged out; the round would start blind")
+	}
+	// And every file whose only copy went must be readable again, or the model asking for it
+	// back is answered "unchanged" about text the request no longer carries.
+	if len(assembly.AgedReads) == 0 {
+		t.Error("the aged-out reads were not reported, so the tool would refuse to read them again")
 	}
 }

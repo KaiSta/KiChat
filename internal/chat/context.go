@@ -482,7 +482,10 @@ func Assemble(in AssemblyInput) Assembly {
 	// round re-sends all of them. The newest ones are what the round is working from; the
 	// older ones are dropped to a notice (ageToolResults) and the saving comes off the history
 	// segment, so the meter keeps describing the request that is sent.
-	msgs, agedReads, agedTokens := ageToolResults(msgs, currentReply, applied)
+	//
+	// The budget is a share of the window rather than the fixed cap, so a reply on a small
+	// window is not sent whole until the backend refuses it (toolKeepBudget).
+	msgs, agedReads, agedTokens := ageToolResults(msgs, currentReply, applied, toolKeepBudget(in.Limit))
 	budget.History -= agedTokens
 
 	// The per-turn state rides at the very end of the request, after everything the cache is

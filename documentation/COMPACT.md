@@ -1604,9 +1604,8 @@ still has no per-round token ledger, so what a session of this shape really cost
 the backend's own accounting rather than from here.
 
 **The rule.** Within the reply being answered — the messages after the newest user message —
-tool results are kept verbatim newest-first up to `toolsKeptVerbatimTokens` (32 000, roughly the
-last half-dozen file windows), and anything older than that budget and larger than
-`toolStubMinTokens` (600) is replaced by one sentence:
+tool results are kept verbatim newest-first up to `toolKeepBudget`, and anything older than that
+budget and larger than `toolStubMinTokens` (600) is replaced by one sentence:
 
 > `[Tool-Ergebnis von read_file: 4 812 Tokens, aus Platzgründen aus dieser Anfrage entfernt.
 > Der Text bleibt im Verlauf gespeichert; rufe das Tool bei Bedarf erneut auf.]`
@@ -1616,8 +1615,22 @@ the thing that matters, and a notice in its place would cost more explanation th
 Earlier turns are untouched — what an earlier answer was based on is compaction's to summarise,
 not this reply's to rewrite.
 
+**The budget is a share of the window, not the fixed 32 000.** `toolKeepBudget` is half the
+model's context window, capped at `toolsKeptVerbatimTokens` (32 000, roughly the last half-dozen
+file windows of a large model). The fixed number alone described no window the budget had to fit
+inside: on a 32 768-token llama.cpp server it is essentially the whole window. Reported from a
+session there: a one-turn project review kept enough of its file windows to fill the window,
+there was no older turn for the fold to summarise — the results belong to the turn being
+answered — and the request went out at 32 902 tokens and was refused, losing the answer. Half
+leaves the other half for the system prompt, the memory, the reply's own calls and the reserve.
+
+The window and not the effective limit, because a backend's published per-request ceiling can be
+far below its window, and withholding a result because of one is the ration the next section says
+was removed. A window nobody reports keeps the fixed number. Pinned by
+`TestTheToolBudgetIsAShareOfTheWindow` and `TestAssembleKeepsAToolHeavyAnswerInsideASmallWindow`.
+
 **A re-read replaces the read before it.** Ageing alone would keep five copies of one file for
-as long as the reply stays inside the 32 000 budget, which is exactly the state a reply reaches
+as long as the reply stays inside the budget, which is exactly the state a reply reaches
 when it checks its own work: read, edit, read again, edit again. `supersedeReads` therefore runs
 before the budget is counted, and leaves out every read whose lines a later read of the same
 file covered as well:
