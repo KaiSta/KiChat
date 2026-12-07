@@ -538,19 +538,72 @@ func TestAnInstallForAPinLeavesTheDefaultAlone(t *testing.T) {
 		Variant: config.AccelVulkan,
 		Name:    "llama-b11541-bin-ubuntu-vulkan-x64.tar.gz",
 	}
-	if err := a.recordInstall(rt.LlamaCPP, asset, "", false); err != nil {
+	pinnedPath := writeModelFile(t, root)
+	pinned := config.ManagedModel{ModelPath: pinnedPath, Runtime: map[string]string{pinnedPath: config.AccelVulkan}}
+	if err := a.recordInstall(rt.LlamaCPP, asset, "", adoptIfStillDefault(pairFor(a.Settings(), pinned))); err != nil {
 		t.Fatalf("recordInstall for a pin: %v", err)
 	}
 	if got := a.Settings().Runtime; got.Accelerator != config.AccelROCm || got.Tag != "b11541-rocm-10.0" {
 		t.Errorf("a pinned install moved the default to %+v", got)
 	}
 
-	if err := a.recordInstall(rt.LlamaCPP, asset, "", true); err != nil {
+	if err := a.recordInstall(rt.LlamaCPP, asset, "", adoptAlways); err != nil {
 		t.Fatalf("recordInstall for the picker: %v", err)
 	}
 	got := a.Settings().Runtime
 	if got.Accelerator != config.AccelVulkan || got.Tag != "b11541-vulkan" {
 		t.Errorf("the picker's own install recorded %+v, want the build it fetched", got)
+	}
+}
+
+// TestADownloadAdoptsOnlyADefaultStillInForce: the adoption rule is asked when the archive
+// has landed, not when it was requested. A download runs for minutes, and a default the
+// user moved to a different family meanwhile is not put back to the build that was fetched.
+func TestADownloadAdoptsOnlyADefaultStillInForce(t *testing.T) {
+	root := t.TempDir()
+	settings := config.Default()
+	settings.Runtime.Distribution = config.DistLlamaCPP
+	settings.Runtime.Accelerator = config.AccelROCm
+	settings.Runtime.Tag = "b11541-rocm-10.0"
+	a := pinnedApp(t, root, settings)
+
+	// The row asks for the default pair's own ROCm build, so the old answer would have
+	// been to adopt it.
+	pair := pairFor(a.Settings(), config.ManagedModel{ModelPath: writeModelFile(t, root)})
+	adopt := adoptIfStillDefault(pair)
+	if !adopt(a.Settings()) {
+		t.Fatal("the pair is not the default: this test would not cover the race")
+	}
+
+	// While it downloads, the user moves the default to Vulkan.
+	a.settingsMu.Lock()
+	a.settings.Runtime.Accelerator = config.AccelVulkan
+	a.settings.Runtime.Tag = "b11541-vulkan"
+	a.settingsMu.Unlock()
+
+	asset := rt.Asset{
+		Tag:     "b11541",
+		Variant: config.AccelROCm,
+		Name:    "llama-b11541-bin-ubuntu-rocm-6.2-x64.tar.gz",
+	}
+	if err := a.recordInstall(rt.LlamaCPP, asset, "", adopt); err != nil {
+		t.Fatalf("recordInstall: %v", err)
+	}
+	if got := a.Settings().Runtime; got.Accelerator != config.AccelVulkan || got.Tag != "b11541-vulkan" {
+		t.Errorf("a download requested under the old default moved it to %+v", got)
+	}
+
+	// The same fetch, with the default it was requested against still in force, is the
+	// build the app runs and is recorded.
+	a.settingsMu.Lock()
+	a.settings.Runtime.Accelerator = config.AccelROCm
+	a.settings.Runtime.Tag = "b11541-rocm-10.0"
+	a.settingsMu.Unlock()
+	if err := a.recordInstall(rt.LlamaCPP, asset, "", adopt); err != nil {
+		t.Fatalf("recordInstall: %v", err)
+	}
+	if got := a.Settings().Runtime; got.Accelerator != config.AccelROCm || got.Tag != asset.Dir() {
+		t.Errorf("the default's own install recorded %+v, want %s", got, asset.Dir())
 	}
 }
 

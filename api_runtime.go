@@ -922,19 +922,20 @@ func (a *App) InstallLlamaRuntime(accelerator, source string) error {
 	a.installMu.Unlock()
 	stored := a.Settings()
 	dist := resolvedDistribution(installDistribution(source, stored.Runtime.Distribution))
-	go a.installRuntime(dist, installAccelerator(accelerator, stored.Runtime.Accelerator), true)
+	go a.installRuntime(dist, installAccelerator(accelerator, stored.Runtime.Accelerator), adoptAlways)
 	return nil
 }
 
 // InstallManagedModelBuild downloads the build one managed model would start with: the
 // family its file pins, on the source the file forces (PrismML, for a ternary file).
 //
-// It adopts the build only when the pair is the default the settings already name. A file
-// with no pin and no installed build is asking for the picker's own download, and recording
-// it is what keeps the tag and the update comparison in track of what is on disk. A pin (or
-// a ternary file's forced source) is one file's runtime instead: recording that download would
-// move every other model onto the family one file asked for — the silent substitution the
-// picker itself refuses to make.
+// It adopts the build only while the pair is still the default when the download finishes. A
+// file with no pin and no installed build is asking for the picker's own download, and
+// recording it is what keeps the tag and the update comparison in track of what is on disk. A
+// pin (or a ternary file's forced source) is one file's runtime instead: recording that
+// download would move every other model onto the family one file asked for — the silent
+// substitution the picker itself refuses to make. The question is asked at the end, so a
+// default the user changed while the archive downloaded is not silently put back.
 func (a *App) InstallManagedModelBuild(backendID string) error {
 	if err := a.ensure(); err != nil {
 		return err
@@ -961,7 +962,7 @@ func (a *App) InstallManagedModelBuild(backendID string) error {
 	}
 	a.installBusy, a.installPhase, a.installErr, a.installDone, a.installTotal = true, "lookup", "", 0, 0
 	a.installMu.Unlock()
-	go a.installRuntime(pair.dist, pair.family, adoptInstalledPair(settings, pair))
+	go a.installRuntime(pair.dist, pair.family, adoptIfStillDefault(pair))
 	return nil
 }
 
@@ -1097,7 +1098,7 @@ func (a *App) ScanMLXModelFolder(dir string) rt.MLXScan {
 }
 
 // installRuntime is the download itself, on its own goroutine.
-func (a *App) installRuntime(dist rt.Distribution, accelerator string, adopt bool) {
+func (a *App) installRuntime(dist rt.Distribution, accelerator string, adopt adoptRule) {
 	asset, err := a.installer.Latest(a.ctx, dist, goruntime.GOOS, goruntime.GOARCH, accelerator)
 	if err != nil {
 		a.finishInstall(err)
@@ -1124,20 +1125,23 @@ func (a *App) installRuntime(dist rt.Distribution, accelerator string, adopt boo
 }
 
 // recordInstall writes what an install fetched into the settings — but only when the
-// download was the picker's own.
+// download should become the default.
 //
 // A build fetched for one pinned file is deliberately not adopted: recording it would move
 // every other model onto the family that file asked for, which is the silent substitution
-// the picker itself refuses to make. It is a function of its own so that half can be
-// tested without a download.
-func (a *App) recordInstall(dist rt.Distribution, asset rt.Asset, binary string, adopt bool) error {
-	if !adopt {
+// the picker itself refuses to make. The rule is asked here, against the settings as they
+// are now, rather than carried in as a decision made before the download started — a
+// default changed in between is the user's choice and must not be overwritten. It is a
+// function of its own so that half can be tested without a download.
+func (a *App) recordInstall(dist rt.Distribution, asset rt.Asset, binary string, adopt adoptRule) error {
+	a.settingsMu.Lock()
+	if !adopt(a.settings) {
+		a.settingsMu.Unlock()
 		if a.ctx != nil {
-			runtime.LogInfof(a.ctx, "%s llama-server %s (%s) für ein gepinntes Modell installiert, Standard bleibt unverändert: %s", dist.ID, asset.Dir(), asset.Variant, binary)
+			runtime.LogInfof(a.ctx, "%s llama-server %s (%s) installiert, Standard bleibt unverändert: %s", dist.ID, asset.Dir(), asset.Variant, binary)
 		}
 		return nil
 	}
-	a.settingsMu.Lock()
 	a.settings.Runtime.Distribution = dist.ID
 	a.settings.Runtime.Tag = asset.Dir()
 	a.settings.Runtime.Accelerator = asset.Variant
