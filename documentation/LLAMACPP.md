@@ -615,8 +615,7 @@ llama.cpp or another family. Measured: selecting ROCm over an installed Vulkan b
 reporting and starting Vulkan, because the recorded `…-vulkan` directory passed the source
 test while its family was never compared.
 
-`TestTheSelectedSourceDecidesWhichBuildKiChatStarts` pins both directions: with the fork
-selected and only an upstream build on disk, `installed` is false and a start is refused;
+`TestTheSelectedSourceDecidesWhichBuildKiChatStarts` pins both directions: with the fork selected and only an upstream build on disk, `installed` is false and a start is refused;
 with a fork build on disk, that build is the one named and started (the version line proves
 it) even while the recorded tag still names upstream's. `TestTheSelectedFamilyDecidesWhich
 BuildKiChatStarts` does the same one level down: ROCm selected over an installed Vulkan
@@ -624,6 +623,41 @@ build is not installed until a ROCm build is there, and then the ROCm build is t
 started and marked running. The builds sit side by side in one runtime folder and the
 cleanup list treats each on its own, so switching back and forth does not have to
 re-download.
+
+**One file can run a different family than the rest, and a ternary file forces its source.**
+`ManagedModel.Runtime` keeps one family per GGUF path, the same shape as `Experts` and `MTP`
+and for the same reason: the chat's picker moves only `ModelPath`, so a family chosen for
+Qwen4 must not follow the next file started on that entry. Resolution is one function
+parameterised by the pair — the recorded build when it belongs to that source and family,
+otherwise the newest installed build of it (`Installer.Find`) — so `managedLauncherFor`
+answers for a pin and `managedLauncher` is the same call with the pair Settings names. The
+source is deliberately *not* part of the pin: a file whose tensor table carries `PQ2_0` or
+`PTQ1_0` forces PrismML (`GGUFInfo.Ternary`, read where the probe already walks the table for
+MTP), because mainline refuses those types outright, and every other file uses the source in
+Settings. A pinned pair that is not installed is a refusal naming it, and the download beside
+it (`InstallManagedModelBuild`) adopts the build only when the pair is the default
+(`adoptInstalledPair`): a file with no pin and no installed build is asking for the picker's
+own download, so the recorded tag and the update comparison have to see it, while a pin (or a
+ternary file's forced source) is one file's runtime, and recording that would move every other
+model onto the family that file asked for. A family the source does not publish (OpenVINO under the fork,
+ROCm on macOS) is a different sentence from a missing download. A custom `BinaryPath` answers
+only files that pin no family and that the fork does not have to load: one binary cannot be two
+families, and a path nobody here installed cannot be known to carry the fork's kernels — so a
+ternary file starts the fork's build even with a custom launcher configured. The status row
+names the build a start would really run. That row also carries its own build's device reading
+(`devices`, `devicesMissingLibs`, `deviceFreeBytes`), because the status-level list describes
+the default launcher: a Vulkan-pinned file under a CPU default has a card the header never
+mentions, and the free-memory warning, the expert suggestion and the start's over-commit guard
+all read the row's answer rather than the header's. The probe is `devicesFor`, cached by
+launcher path, so the header and a row that run the same build share one `--list-devices`
+reading and a poll asks each distinct build at most once. The cleanup list keeps every build a configured file would
+start, not only the default one, and a pinned build's update is the same "install that family
+again", since the panel's update reading still compares the default pair.
+*Measured in `runtime_pin_test.go`: a pinned file starts the pinned build while the default one
+stays installed, its row reports that build's devices and the start is refused when the card it
+sees cannot hold the model, a missing pin is refused by name, a ternary file starts the fork
+with no pin and leaves the default untouched, one press on the cleanup keeps the build a pin
+runs, and `recordInstall` for a pin writes nothing global.*
 
 ### 3.10 Where the GGUF comes from
 

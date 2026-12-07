@@ -510,12 +510,14 @@ things this section left open:
 - **A `Needs: ["prism"]` row is marked, not offered for install.** A ternary GGUF uses the
   fork-private GGML types `PQ2_0`/`PTQ1_0`, and a mainline build refuses the file outright
   (documentation/LLAMACPP.md §3) — so the shelf shows the row with *Needs PrismML*, and
-  its Install stays disabled while the configured source is upstream's, with the hint
-  saying where the source is switched. That is §7.3's "hidden with a reason" with the
-  row kept visible: a 27B in 6 GB is a good reason to go and switch, and hiding it
-  would hide why the fork exists. The rule is `Pick.Blocked`: it compares the row's
-  `Needs` with the configured source and ships the sentence as the row's `blocked`, so
-  the window renders a decision rather than making one.
+  its Install stays disabled while no build of the fork is on disk, with the hint
+  saying where the source is installed. That is §7.3's "hidden with a reason" with the
+  row kept visible: a 27B in 6 GB is a good reason to install the fork, and hiding it
+  would hide why the fork exists. The rule is `Pick.Blocked`: it asks whether a build of
+  the fork is installed rather than which source the settings name — a ternary file
+  forces that source itself (LLAMACPP.md §3.9), so a download is installable while the
+  default picker stays upstream — and ships the sentence as the row's `blocked`, so the
+  window renders a decision rather than making one.
 
 The 96 GB+ pick is **not** in the table yet: `unsloth/Qwen3.8-Flash-Next-GGUF` publishes
 only split GGUFs (`…-00001-of-00004.gguf`), which the engine installs since 0.9.1 (§13.1),

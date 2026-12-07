@@ -321,7 +321,10 @@ pin that keeps AMD's packages ahead of Ubuntu's — are in
 
 **Ternary weights** — GGML types `PQ2_0`, `PTQ1_0` — are refused by mainline llama.cpp, so they
 need [PrismML's fork](https://github.com/PrismML-Eng/llama.cpp), which KiChat offers as the
-**llama.cpp source** in Settings → Backends. The fork compiles its ternary kernels into its GPU
+**llama.cpp source** in Settings → Backends. A file is recognised from its own tensor table, so it
+runs on the fork as soon as that build is installed, whatever the default source says; a build
+family can also be pinned per file in its entry (Qwen4 on Vulkan while everything else stays on
+ROCm). The fork compiles its ternary kernels into its GPU
 backends, so offloading one genuinely accelerates it: measured on
 `Ternary-Bonsai-2-27B-PQ2_0.gguf`, 65 of 65 layers on the GPU at 53–57 tok/s against 4.6 tok/s
 with the layers left on the CPU. [`LLAMACPP.md` §4](documentation/LLAMACPP.md#4-ternary-models-on-the-gpu-measured)
