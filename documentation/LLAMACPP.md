@@ -635,11 +635,14 @@ source is deliberately *not* part of the pin: a file whose tensor table carries 
 `PTQ1_0` forces PrismML (`GGUFInfo.Ternary`, read where the probe already walks the table for
 MTP), because mainline refuses those types outright, and every other file uses the source in
 Settings. A pinned pair that is not installed is a refusal naming it, and the download beside
-it (`InstallManagedModelBuild`) adopts the build only when the pair is the default
-(`adoptInstalledPair`): a file with no pin and no installed build is asking for the picker's
-own download, so the recorded tag and the update comparison have to see it, while a pin (or a
-ternary file's forced source) is one file's runtime, and recording that would move every other
-model onto the family that file asked for. A family the source does not publish (OpenVINO under the fork,
+it (`InstallManagedModelBuild`) adopts the build only while the pair is still the default when
+the download finishes (`adoptInstalledPair`, asked through `adoptIfStillDefault`): a file with
+no pin and no installed build is asking for the picker's own download, so the recorded tag and
+the update comparison have to see it, while a pin (or a ternary file's forced source) is one
+file's runtime, and recording that would move every other model onto the family that file
+asked for. The question is asked at the end and not when the button was pressed, because the
+archive takes minutes: a default the user moved to another family meanwhile is their choice,
+and the build that was requested under the old one must not overwrite it. A family the source does not publish (OpenVINO under the fork,
 ROCm on macOS) is a different sentence from a missing download. A custom `BinaryPath` answers
 only files that pin no family and that the fork does not have to load: one binary cannot be two
 families, and a path nobody here installed cannot be known to carry the fork's kernels — so a
@@ -657,7 +660,8 @@ again", since the panel's update reading still compares the default pair.
 stays installed, its row reports that build's devices and the start is refused when the card it
 sees cannot hold the model, a missing pin is refused by name, a ternary file starts the fork
 with no pin and leaves the default untouched, one press on the cleanup keeps the build a pin
-runs, and `recordInstall` for a pin writes nothing global.*
+runs, `recordInstall` for a pin writes nothing global, and an install requested against a
+default that changed while it downloaded leaves the new default alone.*
 
 ### 3.10 Where the GGUF comes from
 

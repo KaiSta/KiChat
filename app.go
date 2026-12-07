@@ -1059,6 +1059,23 @@ func adoptInstalledPair(settings config.Settings, pair buildPair) bool {
 	return pair.dist.ID == def.dist.ID && pair.family == def.family
 }
 
+// adoptRule answers, against the settings as they stand now, whether a build that has just
+// finished downloading becomes the default. It is a question for the end of the download,
+// not its start: an archive takes minutes, and a default the user changed while it ran must
+// not be put back to the family that was fetched before the change.
+type adoptRule func(config.Settings) bool
+
+// adoptAlways is the picker's own download: the user named that build, so it is the build
+// the app runs from then on even if the pickers were changed while it downloaded.
+func adoptAlways(config.Settings) bool { return true }
+
+// adoptIfStillDefault is one model row's download: it becomes the default only while the
+// pair it was fetched for is still the pair Settings names. Otherwise the file's build is
+// on disk where its pin looks, and the default the user moved to stays where they put it.
+func adoptIfStillDefault(pair buildPair) adoptRule {
+	return func(settings config.Settings) bool { return adoptInstalledPair(settings, pair) }
+}
+
 // pairPublished reports whether the pair's source publishes that family on this
 // platform. A value the source does not have — OpenVINO under the fork, ROCm on macOS —
 // is refused with its own sentence rather than reported as a missing download.
