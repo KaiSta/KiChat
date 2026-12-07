@@ -191,36 +191,41 @@ answer to a backend saying the request is too big (the vendor's own shapes are i
   largest single request the account may send), and its gate is `0.9 × ceiling` against the
   *projected* prompt. Its card says `auto`, which is exactly what a threshold nobody pressed means.
 
-  The gate is asked again **between tool rounds** (`generate` calls `autoFold` with
-  `midTurn` set, before every round after the first): a round appends a model reply and a tool
-  result that the check before the turn could not price, and a refusal there costs the whole
-  answer — `foldForSize` answers it on the turn's error and restarts the turn. The **ceiling** is
-  always asked mid-turn. The **user's threshold** is asked only when `Compact.MidTurnCheck` is on
-  (`autoFoldThreshold`, one function so the two calls cannot disagree about what "switched on"
-  means): folding on a window rather than on a published ceiling spends a summarisation inside the
-  answer the user is reading, so it is their decision and it ships off. That switch is also the
-  only mid-turn check a backend that publishes **no** ceiling can get at all — every local model
-  — and without it such a turn is only ever priced before it starts. An automatic fold there also
-  *aims* at the threshold (`Target`), and that is what lets it run at all on a history shorter
-  than `KeepRecentTurns`: the planner refuses a targetless fold whose cut would keep every turn,
-  and a turn that grows through tool calls is usually one of a few long turns rather than one of
-  many short ones. The fold still stops before the newest user turn, so the question being answered
-  and the tool results it is working from stay verbatim; the check before a turn is untouched, and
-  a short chat there is still left alone. Pinned by
-  `TestABetweenRoundCheckFoldsAChatShorterThanKeepRecentTurns`.
-  Pinned by `TestTheBetweenRoundFoldAsksTheThresholdOnlyWhenTheUserSaidSo` and
+  The gate is asked again **between tool rounds**: `generate` assembles the round's request and
+  asks `autoFold` about the request that is about to go out, because a round appends a model reply
+  and a tool result that the check before the turn could not price, and a refusal there costs the
+  whole answer — `foldForSize` answers it on the turn's error and restarts the turn. The
+  **ceiling** is always asked mid-turn, and so is the **window** itself: a request already over
+  the effective limit cannot be sent, so `autoFold` hands the effective limit to the planner as a
+  hard bound at 1.0 (`PlanInput.FitWindow`, `foldCauseWindow`) and folds whether or not the early
+  check is on. Measured: a local model at 104 % of its window kept generating; the round after a
+  tool call had grown past the window, the early check was off, so nothing folded, and the request
+  went out only to be refused. The **user's threshold** is still asked only when
+  `Compact.MidTurnCheck` is on (`autoFoldThreshold`, one function so the two calls cannot disagree
+  about what "switched on" means): folding at the threshold rather than at the window spends a
+  summarisation inside the answer the user is reading, so that decision is theirs and it ships
+  off. The switch therefore decides how *early* a local model folds, not whether a request that
+  no longer fits is sent. An automatic fold there also *aims* at the threshold (`Target`), and
+  that is what lets it run at all on a history shorter than `KeepRecentTurns`: the planner refuses
+  a targetless fold whose cut would keep every turn, and a turn that grows through tool calls is
+  usually one of a few long turns rather than one of many short ones. The fold still stops before
+  the newest user turn, so the question being answered and the tool results it is working from
+  stay verbatim; the check before a turn is untouched, and a short chat there is still left alone.
+  Pinned by `TestABetweenRoundCheckFoldsAChatShorterThanKeepRecentTurns`,
+  `TestTheBetweenRoundFoldAsksTheThresholdOnlyWhenTheUserSaidSo`,
   `TestTheMidTurnCheckFoldsALocalToolTurnWhenTheUserAsks` (which asserts the pre-turn check stays
-  quiet, so the fold it sees is the mid-turn one). The mid-turn switch is **subordinate**: a chat
-  whose automatic compaction is off does not regain it between rounds.
+  quiet, so the fold it sees is the mid-turn one) and
+  `TestTheWindowIsFoldedBetweenRoundsEvenWithTheEarlyCheckOff`. The mid-turn switch is
+  **subordinate**: a chat whose automatic compaction is off does not regain it between rounds,
+  and the window bound is not quietly folded for it either.
 
-  A **project** is the one exception, and `autoFoldThreshold` is where it is written down: it
-  asks its threshold between rounds whatever the switch says. The switch is a choice a chat can
-  make because a chat has an alternative — end the answer, fold before the next message — while
-  a project's reply *is* the piece of work, and the round it is in the middle of is the answer,
-  so a request that outgrows the window costs that work instead of delaying it. Nothing else
-  folds it either: `Assemble` ([internal/chat/context.go](../internal/chat/context.go)) measures
-  an over-full request and never trims one. The master switches are not overridden, so
-  compaction switched off is still no fold, and
+  A **project** is the one exception to the switch, and `autoFoldThreshold` is where it is written
+  down: it asks its threshold between rounds whatever the switch says. The switch is a choice a
+  chat can make because a chat has an alternative — end the answer, fold before the next message —
+  while a project's reply *is* the piece of work, and the round it is in the middle of is the
+  answer, so a threshold that is only asked before the turn can leave the work overfull before it
+  reaches the next message. The window bound needs no exception because it is hard for every chat.
+  The master switches are not overridden, so compaction switched off is still no fold, and
   `TestAProjectChecksBetweenRoundsWithoutTheChatSwitch` pins both halves — the fold with the
   chat switch where it ships, and none with the feature off.
 
@@ -298,31 +303,33 @@ letting the click be the thing that discovers the refusal.
 
 ### 5.1 The gate
 
-Without `Force`, the plan is empty unless `Budget.ProjectedRatio` has reached **the tighter of two
-bounds**, and that comparison is one function (`automaticBound`) because the two are one decision
-rather than two that have to be reasoned about together:
+Without `Force`, the plan is empty unless `Budget.ProjectedRatio` has reached **the tighter of its
+bounds**, and that comparison is one function (`automaticBound`) because the bounds are one decision
+rather than several that have to be reasoned about together:
 
 | bound | where it comes from | expressed as | folds at |
 | --- | --- | --- | --- |
 | `Threshold` | the user's setting (per chat, else global, else 0.80) | already a ratio | its own value |
 | `Ceiling` | the backend's published per-request limit, in tokens | `0.9 × ceiling / effective limit` | 0.9 of the ceiling |
+| `FitWindow` | the model's own effective limit, between tool rounds | 1.0 of the effective limit | at the limit, whatever `MidTurnCheck` says |
 
-Both are measured against the **projected** next request (which includes the response reserve), not
+All are measured against the **projected** next request (which includes the response reserve), not
 the last one — the fold has to fire before the request that would overflow, not after it. The reason
 string records which bound fired: `Kontext bei 83% (Schwelle 80%)`, `Anfrage bei 3800 von 4000 Token
-des Anfrage-Limits`, or `manuell ausgelöst` for a forced run.
+des Anfrage-Limits`, `Kontext bei 104% des Fensters`, or `manuell ausgelöst` for a forced run.
 
-The two differ in what crossing them *means*, and that is the whole of the rest of the difference. A
-threshold reached folds as far as its cut allows — the context is fuller than the user wants — while
-a request that has reached a ceiling's fold point is one the backend would **refuse**, so it folds
+The bounds differ in what crossing them *means*, and that is the whole of the rest of the difference.
+A threshold reached folds as far as its cut allows — the context is fuller than the user wants —
+while a request that has reached a ceiling's fold point is one the backend would **refuse**, so it folds
 further: to the ceiling itself, through the same target walk a manual "→ 60 %" uses (§5.4). The aim
 is decided by the ceiling's own fold point rather than by which bound fired, because a fold
 triggered by a *lower* threshold on a chat that is already at the ceiling has to reach it as well.
 
-There is one exception, and it is the floor under the threshold: when the **projected request is
-already over the effective limit**, keeping the recent turns is not a saving. The fold aims at the
-bound that fired, through the same walk, because a cut at the keep-turns boundary can leave a
-request that still does not fit. That is the shape a **project** has — a few long work sessions,
+The floor under every bound is the effective limit itself: when the **projected request is already
+over it**, keeping the recent turns is not a saving. The fold aims at the bound that fired, through
+the same walk, because a cut at the keep-turns boundary can leave a request that still does not fit.
+That is also exactly what the `FitWindow` bound adds between rounds, where the request has already
+grown. It is the shape a **project** has too — a few long work sessions,
 often fewer turns than `KeepRecentTurns` — and without the aim the fold either refused (nothing
 older to fold) and the oversized request went out, or trimmed one turn and left the kept turns
 several windows large. Measured: a two-turn project priced at 23 031 estimated tokens against a
@@ -342,7 +349,7 @@ Pinned by `TestTheTwoAutomaticBoundsAreOneDecision`, `TestACeilingAboveTheWindow
 window.** `ContextBudget.EffectiveLimit` is the smaller of the model's window and the backend's
 own per-request ceiling (Groq's per-minute token allowance, GROQ.md §6), and `Percent`,
 `ProjectedRatio` and `OverLimit` are all computed from it. So on a backend that publishes such a
-ceiling, both automatic bounds are ratios of the same limit, and the percentage the user reads in
+ceiling, every automatic bound is a ratio of the same limit, and the percentage the user reads in
 the meter is the percentage the planner acts on — a chat at 7 % of a 131k window but 108 % of an 8k
 ceiling is already over the line, and reads that way.
 
@@ -1118,7 +1125,7 @@ What the recovery cannot see. Each is narrow:
 | setting | default | effect |
 | --- | --- | --- |
 | `Enabled` | `true` | master switch for the automatic **threshold** (manual still works, and a backend's published ceiling folds regardless — §4) |
-| `MidTurnCheck` | `false` | ask the threshold again between the tool rounds of one answer. Off because it costs a summary inside an answer somebody waits for; it is the only mid-turn check a backend with no published ceiling gets, and a **project** asks it regardless — its reply has no fold point between two messages (§4) |
+| `MidTurnCheck` | `false` | ask the threshold again between the tool rounds of one answer. Off because it costs a summary inside an answer somebody waits for, so a local model folds at the window rather than at the threshold unless it is on; a **project** asks it regardless — its reply has no fold point between two messages (§4). The window itself is folded between rounds whether this is on or off |
 | `Threshold` | `0.80` | projected ratio at which the threshold bound fires |
 | `KeepRecentTurns` | `6` | turns kept verbatim; also the floor for the forced-short-chat rule |
 | `KeepRecentTokens` | `0` (derived) | size budget for the kept tail; 0 means a quarter of the effective limit, clamped to 2000–15000. The smaller of the two keep rules wins (§5.2) |
@@ -1158,6 +1165,7 @@ already read, a condensation decides what a tool result becomes on its way in.
 | backend rejects the `reasoning` field | that model is retired from the native route, not the namespace | `retireReasoning` |
 | chat shorter than `keepTurns`, automatic with no bound crossed | no compaction, reason `nichts zu komprimieren` | `compact.go:340` |
 | chat shorter than `keepTurns`, a target (manual, or the ceiling bound) | folds up to the newest user turn | `compact.go:340` |
+| a tool round grows the request past the window, `MidTurnCheck` off | folded between rounds for the window bound; the round after it fits | `generate.go`, `PlanInput.FitWindow` |
 | manual with nothing older at all | extends the cut to the end of the chat | `compact.go:414` |
 | both automatic bounds crossed in one turn | **one** fold and one summary — the planner holds both bounds | `autoFold`, `automaticBound` |
 

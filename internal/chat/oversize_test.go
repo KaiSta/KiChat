@@ -1576,7 +1576,7 @@ func TestTheBetweenRoundFoldAsksTheThresholdOnlyWhenTheUserSaidSo(t *testing.T) 
 		settings.Compact.Threshold = 0.01
 		settings.Compact.MidTurnCheck = midTurnCheck
 		if err := engine.autoFold(context.Background(), &chat, provider, "fake", "fake-model",
-			provider.model, settings, midTurn); err != nil {
+			provider.model, settings, midTurn, false); err != nil {
 			t.Fatalf("autoFold: %v", err)
 		}
 		return len(summariesOf(t, st))
@@ -1636,7 +1636,7 @@ func TestABetweenRoundCheckFoldsAChatShorterThanKeepRecentTurns(t *testing.T) {
 		settings.Compact.Threshold = 0.01
 		settings.Compact.MidTurnCheck = true
 		if err := engine.autoFold(context.Background(), &chat, provider, "fake", "fake-model",
-			provider.model, settings, midTurn); err != nil {
+			provider.model, settings, midTurn, false); err != nil {
 			t.Fatalf("autoFold: %v", err)
 		}
 		return len(summariesOf(t, st))
@@ -1674,23 +1674,9 @@ func TestTheMidTurnCheckFoldsALocalToolTurnWhenTheUserAsks(t *testing.T) {
 		seedLongHistory(t, st, 8)
 
 		call := "```tool_call\n{\"name\": \"search_web\", \"arguments\": {\"query\": \"mietrecht\"}}\n```"
-		report := strings.Repeat("Der Bericht ist lang und wird länger. ", 450)
-		replies := [][]llm.StreamEvent{
-			{{Type: llm.EventDelta, Text: call + "\n\n" + report}},
-		}
-		if midTurnCheck {
-			replies = append(replies, []llm.StreamEvent{
-				{Type: llm.EventDelta, Text: "Zusammenfassung"}, {Type: llm.EventDone},
-			})
-		}
-		replies = append(replies, []llm.StreamEvent{
-			{Type: llm.EventDelta, Text: "Antwort"}, {Type: llm.EventDone},
-		})
-
 		provider := &fakeProvider{
 			// No ceiling: the shape of every local backend here.
-			model:   llm.ModelInfo{ID: "fake-model", Backend: "fake", ContextLimit: 8192, State: llm.StateLoaded},
-			replies: replies,
+			model: llm.ModelInfo{ID: "fake-model", Backend: "fake", ContextLimit: 8192, State: llm.StateLoaded},
 		}
 		engine, captured := newTestEngine(t, st, provider)
 		if midTurnCheck {
@@ -1710,6 +1696,28 @@ func TestTheMidTurnCheckFoldsALocalToolTurnWhenTheUserAsks(t *testing.T) {
 		if before.Budget.ProjectedRatio >= 0.8 {
 			t.Fatalf("the turn's own check already folds at %.2f", before.Budget.ProjectedRatio)
 		}
+		// Aim the reply at 88 % of the window: past the 80 % threshold the switch is
+		// about, but short of the window itself, so a run without the switch has nothing
+		// to fold for and the two cases differ only in whether the early check is on.
+		room := int(0.88*float64(provider.model.ContextLimit)) - before.Budget.Projected
+		if room <= 0 {
+			t.Fatalf("the fixture leaves no room for the reply: projected %d of %d",
+				before.Budget.Projected, provider.model.ContextLimit)
+		}
+		// Four characters per token is the estimator's rough rate for a bare word.
+		report := strings.Repeat("x", room*4)
+		replies := [][]llm.StreamEvent{
+			{{Type: llm.EventDelta, Text: call + "\n\n" + report}},
+		}
+		if midTurnCheck {
+			replies = append(replies, []llm.StreamEvent{
+				{Type: llm.EventDelta, Text: "Zusammenfassung"}, {Type: llm.EventDone},
+			})
+		}
+		replies = append(replies, []llm.StreamEvent{
+			{Type: llm.EventDelta, Text: "Antwort"}, {Type: llm.EventDone},
+		})
+		provider.replies = replies
 
 		if err := engine.Send(TurnRequest{ChatID: "chat-1", Text: "Eine neue Frage"}); err != nil {
 			t.Fatalf("Send: %v", err)
@@ -1747,5 +1755,95 @@ func TestTheMidTurnCheckFoldsALocalToolTurnWhenTheUserAsks(t *testing.T) {
 	}
 	if carriedOldest {
 		t.Error("the round after the fold still carried the oldest turn verbatim")
+	}
+}
+
+// TestTheWindowIsFoldedBetweenRoundsEvenWithTheEarlyCheckOff is the hard bound under the
+// switch: Compact.MidTurnCheck chooses whether to fold at the user's threshold early, not
+// whether a request that no longer fits the window is sent. The measured failure was a
+// local model at 104 % of its window that kept generating: the round after a tool call had
+// grown past the window, the early check was off, so nothing folded, and the request that
+// went out was one the backend could only refuse — which cost the whole answer.
+func TestTheWindowIsFoldedBetweenRoundsEvenWithTheEarlyCheckOff(t *testing.T) {
+	st := newTestStore(t)
+	chat := makeChat(t, st)
+	chat.AutoCompact = true
+	if err := st.UpdateChat(chat); err != nil {
+		t.Fatalf("enable auto-compaction: %v", err)
+	}
+	seedLongHistory(t, st, 8)
+
+	const window = 8192
+	call := "```tool_call\n{\"name\": \"search_web\", \"arguments\": {\"query\": \"mietrecht\"}}\n```"
+	// Grow past the window without being larger than it on its own: the reply is what the
+	// next round carries, and the older turns are what a fold may replace.
+	report := ""
+	provider := &fakeProvider{
+		model: llm.ModelInfo{ID: "fake-model", Backend: "fake", ContextLimit: window, State: llm.StateLoaded},
+		replies: [][]llm.StreamEvent{
+			{{Type: llm.EventDelta, Text: call + "\n\n" + report}, {Type: llm.EventDone}},
+			{{Type: llm.EventDelta, Text: "Zusammenfassung"}, {Type: llm.EventDone}},
+			{{Type: llm.EventDelta, Text: "Antwort"}, {Type: llm.EventDone}},
+		},
+	}
+	engine, captured := newTestEngine(t, st, provider)
+	settings := engine.Settings()
+	settings.Compact.Threshold = 0.8
+	settings.Compact.MidTurnCheck = false
+	engine.Settings = func() config.Settings { return settings }
+
+	before, _, err := engine.buildAssembly(context.Background(), &chat, "fake", "fake-model",
+		engine.Settings(), provider.model, tools.TextProtocolHint(config.LangEnglish), "", "")
+	if err != nil {
+		t.Fatalf("buildAssembly: %v", err)
+	}
+	if before.Budget.ProjectedRatio >= 0.8 {
+		t.Fatalf("the turn's own check already folds at %.2f", before.Budget.ProjectedRatio)
+	}
+	room := window*104/100 - before.Budget.Projected
+	if room <= 0 {
+		t.Fatalf("the fixture is already over the window: projected %d of %d",
+			before.Budget.Projected, window)
+	}
+	// The estimator counts a bare word at about four characters per token.
+	report = strings.Repeat("x", room*4)
+	provider.replies[0] = []llm.StreamEvent{
+		{Type: llm.EventDelta, Text: call + "\n\n" + report}, {Type: llm.EventDone},
+	}
+
+	if err := engine.Send(TurnRequest{ChatID: "chat-1", Text: "Eine neue Frage"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if !waitFor(t, 5*time.Second, func() bool { return !engine.IsRunning("chat-1") }) {
+		t.Fatal("the turn did not finish")
+	}
+	for _, ev := range captured.snapshot() {
+		if ev.name == events.Error {
+			t.Errorf("the turn failed: %v", ev.payload["error"])
+		}
+	}
+	if got := len(summariesOf(t, st)); got != 1 {
+		t.Fatalf("between-round folds with the early check off = %d, want the one the window asks for", got)
+	}
+	// The round that discovered the growth is over the window — that is what makes the
+	// fold happen — but the request that follows it must not be.
+	var last ContextBudget
+	for _, ev := range captured.snapshot() {
+		if ev.name != events.Budget {
+			continue
+		}
+		if budget, ok := ev.payload["budget"].(ContextBudget); ok {
+			last = budget
+		}
+	}
+	if last.EffectiveLimit > 0 && last.OverLimit {
+		t.Errorf("the round after the fold still goes out over the window: %d projected of %d",
+			last.Projected, last.EffectiveLimit)
+	}
+	lastRequest := provider.requestAt(provider.requestCount() - 1)
+	for _, m := range lastRequest.Messages {
+		if strings.Contains(m.Content, "Frage 0:") {
+			t.Error("the round after the fold still carried the oldest turn verbatim")
+		}
 	}
 }

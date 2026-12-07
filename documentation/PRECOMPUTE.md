@@ -18,7 +18,7 @@ Every automatic fold happens inside somebody's turn, in the send path:
 
 | caller | when | claim |
 | --- | --- | --- |
-| `autoFold` (`internal/chat/maintenance.go`) | before every send, and again between tool rounds when `autoFoldThreshold` says so | none of its own — the turn already holds the chat |
+| `autoFold` (`internal/chat/maintenance.go`) | before every send, and again between tool rounds when a bound is reached (the threshold if `autoFoldThreshold` says so, the window always) | none of its own — the turn already holds the chat |
 | `Compact` (`maintenance.go`) | pressing the button | claims the chat, so Stop reaches it and a message cannot land beside it |
 | `DeleteCompaction` | undo | claims, for the same reason |
 

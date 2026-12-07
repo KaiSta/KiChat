@@ -422,7 +422,7 @@ func (e *Engine) runTurn(ctx context.Context, req TurnRequest) {
 	// the first few thousand tokens. It is learned from one refusal and from the budget
 	// header of any response (llm.RequestCeiling), and from then on the request is planned
 	// against the number the meter shows rather than the window.
-	if err := e.autoFold(ctx, &chat, provider, backendID, modelID, modelInfo, settings, false); err != nil {
+	if err := e.autoFold(ctx, &chat, provider, backendID, modelID, modelInfo, settings, false, false); err != nil {
 		// A failed compaction is reported but does not abort the turn: the user
 		// still deserves an answer, and an over-long context will surface as a
 		// backend error which is easier to understand.

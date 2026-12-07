@@ -85,6 +85,13 @@ type PlanInput struct {
 	// asked for automatic compaction. It arrives as a token figure because that is the
 	// form the backend publishes it in; automaticBound converts it into a ratio.
 	Ceiling int
+	// FitWindow adds the model's own window as a hard bound, at 1.0 of the effective
+	// limit. It is set between the rounds of a turn, where the request has already
+	// grown past what the window can hold: the threshold is the fullness the user
+	// wants, but a request over the window cannot be sent at all, and the switch that
+	// asks for the threshold early has no say in that. A fold here is the alternative
+	// to losing the answer to a refused round.
+	FitWindow bool
 
 	KeepRecentTurns int
 	// KeepRecentTokens bounds the same kept tail by size. A turn is a unit of
@@ -151,13 +158,20 @@ const (
 	// preference — crossing it costs a refused turn, so it folds whether or not the user
 	// asked for automatic compaction.
 	foldCauseCeiling
+	// foldCauseWindow: the model's own window, reached between the rounds of a turn.
+	// It is the same kind of bound as a ceiling — a request over it is refused — but it
+	// is also the one the between-rounds switch may not suppress: that switch chooses
+	// whether to fold at the user's threshold early, not whether a request that cannot
+	// be sent goes out.
+	foldCauseWindow
 )
 
-// automaticBound is the one decision both automatic folds come from, and comparing them
-// here rather than in two callers is the point: the backend's per-request ceiling is
-// expressed as a ratio of the same effective limit the user's threshold is, so the
-// planner asks a single question — "is the next request past the tighter of the two
-// bounds" — instead of two questions whose answers had to be reasoned about together.
+// automaticBound is the one decision every automatic fold comes from, and comparing the
+// bounds here rather than in three callers is the point: the backend's per-request
+// ceiling and the model's own window are expressed as ratios of the same effective limit
+// the user's threshold is, so the planner asks a single question — "is the next request
+// past the tighter of the bounds" — instead of separate questions whose answers had to be
+// reasoned about together.
 //
 // The caller keeps the cause because the two bounds differ in what crossing them means:
 // the threshold says the context is fuller than the user wants, the ceiling says the
@@ -167,23 +181,24 @@ const (
 // bound is 0 with a cause of foldCauseNone; it is otherwise the ratio to compare the
 // projection against.
 func automaticBound(in PlanInput) (float64, foldCause) {
-	switch {
-	case in.Threshold <= 0 && in.Ceiling <= 0:
-		return 0, foldCauseNone
-	case in.Ceiling <= 0:
-		return in.Threshold, foldCauseThreshold
-	case in.Threshold <= 0:
+	bound, cause := 0.0, foldCauseNone
+	// The ceiling first, then the threshold, then the window: each replaces the one
+	// before it only when it is tighter, so the planner still asks the single question
+	// it did when there were two bounds. A window is exactly 1.0 of the effective limit
+	// and is therefore tighter than a threshold above 1 and looser than every ordinary
+	// one.
+	if in.Ceiling > 0 {
 		if ratio := ceilingRatio(in.Ceiling, effectiveLimit(in)); ratio > 0 {
-			return ratio, foldCauseCeiling
+			bound, cause = ratio, foldCauseCeiling
 		}
-		return 0, foldCauseNone
-	default:
-		ratio := ceilingRatio(in.Ceiling, effectiveLimit(in))
-		if ratio <= 0 || ratio >= in.Threshold {
-			return in.Threshold, foldCauseThreshold
-		}
-		return ratio, foldCauseCeiling
 	}
+	if in.Threshold > 0 && (cause == foldCauseNone || in.Threshold <= bound) {
+		bound, cause = in.Threshold, foldCauseThreshold
+	}
+	if in.FitWindow && (cause == foldCauseNone || bound > 1) {
+		bound, cause = 1, foldCauseWindow
+	}
+	return bound, cause
 }
 
 // atCeiling reports whether the projected next request has reached the fold point of a
@@ -296,10 +311,13 @@ func PlanCompaction(in PlanInput) CompactPlan {
 		if cause == foldCauseNone || in.Budget.ProjectedRatio < bound {
 			return plan
 		}
-		if cause == foldCauseCeiling {
+		switch cause {
+		case foldCauseCeiling:
 			plan.Reason = fmt.Sprintf("Anfrage bei %d von %d Token des Anfrage-Limits",
 				projection(in), in.Ceiling)
-		} else {
+		case foldCauseWindow:
+			plan.Reason = fmt.Sprintf("Kontext bei %.0f%% des Fensters", in.Budget.ProjectedRatio*100)
+		default:
 			plan.Reason = fmt.Sprintf("Kontext bei %.0f%% (Schwelle %.0f%%)",
 				in.Budget.ProjectedRatio*100, bound*100)
 		}
