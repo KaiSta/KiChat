@@ -65,11 +65,24 @@ type GGUFInfo struct {
 	// which llama.cpp places like any other weight unless the start overrides it. False is
 	// "the file did not say", the same rule as the counts above.
 	EngramTensor bool
+	// Ternary says the weights are stored in the fork's private quantisation types,
+	// `PQ2_0` (142) or `PTQ1_0` (143), which mainline llama.cpp refuses to load — the
+	// reason PrismML's build exists (documentation/LLAMACPP.md §3). This is read from the
+	// tensor table, so false also means "the table was not read": a header that stops
+	// early is not evidence that the file is an ordinary quant.
+	Ternary bool
 }
 
 // engramTensor is the tensor name that table carries: the property llama.cpp keys on, and
 // the name `-ot` matches when a start keeps it in system RAM.
 const engramTensor = "per_layer_token_embd"
+
+// The fork-private quantisation types. Mainline llama.cpp has no kernel for either, so a
+// GGUF storing its weights in one of them needs PrismML's build and nothing else will do.
+const (
+	ggmlTypePQ2_0  = 142
+	ggmlTypePTQ1_0 = 143
+)
 
 // MoE reports whether the header says the model has experts. It is deliberately not
 // "ExpertCount > 0 or unknown": the caller decides what an unreadable header means.
@@ -310,12 +323,13 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 	mtp := int(numbers[prefix+".nextn_predict_layers"])
 	mtpFromTensors := false
 	engram := false
+	ternary := false
 	if complete && tensorCount > 0 {
-		blocks, last, found, err := cursor.scanTensors(tensorCount)
+		blocks, last, found, forkQuant, err := cursor.scanTensors(tensorCount)
 		if err != nil && !tolerant {
 			return GGUFInfo{}, err
 		}
-		engram = found
+		engram, ternary = found, forkQuant
 		// A single head in the block after the trunk is the layout llama.cpp splits by,
 		// so the count is unambiguous. Two heads, or one somewhere else, is a file this
 		// app will not reinterpret on a guess: the metadata path is all it trusts there.
@@ -331,21 +345,23 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 		MTPLayers:       mtp,
 		MTPFromTensors:  mtpFromTensors,
 		EngramTensor:    engram,
+		Ternary:         ternary,
 	}, nil
 }
 
-// scanTensors walks the tensor table once and answers the two questions a start has about
-// a file's contents: the blocks carrying nextn heads (`blk.N.nextn.eh_proj` and its
-// siblings), and whether any tensor is a per-layer token embedding — Qwen4's engram table.
-// Only the names are read: the dimensions, type and offset after each name are skipped by
-// their widths, so a table of a thousand entries costs a few kilobytes of the window that
-// already holds it.
-func (c *ggufCursor) scanTensors(count uint64) (blocks, last int, engram bool, err error) {
+// scanTensors walks the tensor table once and answers the three questions a start has
+// about a file's contents: the blocks carrying nextn heads (`blk.N.nextn.eh_proj` and its
+// siblings), whether any tensor is a per-layer token embedding — Qwen4's engram table —
+// and whether any weight uses one of the fork's private quantisation types. Only the
+// names and the type are read; the dimensions and the data offset after the name are
+// skipped by their widths, so a table of a thousand entries costs a few kilobytes of the
+// window that already holds it.
+func (c *ggufCursor) scanTensors(count uint64) (blocks, last int, engram, ternary bool, err error) {
 	seen := map[uint64]bool{}
 	for i := uint64(0); i < count; i++ {
 		name, err := c.str()
 		if err != nil {
-			return 0, 0, false, err
+			return 0, 0, false, false, err
 		}
 		if strings.HasPrefix(name, engramTensor) {
 			engram = true
@@ -359,17 +375,24 @@ func (c *ggufCursor) scanTensors(count uint64) (blocks, last int, engram bool, e
 		}
 		dims, err := c.u32()
 		if err != nil {
-			return 0, 0, false, err
+			return 0, 0, false, false, err
 		}
 		if err := c.skipN(uint64(dims) * 8); err != nil {
-			return 0, 0, false, err
+			return 0, 0, false, false, err
 		}
-		// The quantisation type and the data offset close each entry.
-		if err := c.skipN(12); err != nil {
-			return 0, 0, false, err
+		quant, err := c.u32()
+		if err != nil {
+			return 0, 0, false, false, err
+		}
+		if quant == ggmlTypePQ2_0 || quant == ggmlTypePTQ1_0 {
+			ternary = true
+		}
+		// The data offset closes each entry.
+		if err := c.skipN(8); err != nil {
+			return 0, 0, false, false, err
 		}
 	}
-	return blocks, last, engram, nil
+	return blocks, last, engram, ternary, nil
 }
 
 // nextnBlockIndex reads the block number out of a tensor named `blk.<n>.nextn.<what>`.

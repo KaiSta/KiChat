@@ -52,6 +52,57 @@ func ggufTensors(version uint32, tensors []string, kvs ...func(*ggufBuilder)) []
 	return g.b
 }
 
+// ggufQuantized is a file whose tensor table carries the given quantisation types, one
+// tensor per entry. The names are ordinary weights: what the probe reads here is the
+// type, which is where a ternary file says it is one.
+func ggufQuantized(version uint32, quants []uint32, kvs ...func(*ggufBuilder)) []byte {
+	g := &ggufBuilder{b: []byte("GGUF")}
+	g.u32(version)
+	g.u64(uint64(len(quants)))
+	g.u64(uint64(len(kvs)))
+	for _, kv := range kvs {
+		kv(g)
+	}
+	names := []string{"token_embd.weight", "blk.0.attn_q.weight", "blk.0.ffn_down.weight"}
+	for i, quant := range quants {
+		g.text(names[i%len(names)])
+		g.u32(1)              // one dimension
+		g.u64(16)             // of sixteen elements
+		g.u32(quant)          // the quantisation type
+		g.u64(uint64(i) * 64) // data offset
+	}
+	return g.b
+}
+
+// A ternary file is recognised from its tensor table: the fork's PQ2_0 (142) and PTQ1_0
+// (143) are the types mainline llama.cpp refuses, so a start has to pick PrismML's build
+// before it ever reaches the loader. A probe that read only the tensor names — which is
+// what it did while the type bytes were skipped — could not tell the two apart.
+func TestGGUFProbeFindsATernaryFile(t *testing.T) {
+	cases := []struct {
+		name   string
+		quants []uint32
+		want   bool
+	}{
+		{"pq2_0", []uint32{0, ggmlTypePQ2_0, 0}, true},
+		{"ptq1_0", []uint32{ggmlTypePTQ1_0}, true},
+		{"ordinary quants", []uint32{0, 1, 2}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			info, err := parseGGUFInfo(ggufQuantized(3, tc.quants,
+				kvString("general.architecture", "qwen3"),
+				kvU32("qwen3.block_count", 2)))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if info.Ternary != tc.want {
+				t.Errorf("Ternary = %v, want %v", info.Ternary, tc.want)
+			}
+		})
+	}
+}
+
 func kvString(k, v string) func(*ggufBuilder) {
 	return func(g *ggufBuilder) { g.key(k, 8); g.text(v) }
 }
