@@ -1029,11 +1029,14 @@ func (a *App) llamaServerPath(settings config.Settings) (string, error) {
 // moment two families are installed. A tag whose directory is gone falls back, so
 // a deleted build is not a dead end.
 //
-// A recorded tag of the *other* source does not count: upstream's `b11541-cpu` is
-// not a build the fork's selection can run, and the two produce different GGUF
-// support. Switching the source in the picker and saving therefore does not keep
-// running the launcher the switch moved away from — it says no build is installed
-// until one is, which is what the download button next to the picker is for.
+// A recorded tag of the *other* source or the *other* family does not count:
+// upstream's `b11541-cpu` is not a build the fork's selection can run, and a Vulkan
+// build is not what a saved ROCm choice asked for. Measured: selecting ROCm over an
+// installed Vulkan build kept starting Vulkan, because the recorded `…-vulkan`
+// directory passed the source test while its family was never compared. Switching
+// either picker and saving therefore does not keep running the launcher the switch
+// moved away from — it says no build is installed until one is, which is what the
+// download button next to the picker is for.
 //
 // The status the panel reads and the update comparison go through here too, so the
 // build the panel names, the build an update is weighed against, and the build a
@@ -1044,12 +1047,16 @@ func (a *App) llamaServerPath(settings config.Settings) (string, error) {
 // offered.
 func (a *App) managedLauncher(settings config.Settings) (tag, binary string) {
 	dist := distributionFor(settings)
-	if recorded := strings.TrimSpace(settings.Runtime.Tag); dist.TagOfDir(recorded) != "" {
+	family := installAccelerator("", settings.Runtime.Accelerator)
+	if family == "" {
+		family = rt.AcceleratorCPU
+	}
+	if recorded := strings.TrimSpace(settings.Runtime.Tag); dist.VariantOfDir(recorded) == family {
 		if path, ok := a.installer.Launcher(recorded); ok {
 			return recorded, path
 		}
 	}
-	return a.installer.Find(dist)
+	return a.installer.Find(dist, family)
 }
 
 // serverFor returns the supervisor of one backend, creating it if needed.

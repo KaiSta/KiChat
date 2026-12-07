@@ -607,17 +607,23 @@ runtime directory, and `buildDirOf` says so rather than matching on a substring 
 
 ### 3.9 Which binary runs
 
-**Switching the source changes which launcher runs, and the app says so rather than
-substituting.** A managed start resolves the recorded build *only if it belongs to the
-selected source*, then falls back to the newest build of that source, and otherwise reports
-"llama-server ist noch nicht installiert" — it never runs the other llama.cpp.
+**Switching the source or the build family changes which launcher runs, and the app says so
+rather than substituting.** A managed start resolves the recorded build *only if it belongs
+to the selected source and family*, then falls back to the newest build of that family, and
+otherwise reports "llama-server ist noch nicht installiert" — it never runs another
+llama.cpp or another family. Measured: selecting ROCm over an installed Vulkan build kept
+reporting and starting Vulkan, because the recorded `…-vulkan` directory passed the source
+test while its family was never compared.
 
 `TestTheSelectedSourceDecidesWhichBuildKiChatStarts` pins both directions: with the fork
 selected and only an upstream build on disk, `installed` is false and a start is refused;
 with a fork build on disk, that build is the one named and started (the version line proves
-it) even while the recorded tag still names upstream's. The two sources' builds sit side by
-side in one runtime folder and the cleanup list treats each on its own, so switching back and
-forth does not have to re-download.
+it) even while the recorded tag still names upstream's. `TestTheSelectedFamilyDecidesWhich
+BuildKiChatStarts` does the same one level down: ROCm selected over an installed Vulkan
+build is not installed until a ROCm build is there, and then the ROCm build is the one named,
+started and marked running. The builds sit side by side in one runtime folder and the
+cleanup list treats each on its own, so switching back and forth does not have to
+re-download.
 
 ### 3.10 Where the GGUF comes from
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The fork's table against the names it really publishes, read off release
@@ -276,10 +277,10 @@ func TestFindSeesOnlyTheAskedSourcesBuilds(t *testing.T) {
 
 	// Find answers with the directory name, which is what the settings record and
 	// what TagOfDir then reads a tag out of.
-	if tag, binary := inst.Find(LlamaCPP); tag != "b11541-cpu" || binary == "" {
+	if tag, binary := inst.Find(LlamaCPP, AcceleratorCPU); tag != "b11541-cpu" || binary == "" {
 		t.Errorf("Find(upstream) = %q, %q; want the upstream build", tag, binary)
 	}
-	if tag, binary := inst.Find(PrismML); tag != "prism-b10770-6684606-cpu" || binary == "" {
+	if tag, binary := inst.Find(PrismML, AcceleratorCPU); tag != "prism-b10770-6684606-cpu" || binary == "" {
 		t.Errorf("Find(fork) = %q, %q; want the fork build", tag, binary)
 	}
 	// A source with nothing installed answers with nothing rather than with the
@@ -288,8 +289,71 @@ func TestFindSeesOnlyTheAskedSourcesBuilds(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(dir, "prism-b10770-6684606-cpu")); err != nil {
 		t.Fatal(err)
 	}
-	if tag, _ := inst.Find(PrismML); tag != "" {
+	if tag, _ := inst.Find(PrismML, AcceleratorCPU); tag != "" {
 		t.Errorf("Find(fork) = %q with only upstream's build on disk", tag)
+	}
+}
+
+// TestFindSeesOnlyTheAskedFamilysBuilds is the same separation one level down: a
+// Vulkan build and a ROCm build of one release are two installations, and the newer
+// directory is not the answer to "the family the user selected".
+func TestFindSeesOnlyTheAskedFamilysBuilds(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string) {
+		build := filepath.Join(dir, name)
+		if err := os.MkdirAll(build, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeLauncher(t, build)
+	}
+	write("b11541-rocm-10.0")
+	write("b11541-vulkan")
+	// The Vulkan build is the newest thing there, which is what a family-blind
+	// lookup would pick — the shape of the report this test exists for.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "b11541-vulkan", launcherName()), later, later); err != nil {
+		t.Fatal(err)
+	}
+
+	inst := &Installer{Dir: dir}
+	if tag, binary := inst.Find(LlamaCPP, AcceleratorROCm); tag != "b11541-rocm-10.0" || binary == "" {
+		t.Errorf("Find(rocm) = %q, %q; want the ROCm build", tag, binary)
+	}
+	if tag, binary := inst.Find(LlamaCPP, AcceleratorVulkan); tag != "b11541-vulkan" || binary == "" {
+		t.Errorf("Find(vulkan) = %q, %q; want the Vulkan build", tag, binary)
+	}
+	// Nothing of another family is installed, and another family's build is not a
+	// fallback: the user asked for CUDA, not for the Vulkan build beside it.
+	if tag, _ := inst.Find(LlamaCPP, AcceleratorCUDA); tag != "" {
+		t.Errorf("Find(cuda) = %q with no CUDA build on disk", tag)
+	}
+}
+
+// VariantOfDir is the other half of TagOfDir: which family an installed directory
+// belongs to. It is what keeps a saved ROCm choice from running the Vulkan build
+// that was installed first.
+func TestVariantOfDirNamesTheInstalledFamily(t *testing.T) {
+	cases := []struct {
+		dist Distribution
+		dir  string
+		want string
+	}{
+		{LlamaCPP, "b11541", AcceleratorCPU},
+		{LlamaCPP, "b11541-cpu", AcceleratorCPU},
+		{LlamaCPP, "b11541-vulkan", AcceleratorVulkan},
+		{LlamaCPP, "b11541-vulkan-10.0", AcceleratorVulkan},
+		{LlamaCPP, "b11541-rocm-10.0", AcceleratorROCm},
+		{LlamaCPP, "b11541-cuda-13.4", AcceleratorCUDA},
+		{LlamaCPP, "prism-b10770-6684606-cpu", ""},
+		{LlamaCPP, "", ""},
+		{PrismML, "prism-b10770-6684606", AcceleratorCPU},
+		{PrismML, "prism-b10770-6684606-vulkan-7.2", AcceleratorVulkan},
+		{PrismML, "b11541-vulkan", ""},
+	}
+	for _, tc := range cases {
+		if got := tc.dist.VariantOfDir(tc.dir); got != tc.want {
+			t.Errorf("%s.VariantOfDir(%q) = %q, want %q", tc.dist.ID, tc.dir, got, tc.want)
+		}
 	}
 }
 

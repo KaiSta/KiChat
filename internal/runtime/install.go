@@ -424,14 +424,18 @@ func launcherName() string {
 	return "llama-server"
 }
 
-// Find reports the newest build of one source already unpacked in the runtime
-// directory, and its launcher. An empty tag means nothing of that source is
+// Find reports the newest build of one source and family already unpacked in the
+// runtime directory, and its launcher. An empty tag means nothing of that pair is
 // installed.
 //
 // The source is a parameter and not a property of the installer because a build of
 // one source is not a build of the other: with a PrismML build beside an upstream one,
 // a lookup that ignored which source the settings name would start the wrong launcher
 // — silently, since both are called `llama-server`.
+//
+// The family is a parameter for the same reason one level down: `b11541-vulkan` and
+// `b11541-rocm-10.0` are two installations of one release, and a lookup that ignored
+// the selected family would start the build the user switched away from.
 //
 // The newest is chosen by modification time rather than by comparing build numbers:
 // a build tag is opaque text (`b11541`, `prism-b10770-6684606`), and the directory that
@@ -440,7 +444,10 @@ func launcherName() string {
 // An install unpacks into `<dir>.installing` and renames that into place only when it
 // is complete, so a directory carrying that suffix is never a build — see
 // isInstallLeftover.
-func (i *Installer) Find(dist Distribution) (tag, binary string) {
+func (i *Installer) Find(dist Distribution, variant string) (tag, binary string) {
+	if variant == "" {
+		variant = AcceleratorCPU
+	}
 	entries, err := os.ReadDir(i.Dir)
 	if err != nil {
 		return "", ""
@@ -459,9 +466,9 @@ func (i *Installer) Find(dist Distribution) (tag, binary string) {
 		if isInstallLeftover(e.Name()) {
 			continue
 		}
-		// A directory that is not a build of this source is not a candidate, however
-		// recently it was installed.
-		if dist.TagOfDir(e.Name()) == "" {
+		// A directory that is not a build of this source and family is not a
+		// candidate, however recently it was installed.
+		if dist.VariantOfDir(e.Name()) != variant {
 			continue
 		}
 		bin, info := i.launcherUnder(filepath.Join(i.Dir, e.Name()), launcherName())

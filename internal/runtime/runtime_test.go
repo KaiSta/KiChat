@@ -221,7 +221,7 @@ func TestInstallUnpacksTheWholeArchive(t *testing.T) {
 		t.Errorf("the downloaded archive was left behind: %v", err)
 	}
 	// Find reports the build that was just unpacked.
-	if tag, found := inst.Find(LlamaCPP); tag != "b1" || found != binary {
+	if tag, found := inst.Find(LlamaCPP, AcceleratorCPU); tag != "b1" || found != binary {
 		t.Errorf("Find = %q, %q; want the installed build", tag, found)
 	}
 }
@@ -247,7 +247,7 @@ func TestInstallRefusesAWrongDigest(t *testing.T) {
 	if _, err := inst.Install(context.Background(), asset); err == nil {
 		t.Fatal("a wrong digest was accepted")
 	}
-	if tag, _ := inst.Find(LlamaCPP); tag != "" {
+	if tag, _ := inst.Find(LlamaCPP, AcceleratorCPU); tag != "" {
 		t.Errorf("a failed install left build %q installed", tag)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "b1")); !os.IsNotExist(err) {

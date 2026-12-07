@@ -259,6 +259,33 @@ func (d Distribution) TagOfDir(dir string) string {
 	return ""
 }
 
+// VariantOfDir reports which build family an installation directory belongs to, or
+// empty when the name is not a build of this source.
+//
+// Asset.Dir writes `b11541-cpu`, `b11541-vulkan` and `b11541-rocm-10.0`, so the family
+// is the first segment after the tag; a name that is only a tag is an asset whose
+// Variant was empty, which is the CPU build. It is the other half of TagOfDir: with a
+// Vulkan build and a ROCm build of one release side by side, the tag alone says both
+// belong to the selected source, and only the family says which one the user asked for.
+func (d Distribution) VariantOfDir(dir string) string {
+	tag := d.TagOfDir(dir)
+	if tag == "" {
+		return ""
+	}
+	rest := strings.TrimPrefix(dir, tag)
+	if rest == "" {
+		return AcceleratorCPU
+	}
+	family := strings.TrimPrefix(rest, "-")
+	if family == "" {
+		return ""
+	}
+	if i := strings.IndexRune(family, '-'); i >= 0 {
+		family = family[:i]
+	}
+	return family
+}
+
 // NewerBuild reports whether a published tag is newer than an installed one of this
 // same source.
 //
