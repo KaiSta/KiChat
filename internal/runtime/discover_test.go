@@ -114,7 +114,7 @@ func TestScanModelFolderFindsTheGgufsAndSkipsTheProjectors(t *testing.T) {
 	mmproject := write("vendor/mmproject-7B-GGUF/mmproject-7B-Q4_K_M.gguf", 256)
 	deep := write("empero-ai/Qwythos-9B-GGUF/Qwythos-9B-Q4_K_M.gguf", 4096)
 
-	scan, err := ScanModelFolder(root)
+	scan, err := ScanModelFolder(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestScanModelFolderSkipsHiddenDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scan, err := ScanModelFolder(root)
+	scan, err := ScanModelFolder(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestScanModelFolderSkipsHiddenDirectories(t *testing.T) {
 		t.Fatalf("a hidden folder was descended into: %+v", scan.Files)
 	}
 
-	scan, err = ScanModelFolder(filepath.Join(root, ".internal", "bundled-models"))
+	scan, err = ScanModelFolder(filepath.Join(root, ".internal", "bundled-models"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestScanModelFolderStopsAtItsLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scan, err := ScanModelFolder(root)
+	scan, err := ScanModelFolder(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestScanModelFolderDepthLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scan, err := ScanModelFolder(root)
+	scan, err := ScanModelFolder(root, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,10 +248,10 @@ func TestScanModelFolderDepthLimit(t *testing.T) {
 // empty list, which the panel has to tell apart: "nothing here" and "that folder
 // is not there" are different answers.
 func TestScanModelFolderOnSomethingThatIsNotThere(t *testing.T) {
-	if _, err := ScanModelFolder(filepath.Join(t.TempDir(), "nope")); err == nil {
+	if _, err := ScanModelFolder(filepath.Join(t.TempDir(), "nope"), ""); err == nil {
 		t.Fatal("a missing folder must be an error")
 	}
-	scan, err := ScanModelFolder("")
+	scan, err := ScanModelFolder("", "")
 	if err != nil || len(scan.Files) != 0 {
 		t.Fatalf("an empty folder is an empty answer, not a failure: %v %+v", err, scan)
 	}

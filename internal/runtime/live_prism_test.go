@@ -233,7 +233,7 @@ func livePrismModel(t *testing.T) string {
 		if !folder.Exists {
 			continue
 		}
-		scan, err := ScanModelFolder(folder.Path)
+		scan, err := ScanModelFolder(folder.Path, "")
 		if err != nil {
 			continue
 		}

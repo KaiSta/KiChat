@@ -80,6 +80,12 @@ and each surface polls `GetHubStatus` while it is mounted (`useHubQueue` in
 overlay is therefore free, and closing an overlay cancels nothing — measured by starting a
 download in the overlay and watching it advance in the view afterwards.
 
+The store opens on the models already in its folder: one row per model with its size and
+quant, and an **Uninstall** that asks once (naming the bytes it would delete) before it
+deletes. A shelf row or repository file whose bytes are already there says **Installed**
+in place of Install, because a second download of the same file is not an offer anyone
+wants (§6.4).
+
 Escape closes the overlay and, in the view, returns to the chat — the same handling the
 settings view already has.
 
@@ -241,6 +247,12 @@ Queued → Downloading → Verifying → Placing → Done
 both resume. Cancel is different: it deletes the `.part`, and the confirmation names what
 is thrown away ("4.2 GB already downloaded").
 
+A **split set** behaves as one install in both directions, because the folder scan hides a
+set until every shard is there: pause marks the queued shards paused as well as stopping
+the running one, resume queues the whole set, and cancel deletes every part *and every
+shard already finished* — a finished shard left behind a cancelled set is tens of
+gigabytes nobody can see (§13.1).
+
 ### 6.3 One slot
 
 One download active at a time; the rest queued with their position shown. A 5 GB card and
@@ -257,6 +269,20 @@ On launch, any row still marked downloading becomes **paused**, with its byte co
 re-read from the file, because the database's number can be ahead of what reached the
 disk. That is what makes "quit during a 20 GB download" a shrug instead of a restart from
 zero.
+
+The installed list is not a table at all: `hub.InstalledModels` scans the store's folder
+(and the engram folder's counterpart of each quant folder) on every read, so a folder
+copied in by hand, a download that finished and a model installed before the list existed
+all appear the same way. An uninstall deletes exactly the files `runtime.ModelFiles`
+names for that model — every shard wherever it was installed, the projector included —
+and then removes the folders it left empty, up to the models root and the engram folder.
+The bridge accepts only a path that list already holds, so it cannot be asked to delete
+something by name.
+
+Both the installed list and a repository file row count a shard in either place a start
+would look for it — beside its siblings, or under the engram folder — so a Qwen4 set whose
+table was moved there reads installed instead of offering a second copy of it, and a set
+downloaded whole before the folder was set does not read as missing a file.
 
 ### 6.5 Where progress is visible
 
@@ -335,6 +361,7 @@ measured and dated **5 December 2026** and carries a reason per pick. As a Go ta
 | 16 GB | Qwen3.8-27B GSQ-RCO — 11.8 GB + 0.9 GB | `IQ3_S` + `mmproj` | 27B at a fifth of the size, vision included |
 | 16 GB | gpt-oss-20b — 12 GB | `Q4_K_M`-class | the same memory spent on speed: 3.6B active |
 | 16 GB | Inkling 2 Mini — 17.3 GB, 13 GB on the card | `UD-Q4_K_M` + `mmproj` | 2 GB kept for the context window, 3.3 GB of experts in system RAM: a 26.4B on a 16 GB card |
+| 16 GB | Qwen4-35B-A3B — 35.2 GB in 2 files, 11.5 GB read from disk | `UD-Q4_K_M` + `mmproj` | 24.6 GB held: 13 GB on the card, 10.6 GB in RAM — the engram table is mapped, not loaded |
 | 24 GB | Qwen3.8-27B — 17–19 GB | `Q4_K_M` | best all-round: dense, vision, 262k, Apache 2.0 |
 | 24 GB | Inkling 2 Mini — 17.3 GB + 0.6 GB projector | `UD-Q4_K_M` + `mmproj` | 26.4B mixture, 3.4B active: vision, 1M window, Apache 2.0 |
 | 48–64 GB | Qwen3.8-27B — 29 GB | `Q8_0` | memory into quantisation and context, not size |
@@ -490,22 +517,23 @@ things this section left open:
   `Needs` with the configured source and ships the sentence as the row's `blocked`, so
   the window renders a decision rather than making one.
 
-The 96 GB+ pick is **not** in the table: `unsloth/Qwen3.8-Flash-Next-GGUF` publishes only
-split GGUFs (`…-00001-of-00004.gguf`), and the engine installs one file per row. A
-single-part requirement the installer cannot meet is worse than a missing tier, so the
-top tier's only row waits for multi-file installs.
+The 96 GB+ pick is **not** in the table yet: `unsloth/Qwen3.8-Flash-Next-GGUF` publishes
+only split GGUFs (`…-00001-of-00004.gguf`), which the engine installs since 0.9.1 (§13.1),
+so that tier waits only for a row checked against the real tree.
 
-The same rule keeps **Qwen4-35B-A3B** out, though it is the model this section was written
-for. Every Unsloth quant is two files, and the second is not a shard of the weights but the
+**Qwen4-35B-A3B is a row** at 16 GiB since 0.9.1 — the model this section was written for.
+Every Unsloth quant is two files, and the second is not a shard of the weights but the
 20.5B-parameter n-gram table (`per_layer_token_embd.weight`), 11.52 GB from 1-bit to
-4-bit: `UD-Q4_K_M` is 23.66 + 11.52 = 35.18 GB on disk and about 24 GB resident, and
-`ggml-org`'s is three shards. `--load-mode mmap --lazy-mode on -ot
-per_layer_token_embd=CPU` — llama.cpp's default `auto` lazy mode does it too — reads the
-table from disk per token, so it never needs RAM; that is what makes the published numbers
-credible (32–34 tok/s on an 8–12 GB card with 32 GB of RAM, 40–65 with a 9 GiB MoE cache
-on 16 GB). It is also why multi-file installs alone would not make the row honest:
-placement weighs one file, so its in-RAM figure would claim 11.5 GB of RAM the engine does
-not use. The row waits for both, and for a runtime built after Qwen4's tokenizer landed.
+4-bit: `UD-Q4_K_M` is 23.66 + 11.52 = 35.18 GB on disk and 24.56 GB with its projector —
+13 GiB on a 16 GiB card beside a 32K window, 10.6 GB in system RAM. llama.cpp's default
+`--lazy-mode auto` reads the table from disk per token, which is why the published numbers
+are credible (32–34 tok/s on an 8–12 GB card with 32 GB of RAM, 40–65 with a 9 GiB MoE
+cache on 16 GB). The table therefore says which shard that is (`LazyShard`): a row that
+weighed all 35.18 GB would claim 11.5 GB of RAM the engine never uses, so `Resolve` places
+`Resident` — the set less the engram, plus the projector — and only the download figure is
+the sum. A runtime older than Qwen4's tokenizer (b12774 and below) refuses the file with
+`unknown pre-tokenizer type: 'qwen4'`; the distribution installs the latest build, so that
+only bites a hand-installed binary.
 
 ### 7.4 Keeping a hardcoded list from rotting
 
@@ -536,7 +564,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
 | `HubRecommendations(freeVRAM, totalVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; the tier comes from `totalVRAM`, placement from `freeVRAM`; returns the tier floors too, so the view can offer the others |
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
-| `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it |
+| `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it — both act on a split set as a whole |
 | `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |
 | `HubTokenStatus()` / `SetHubToken(...)` / `ClearHubToken()` | presence only, never the value |
 
@@ -645,6 +673,8 @@ group, the ternary pick marked as needing the PrismML build, and "Show all tiers
 
 **v2** — the token for gated repos, "already on disk" matching across LM Studio folders,
 the CPU-tier rows of the table, and multi-file (split) GGUFs so the 96 GB+ pick can join.
+The split work is the one item here that changes the engine rather than the table, so it
+is specified below.
 
 **v3** — MLX snapshots for Apple silicon (same engine, whole-tree layout: `config.json`,
 tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "update
@@ -654,6 +684,127 @@ through `documentation/PEERS.md` — the one recommendation no website can make.
 **Deliberately not done** — a remote recommendation feed, auto-download, ranking by HF
 downloads or likes (it answers "what is popular", not "what runs here"), datasets,
 Spaces, diffusion checkpoints, and any model format the runtime cannot load.
+
+### 13.1 Multi-file (split) GGUFs
+
+The 96 GB+ pick (`unsloth/Qwen3.8-Flash-Next-GGUF`, three or four shards) and
+Qwen4-35B-A3B (§7.3) are both published as shard sets, and the engine installs one file
+per row. What it takes, in the order it matters:
+
+**One row, several files, derived from names.** After a pattern matches, expand to
+`^(.+)-(\d{5})-of-(\d{5})\.gguf$` in the same directory: same prefix, same `of-MMMMM`,
+indices 1..N with no gaps. `Pick.Path` stays index 1 — it is what `-m` gets, what the
+folder lists and what a display name comes from — `Pick.Size` becomes the sum, and
+`Pick.Files` carries the rest with size and digest. Deriving from the names rather than a
+count in the row means a re-split upstream needs no table edit; a set that crosses
+directories is refused, not merged.
+
+**The queue stays per file; the view becomes per set.** `Add` is idempotent per
+`repo:path` already, and `Range` + `If-Range` + ETag + `.part` give per-shard resume with
+no change. New: a set key on the request and status (repository plus prefix), summed
+progress and `filesDone`/`filesTotal` in the bridge, and pause/resume/cancel that mean the
+set — pause the active shard and mark the rest, resume every unfinished shard in order,
+and **cancel deletes every part and every finished shard**, because a set minus one file
+is tens of gigabytes that cannot load. The confirmation names the sum, which is §6.2's
+cancel rule applied to the whole.
+
+**"Installed" becomes a disk check.** A finished download deletes its row (§6.4), so
+completeness is: every path present, at the tree's size, no `.part`, all from one
+revision. A partial set must read as incomplete in the row and in the folder list, not as
+a model that dies at load with *expected N shards*.
+
+**The start line only changes for a shard that moved.** llama.cpp loads the siblings itself
+once shard 1 is named and the rest sit beside it (`additional N GGUFs metadata loaded`), so
+`supervise.go`'s single `-m` stands for a set installed whole. A file that is not there is
+named with `--shard` instead, which is all phase 4 below adds — the engram folder's copy of
+the shard. What changes for every set is the folder scan: `ScanModelFolder` lists every
+non-projector `.gguf`, so shard 2+ would appear as its own model. It needs `IsShard`
+(`-\d{5}-of-\d{5}\.gguf$`), listing only the first shard present, and a display name without
+the shard suffix. It reads the engram folder as the second place a set's shards can be, so a
+set with its table on another disk is one model rather than an incomplete one that vanishes
+from the list.
+
+**The lazy shard is a placement question, not a size one.** Qwen4's second file is its
+20.5B-parameter n-gram table (`per_layer_token_embd.weight`, 11.52 GB), which llama.cpp
+reads from disk per token under `--lazy-mode auto`; Unsloth's `UD-Q4_K_M` is 23.66 + 11.52
+= 35.18 GB on disk and about 24.1 GB resident. A pick therefore needs two figures: `Disc`
+(all shards plus projector — the download and the free-space check) and `Resident` (what
+`placementFor`, `KVReserve` and `OverSystemRAM` use), with `LazyBytes` named in the row's
+text ("11.5 GB read from disk per token").
+
+How the engine learns which shard is lazy, in order of honesty:
+
+- **the shard's GGUF header**, read with a ranged request (`runtime.ProbeGGUFBytes`
+exists; `HubInspect` was never built): a shard whose tensors are only
+`per_layer_token_embd` is lazy-capable, which is the property llama.cpp keys on and needs
+no vendor fact in the table;
+- **a `Lazy` pattern on the row** (`*-00002-of-00002.gguf`) with the measurement in its
+comment — cheaper, but unverified until the live test checks it, and wrong for any set of
+ordinary shards;
+- **llama.cpp's `--ple`/`--shard`** (PR #31185), which lets the table be its own file
+named at start — shipped in phase 4 for a table installed outside the model's folder, and
+never as the way the figures are decided: it is a second start-flag surface and a
+non-standard layout, and it does not avoid the multi-file install, so the declared shard
+still names which file is lazy.
+
+The start keeps that table in system RAM, which is the reading the row's figures depend on:
+`runtime.LazyTableSize` asks the set's last shard for a `per_layer_token_embd` tensor, and a
+start that finds one passes `-ot per_layer_token_embd=CPU`. Without it, the row's 13.96 GB on
+a 16 GiB card plus an 11.5 GB table is a start that asks for more VRAM than the card has —
+on ROCm that stalls the desktop instead of failing cleanly. A user's own `-ot` naming that
+tensor wins, and asking the build for the lazy path itself (`--load-mode mmap --lazy-mode
+on`) is still left to its default. What the start does when the card cannot hold even the
+pinned model is the runtime's business: see the memory check in `documentation/LLAMACPP.md`.
+
+**Phasing.**
+
+1. *Install only* — shipped in 0.9.1: set expansion in `Resolve` (`shardSet`, derived from
+   the names so a re-split needs no table edit), `Pick.Files` and one download per shard
+   from the shelf, `IsSplitShard`/`ShardSetSize` in the folder scan (one row per set, at
+   the set's size, and nothing at all for a set with a shard missing), and the live test's
+   set assertion, and set-wide pause, resume and cancel in the queue (§6.2): one click
+   stops or resumes every shard, and a cancel deletes the finished shard too, which is the
+   file the folder scan was hiding. **Not** shipped: the disk pre-flight (§6.7 still claims
+   one; the engine has none, and a full disk costs a resume rather than data).
+2. *Lazy placement* — shipped in 0.9.1 as a **declared** shard
+   (`Recommendation.LazyShard`) with `Resident`/`LazyBytes` on the pick and
+   `residentBytes`/`lazyBytes` on the bridge, rather than the header probe: Unsloth's
+   engram is the last shard of every set it publishes, and the live test fails when the
+   count stops matching that. The probe remains the honest way to know without a vendor
+   fact, and is what a second publisher would need.
+3. *The rows themselves* — Qwen4-35B-A3B at 16 GiB shipped in 0.9.1; Flash-Next is §7.3.
+4. *The ledger on another disk* — shipped in 0.9.1: `Runtime.EngramDir` (Settings →
+   Backends → *Engram folder*) moves the lazy shard's download there, under the same
+   `<org>/<repo>/<subdir>` layout, and only that file (`HubPick.EngramDir`, `targetDir` on
+   the lazy entry alone — the weights have to stay where llama.cpp looks for their
+   siblings). The start then names it: `rt.Options.Shards` → one `--shard <path>` per file
+   that is not beside the model (PR #31185, alias `--ple`), resolved by `managedShards`,
+   which accepts a sibling without a flag and refuses by name when the shard is in neither
+   place rather than loading 24 GB and failing at the end. So a 35 GB set can keep its
+   11.5 GB table where the disk is faster or has room. Not shipped: showing the resolved
+   shard in the model panel (it is one directory in the row's text, and a second path there
+   needs three languages of new string).
+
+**Risks.**
+
+- **A partial set looks installed** — shard 1 on disk, shard 2 failed. The folder scan must
+  not list it as a model; the row says which files are missing.
+- **Cancel orphans or over-deletes** — 60 GB of shards after a cancelled 96 GB set, or a
+  finished shard removed when the user only wanted to stop. Cancel removes the set; pause
+  never does.
+- **No disk pre-flight exists** — the summed check is part of this work, not an assumption;
+  a set that runs out of room at shard 3 leaves the first two behind.
+- **Revision mixing** — shard 1 from `main` weeks ago and shard 2 from a tag is a set
+  llama.cpp refuses. All shards must share a revision, or the set is re-fetched.
+- **Re-split upstream** — the count in `of-MMMMM` changes, so the set is re-derived on
+  every resolve and a finished-but-mismatched set is re-fetched from sizes, not rows.
+- **Half-migrated figures** — `Size` means "download" in the queue and "resident" in
+  placement today; every test asserting `Size`/`OnCard`/`InRam` needs its meaning recorded,
+  or the shelf quotes one number with the other's meaning. This is the silent one.
+- **A wrong lazy claim understates RAM** — the dangerous direction for `OverSystemRAM`;
+  header detection and a live assertion on the shard's tensor set are what make it safe.
+- **The store's file list** — `HubRepoFiles` returns one entry per GGUF, so the browser
+  would offer shard 2 as its own install; it needs the same grouping.
 
 ## 14. How this is verified
 

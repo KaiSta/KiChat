@@ -22,9 +22,10 @@ import (
 // This is a second GGUF reader beside internal/images/modelmeta.go, and the split is
 // deliberate. That one keeps the tensor names and the *string* metadata to identify a
 // diffusion checkpoint, and skips every scalar on its way past; this one keeps the
-// scalars, stops as soon as it has the four keys it wants, and never reads the tensor
-// table. Sharing one would mean exporting the picture path's internals into a package
-// that has nothing to do with pictures.
+// scalars, and walks the tensor table's names only — for the head blocks, and for the
+// engram tensor a start has to keep off the card — without touching a weight. Sharing one
+// would mean exporting the picture path's internals into a package that has nothing to do
+// with pictures.
 const (
 	// ggufFirstRead is the first attempt at the header. It is an order of magnitude
 	// above what these four keys need — they sit in the first few hundred bytes of
@@ -60,7 +61,15 @@ type GGUFInfo struct {
 	ExpertUsedCount int
 	MTPLayers       int
 	MTPFromTensors  bool
+	// EngramTensor says the file holds a per-layer token embedding — Qwen4's n-gram table —
+	// which llama.cpp places like any other weight unless the start overrides it. False is
+	// "the file did not say", the same rule as the counts above.
+	EngramTensor bool
 }
+
+// engramTensor is the tensor name that table carries: the property llama.cpp keys on, and
+// the name `-ot` matches when a start keeps it in system RAM.
+const engramTensor = "per_layer_token_embd"
 
 // MoE reports whether the header says the model has experts. It is deliberately not
 // "ExpertCount > 0 or unknown": the caller decides what an unreadable header means.
@@ -300,15 +309,17 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 	blockCount := int(numbers[prefix+".block_count"])
 	mtp := int(numbers[prefix+".nextn_predict_layers"])
 	mtpFromTensors := false
-	if complete && mtp == 0 && tensorCount > 0 && blockCount > 0 {
-		blocks, last, err := cursor.nextnBlocks(tensorCount)
+	engram := false
+	if complete && tensorCount > 0 {
+		blocks, last, found, err := cursor.scanTensors(tensorCount)
 		if err != nil && !tolerant {
 			return GGUFInfo{}, err
 		}
+		engram = found
 		// A single head in the block after the trunk is the layout llama.cpp splits by,
 		// so the count is unambiguous. Two heads, or one somewhere else, is a file this
 		// app will not reinterpret on a guess: the metadata path is all it trusts there.
-		if blocks == 1 && last == blockCount-1 {
+		if mtp == 0 && blockCount > 0 && blocks == 1 && last == blockCount-1 {
 			mtp, mtpFromTensors = 1, true
 		}
 	}
@@ -319,19 +330,25 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 		ExpertUsedCount: int(numbers[prefix+".expert_used_count"]),
 		MTPLayers:       mtp,
 		MTPFromTensors:  mtpFromTensors,
+		EngramTensor:    engram,
 	}, nil
 }
 
-// nextnBlocks walks the tensor table and counts the blocks that carry a nextn tensor
-// (`blk.N.nextn.eh_proj` and its siblings). Only the names are read: the dimensions,
-// type and offset after each name are skipped by their widths, so a table of a thousand
-// entries costs a few kilobytes of the window that already holds it.
-func (c *ggufCursor) nextnBlocks(count uint64) (blocks, last int, err error) {
+// scanTensors walks the tensor table once and answers the two questions a start has about
+// a file's contents: the blocks carrying nextn heads (`blk.N.nextn.eh_proj` and its
+// siblings), and whether any tensor is a per-layer token embedding — Qwen4's engram table.
+// Only the names are read: the dimensions, type and offset after each name are skipped by
+// their widths, so a table of a thousand entries costs a few kilobytes of the window that
+// already holds it.
+func (c *ggufCursor) scanTensors(count uint64) (blocks, last int, engram bool, err error) {
 	seen := map[uint64]bool{}
 	for i := uint64(0); i < count; i++ {
 		name, err := c.str()
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
+		}
+		if strings.HasPrefix(name, engramTensor) {
+			engram = true
 		}
 		if n, ok := nextnBlockIndex(name); ok && !seen[n] {
 			seen[n] = true
@@ -342,17 +359,17 @@ func (c *ggufCursor) nextnBlocks(count uint64) (blocks, last int, err error) {
 		}
 		dims, err := c.u32()
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		if err := c.skipN(uint64(dims) * 8); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 		// The quantisation type and the data offset close each entry.
 		if err := c.skipN(12); err != nil {
-			return 0, 0, err
+			return 0, 0, false, err
 		}
 	}
-	return blocks, last, nil
+	return blocks, last, engram, nil
 }
 
 // nextnBlockIndex reads the block number out of a tensor named `blk.<n>.nextn.<what>`.

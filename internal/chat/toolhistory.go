@@ -54,10 +54,11 @@ import (
 // ordinary way to refresh a window anyway (the app forgets the earlier read when it drops the
 // result — see Engine.buildAssembly).
 //
-// The budget is not a share of the window on purpose. A 1M-token model does not make a 400 000-
-// token request cheaper or more useful; it only makes it possible, and this is the number that
-// decides what a reply actually carries. 32 000 tokens is roughly the last half-dozen file
-// windows, which is what an edit round is working from.
+// 32 000 is therefore a ceiling and not a budget derived from the window: a 1M-token model does
+// not make a 400 000-token request cheaper or more useful, it only makes it possible, and this
+// is the number that decides what a reply actually carries — roughly the last half-dozen file
+// windows, which is what an edit round is working from. A window too small to hold that many
+// lowers it instead, which is what toolKeepBudget is for.
 const (
 	toolsKeptVerbatimTokens = 32_000
 	// toolStubMinTokens is the size below which a result is never dropped. A short result is
@@ -67,7 +68,38 @@ const (
 	toolStubMinTokens = 600
 )
 
+// toolKeepBudget is how many tokens of a reply's tool results one request may carry verbatim:
+// half of the model's context window, never more than toolsKeptVerbatimTokens.
+//
+// The fixed 32 000 describes a large model — the last half-dozen file windows — while on a
+// 32 768-token window it is essentially the whole window. Reported from a session on a
+// llama.cpp server started with `-c 32768`: a project review kept enough results to fill the
+// window, the request went out at 32 902 tokens, there was no older turn for the fold to
+// summarise, and the refusal ended the turn. A half is the share: the other half carries the
+// system prompt, the memory, the reply's own calls and the reserve for the answer, which is
+// what makes the request sendable at all. A window nobody reports keeps the fixed number,
+// because there is nothing to take a share of.
+//
+// The window and not the effective limit: a backend's published per-request ceiling can be far
+// below its window, and withholding the result a round just asked for because of that ceiling
+// is the ration this app removed deliberately — the fold recovers from that refusal instead
+// (TestAToolResultIsNotRationedAgainstTheRequest). The window is a standing fact about the
+// model, so the share taken from it cannot change between two rounds of one answer.
+func toolKeepBudget(window int) int {
+	if window <= 0 {
+		return toolsKeptVerbatimTokens
+	}
+	if half := window / 2; half < toolsKeptVerbatimTokens {
+		return half
+	}
+	return toolsKeptVerbatimTokens
+}
+
 // ageToolResults keeps the newest tool results of the current reply and stubs the older ones.
+//
+// keep is the token budget those results may occupy (toolKeepBudget); a non-positive budget
+// ages every result above toolStubMinTokens, which is the only answer left for a window too
+// small to carry one.
 //
 // currentReply is index-aligned with msgs and says which messages belong to the reply being
 // answered: results from earlier turns are left alone, because those are what compaction folds
@@ -82,7 +114,7 @@ const (
 // edit that was denied or that failed from marking a read stale: the file did not change, and a
 // model told otherwise either re-reads text it already has or believes a change landed that
 // never did.
-func ageToolResults(msgs []llm.Message, currentReply, applied []bool) (aged []llm.Message,
+func ageToolResults(msgs []llm.Message, currentReply, applied []bool, keep int) (aged []llm.Message,
 	droppedReads []string, saved int) {
 
 	arguments := map[string]string{}
@@ -109,7 +141,7 @@ func ageToolResults(msgs []llm.Message, currentReply, applied []bool) (aged []ll
 			continue
 		}
 		size := llm.EstimateTokens(aged[i].Content)
-		if kept+size <= toolsKeptVerbatimTokens || size < toolStubMinTokens {
+		if kept+size <= keep || size < toolStubMinTokens {
 			kept += size
 			continue
 		}

@@ -99,6 +99,12 @@ type Recommendation struct {
 	Repo string
 	// Pattern matches a file's base name as path.Match does.
 	Pattern string
+	// LazyShard is the 1-based index of the shard llama.cpp reads from disk per token
+	// instead of holding — Qwen4's 11.52 GB engram table, which is its whole second file —
+	// and 0 when every file is held. It is what makes a row's memory figure smaller than
+	// its download, so it is a fact about the publisher's layout and sits here beside the
+	// pattern rather than being guessed from a shard's size.
+	LazyShard int
 	// MinVRAM is the tier floor in GiB. 0 would mean the CPU tier, which this table does
 	// not have yet: a pick with no measured memory is a guess.
 	MinVRAM int64
@@ -247,6 +253,22 @@ var recommended = []Recommendation{
 		Needs:   []string{NeedProjector},
 		Why:     "hub.why.mixture",
 		Since:   "0.9.0",
+	},
+	{
+		// Two files: 23.66 GB of weights, attention and the MTP head in shard 1, and 11.52 GB of
+		// n-gram table in shard 2, which llama.cpp reads per token (LazyShard) instead of
+		// holding. So it installs 35.18 GB and occupies 24.56 GB with the projector: 13 GiB on
+		// a 16 GiB card beside its 32K window, 10.6 GB in system RAM. Why this model at this
+		// floor, and what its 3.4B active path is worth, is §7.3's.
+		ID:        "qwen4-35b-a3b",
+		Repo:      "unsloth/Qwen4-35B-A3B-GGUF",
+		Pattern:   "*UD-Q4_K_M-00001-of-*.gguf",
+		LazyShard: 2,
+		MinVRAM:   16,
+		Kind:      KindMixture,
+		Needs:     []string{NeedProjector},
+		Why:       "hub.why.qwen4",
+		Since:     "0.9.1",
 	},
 	{
 		ID:      "qwen38-27b-gsq",
@@ -437,11 +459,22 @@ type TreeLister interface {
 // Pick is one recommendation resolved against its repository.
 type Pick struct {
 	Recommendation
-	// Path is the file the pattern matched, and Name its base name.
+	// Path is the first file the pick installs, and Name its base name: what `-m` gets and
+	// what llama.cpp loads the rest of a set from.
 	Path   string
 	Name   string
-	Size   int64
 	Digest string
+	// Files is every file the pick installs, in order. One entry for a single-file quant,
+	// the shards of a split set otherwise, and the first is Path.
+	Files []PickFile
+	// Size is the model file, or the sum of a split set's shards: the model's own download,
+	// which is what an install of the model passes. Resident is what the machine has to
+	// hold — Size less the lazy shard, plus the projector — and is 24.56 GB against a
+	// 35.18 GB download for Qwen4. Placement, OnCard and InRAM all speak about Resident: a
+	// download figure would claim memory the model never takes.
+	Size      int64
+	Resident  int64
+	LazyBytes int64
 	// Placement says what a row may claim about this machine; OnCard and InRAM split what
 	// the pick occupies between device and system memory (InRAM is 0 when everything
 	// fits). They cover the whole download — the model file plus the projector a vision
@@ -457,6 +490,15 @@ type Pick struct {
 	ProjectorName   string
 	ProjectorSize   int64
 	ProjectorDigest string
+}
+
+// PickFile is one file of a pick: the entry StartHubDownload takes.
+type PickFile struct {
+	Path   string
+	Size   int64
+	Digest string
+	// Lazy marks the shard llama.cpp reads from disk per token rather than holding.
+	Lazy bool
 }
 
 // Resolve turns one recommendation into a row for a machine with freeBytes of free device
@@ -478,13 +520,35 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 	if !ok {
 		return Pick{}, fmt.Errorf("%w: %s %q", ErrNoMatch, rec.Repo, rec.Pattern)
 	}
+	set := []File{model}
+	if rt.IsSplitShard(path.Base(model.Path)) {
+		shards, ok := shardSet(files, model)
+		if !ok {
+			return Pick{}, fmt.Errorf("%w: %s %s is one shard of an incomplete set", ErrNoMatch, rec.Repo, model.Path)
+		}
+		set = shards
+	}
+	if rec.LazyShard > len(set) {
+		// A row naming a shard its set does not have would report memory it never saves,
+		// so it is not offered rather than offered with a figure that is wrong.
+		return Pick{}, fmt.Errorf("%w: %s names shard %d of a %d-file set", ErrNoMatch, rec.ID, rec.LazyShard, len(set))
+	}
 	pick := Pick{
 		Recommendation: rec,
-		Path:           model.Path,
-		Name:           path.Base(model.Path),
-		Size:           model.Size,
-		Digest:         model.Digest,
+		Path:           set[0].Path,
+		Name:           path.Base(set[0].Path),
+		Digest:         set[0].Digest,
 	}
+	for i, file := range set {
+		entry := PickFile{Path: file.Path, Size: file.Size, Digest: file.Digest}
+		if rec.LazyShard == i+1 {
+			entry.Lazy = true
+			pick.LazyBytes += file.Size
+		}
+		pick.Size += file.Size
+		pick.Files = append(pick.Files, entry)
+	}
+	pick.Resident = pick.Size - pick.LazyBytes
 	// Zero when the pick has no projector, which is what makes one sum cover both cases.
 	var projector File
 	if slices.Contains(rec.Needs, NeedProjector) {
@@ -501,7 +565,11 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 	// The projector is a second file the pick installs and the vision encoder runs on the
 	// card, so it has to fit beside the weights: a row that weighed only the model could
 	// say "every layer on the card" over a pair that does not fit on it.
-	pick.Placement, pick.OnCard, pick.InRAM = placementFor(model.Size+projector.Size, freeBytes, rec.Kind)
+	// Size stays the model's own bytes — the figure an install of the model file passes —
+	// and the projector keeps its own fields. Resident is the memory question, so it
+	// takes both.
+	pick.Resident += projector.Size
+	pick.Placement, pick.OnCard, pick.InRAM = placementFor(pick.Resident, freeBytes, rec.Kind)
 	return pick, nil
 }
 
@@ -531,6 +599,46 @@ func matchFile(files []File, pattern string) (File, bool) {
 		return matches[i].Path < matches[j].Path
 	})
 	return matches[0], true
+}
+
+// shardSet is the split set a matched file belongs to, ordered by index, when the whole of
+// it is in the repository beside that file.
+//
+// The match may be any shard — matchFile takes the largest — so the set is rebuilt from
+// the names: one directory, one prefix, one total, indices 1..N with no gap. Deriving it
+// from the names rather than from a count in the row is what keeps a re-split upstream
+// from needing a table edit. A set that fails any of those checks is not returned, and
+// Resolve refuses the row: half a 35 GB model downloads perfectly and cannot load, which
+// is a worse answer than an absent one.
+func shardSet(files []File, matched File) ([]File, bool) {
+	prefix, _, count, ok := rt.SplitShard(path.Base(matched.Path))
+	if !ok {
+		return nil, false
+	}
+	dir := path.Dir(matched.Path)
+	byIndex := make(map[int]File, count)
+	for _, file := range files {
+		if path.Dir(file.Path) != dir {
+			continue
+		}
+		candidatePrefix, candidateIndex, candidateCount, ok := rt.SplitShard(path.Base(file.Path))
+		if !ok || candidatePrefix != prefix || candidateCount != count {
+			continue
+		}
+		byIndex[candidateIndex] = file
+	}
+	if len(byIndex) != count {
+		return nil, false
+	}
+	out := make([]File, 0, count)
+	for i := 1; i <= count; i++ {
+		file, ok := byIndex[i]
+		if !ok {
+			return nil, false
+		}
+		out = append(out, file)
+	}
+	return out, true
 }
 
 // projectorFor chooses the projector a vision pick installs beside its model: the
@@ -567,15 +675,15 @@ func projectorFor(files []File) (File, bool) {
 //
 // The split placementFor works out stays what it is — the card holds what it holds — so
 // this is a verdict beside it, not a third number: a mixture whose experts do not fit in
-// the machine's memory is not a fit however small the card's share is. Neither figure
-// measured is not a verdict, the same rule the placement follows: a row is not called
-// impossible on a machine that did not answer.
+// the machine's memory is not a fit however small the card's share is. A dense row spills
+// nothing, so its 0 is already below any machine; the one guard is the machine's own "not
+// reported", which is not a verdict, the same rule the placement follows.
 //
 // The operating system's own share is not subtracted, because there is no measured figure
 // to subtract; a row that lands just under the total is possible rather than comfortable,
 // and the shelf says how much it needs beside how much there is rather than guessing.
 func OverSystemRAM(inRAM, systemRAM int64) bool {
-	if inRAM <= 0 || systemRAM <= 0 {
+	if systemRAM <= 0 {
 		return false
 	}
 	return inRAM > systemRAM

@@ -49,6 +49,9 @@ export function StoreBrowser({
 }) {
   const t = useStore((s) => s.t)
   const lang = useStore((s) => s.lang)
+  // How many downloads are queued or running, polled by StoreQueue. It is the only sign
+  // the store gets that a download settled, because the queue outlives this component.
+  const pending = useStore((s) => s.hubPending)
 
   const [query, setQuery] = useState('')
   const [repos, setRepos] = useState<hub.Repo[]>([])
@@ -68,6 +71,13 @@ export function StoreBrowser({
   const [shelf, setShelf] = useState<hub.Shelf | null>(null)
   const [shelfBusy, setShelfBusy] = useState(true)
   const [showTiers, setShowTiers] = useState(false)
+
+  // The models already on disk, the row whose Uninstall was clicked once, and the row a
+  // deletion is running for.
+  const [installed, setInstalled] = useState<hub.Installed[]>([])
+  const [installedBusy, setInstalledBusy] = useState(true)
+  const [confirmPath, setConfirmPath] = useState('')
+  const [removing, setRemoving] = useState('')
 
   const runSearch = useCallback(async (text: string) => {
     setSearching(true)
@@ -94,15 +104,58 @@ export function StoreBrowser({
   // still the 8 GiB tier — and the free figure is what each row's placement is measured
   // against (§7.2). 0 for both means nothing was measured, and the shelf then asks for a
   // runtime instead of inventing a tier.
+  //
+  // A function rather than the effect's own body because a settled download reads it again,
+  // and the device figures are only current if they are asked for again too.
+  const readShelf = useCallback(async () => {
+    const status = await App.GetRuntimeStatus()
+    return App.HubRecommendations(status.deviceFreeBytes, status.deviceTotalBytes ?? 0)
+  }, [])
+
+  // Nothing here remembers what this app downloaded: an uninstall deletes files, and only
+  // the folder knows what is left after one.
+  const loadInstalled = useCallback(async () => {
+    try {
+      setInstalled(await App.HubInstalled())
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    } finally {
+      setInstalledBusy(false)
+    }
+  }, [])
+
+  const readFiles = useCallback(async (next: hub.Repo) => {
+    const token = ++filesToken.current
+    setFilesBusy(true)
+    try {
+      const list = await App.HubRepoFiles(next.id, 'main')
+      if (filesToken.current !== token) return
+      setFiles(list)
+    } catch (err) {
+      if (filesToken.current === token) useStore.getState().toast('error', errText(err))
+    } finally {
+      if (filesToken.current === token) setFilesBusy(false)
+    }
+  }, [])
+
+  // Everything the store reads from disk, read again. A model arriving or leaving changes
+  // all of it: the shelf's Install-or-Installed answer, the installed list, and the open
+  // repository's rows whose files may just have appeared or gone.
+  const refresh = useCallback(async () => {
+    await loadInstalled()
+    if (repo !== null) void readFiles(repo)
+    try {
+      setShelf(await readShelf())
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }, [loadInstalled, readFiles, readShelf, repo])
+
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const status = await App.GetRuntimeStatus()
-        const answer = await App.HubRecommendations(
-          status.deviceFreeBytes,
-          status.deviceTotalBytes ?? 0,
-        )
+        const answer = await readShelf()
         if (!cancelled) setShelf(answer)
       } catch (err) {
         if (!cancelled) useStore.getState().toast('error', errText(err))
@@ -110,10 +163,22 @@ export function StoreBrowser({
         if (!cancelled) setShelfBusy(false)
       }
     })()
+    void loadInstalled()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [readShelf, loadInstalled])
+
+  // The queue count is the only report the store gets that a download settled, and reading
+  // on every poll would cost one tree call per shelf row. So it reloads once: on the poll
+  // that takes the queue from something to nothing.
+  const lastPending = useRef(0)
+  useEffect(() => {
+    const before = lastPending.current
+    lastPending.current = pending
+    if (before === 0 || pending > 0) return
+    void refresh()
+  }, [pending, refresh])
 
   const loadTier = async (gb: number) => {
     setShelfBusy(true)
@@ -129,18 +194,24 @@ export function StoreBrowser({
     }
   }
 
-  // One click installs a vision pick's two halves. They queue as two rows with their own
-  // pause, because a projector is one more file and not part of the model (§8).
+  // One click installs every file a pick installs: the shards of a split set — each its
+  // own queue row, because the queue is per file — and the projector a vision pick brings
+  // as one more file (§8). A single-file pick is a one-entry list, so there is no second
+  // path to keep in step with this one.
   const installPick = async (pick: hub.Pick) => {
     try {
-      await App.StartHubDownload({
-        repo: pick.repo,
-        revision: 'main',
-        path: pick.path,
-        targetDir: '',
-        size: pick.size,
-        digest: pick.digest,
-      })
+      for (const file of pick.files) {
+        await App.StartHubDownload({
+          repo: pick.repo,
+          revision: 'main',
+          path: file.path,
+          // The read-from-disk shard follows the engram folder when one is set; every
+          // other file stays beside its siblings, which is where llama.cpp looks.
+          targetDir: file.lazy ? pick.engramDir : '',
+          size: file.size,
+          digest: file.digest,
+        })
+      }
       if (pick.projectorPath !== '') {
         await App.StartHubDownload({
           repo: pick.repo,
@@ -162,19 +233,31 @@ export function StoreBrowser({
     void runSearch(query)
   }
 
-  const openRepo = async (next: hub.Repo) => {
-    const token = ++filesToken.current
+  const openRepo = (next: hub.Repo) => {
     setRepo(next)
     setFiles([])
-    setFilesBusy(true)
+    void readFiles(next)
+  }
+
+  // Two clicks: the first turns the button into the size that would be deleted, the second
+  // deletes it. There is no dialog helper in this window to borrow, and a model is a
+  // download measured in tens of gigabytes — a single click that frees that much deserves
+  // to be asked about once.
+  const uninstall = async (model: hub.Installed) => {
+    if (confirmPath !== model.path) {
+      setConfirmPath(model.path)
+      return
+    }
+    setConfirmPath('')
+    setRemoving(model.path)
     try {
-      const list = await App.HubRepoFiles(next.id, 'main')
-      if (filesToken.current !== token) return
-      setFiles(list)
+      await App.HubUninstall(model.path)
+      useStore.getState().toast('info', t('hub.uninstalled', { name: model.name }))
+      await refresh()
     } catch (err) {
-      if (filesToken.current === token) useStore.getState().toast('error', errText(err))
+      useStore.getState().toast('error', errText(err))
     } finally {
-      if (filesToken.current === token) setFilesBusy(false)
+      setRemoving('')
     }
   }
 
@@ -240,6 +323,71 @@ export function StoreBrowser({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+        {/* What is already on disk, above what could be: the same folder the shelf and the
+            search would install into, read as a list (§6.4). */}
+        <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-[13px] font-semibold">{t('hub.installedHeading')}</h2>
+            {installed.length > 0 && (
+              <span className="faint text-[11px]">
+                {t('hub.installedTotal', {
+                  count: installed.length,
+                  size: formatBytes(installed.reduce((n, model) => n + model.size, 0)),
+                })}
+              </span>
+            )}
+          </div>
+          {installedBusy && <p className="faint mt-1 text-[12px]">{t('common.loading')}</p>}
+          {!installedBusy && installed.length === 0 && (
+            <p className="faint mt-1 text-[12px]">{t('hub.installedEmpty')}</p>
+          )}
+          <ul className="mt-2 space-y-1">
+            {installed.map((model) => (
+              <li key={model.path} className="card flex items-center gap-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="mono truncate text-[12px]" title={model.path}>
+                    {model.name}
+                  </div>
+                  <div className="faint mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span>{formatBytes(model.size)}</span>
+                    {model.model !== '' && (
+                      <>
+                        <span>·</span>
+                        <span className="truncate">{model.model}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {confirmPath === model.path ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={removing !== ''}
+                      title={t('hub.uninstallConfirm', { size: formatBytes(model.size) })}
+                      onClick={() => void uninstall(model)}
+                    >
+                      {t('hub.uninstallConfirm', { size: formatBytes(model.size) })}
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => setConfirmPath('')}>
+                      {t('common.cancel')}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm shrink-0"
+                    disabled={removing !== ''}
+                    onClick={() => void uninstall(model)}
+                  >
+                    {t('hub.uninstall')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {shelf !== null && (
           <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -294,12 +442,28 @@ export function StoreBrowser({
                           </div>
                           <div className="faint mt-0.5 flex flex-wrap items-center gap-2 text-[11px]">
                             <span>{formatBytes(pick.size)}</span>
+                            {/* A split set is one pick and several downloads; the count is
+                                the only sign in the row that it takes more than one file. */}
+                            {pick.files.length > 1 && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.shardCount', { count: pick.files.length })}</span>
+                              </>
+                            )}
                             <span>·</span>
                             <span>
                               {t(placementKeys[pick.placement] ?? 'hub.placement.unchecked', {
                                 ram: formatBytes(pick.inRamBytes),
                               })}
                             </span>
+                            {/* The part llama.cpp reads per token instead of holding: what
+                                makes a 35 GB set fit a 24 GB machine. */}
+                            {pick.lazyBytes > 0 && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.lazyRead', { size: formatBytes(pick.lazyBytes) })}</span>
+                              </>
+                            )}
                             {pick.projectorPath !== '' && (
                               <>
                                 <span>·</span>
@@ -328,15 +492,23 @@ export function StoreBrowser({
                             </p>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-sm shrink-0"
-                          disabled={pick.blocked !== ''}
-                          title={pick.blocked !== '' ? t(pick.blocked as MessageKey) : undefined}
-                          onClick={() => void installPick(pick)}
-                        >
-                          {t('hub.install')}
-                        </button>
+                        {/* A model already on disk is not offered a second download of
+                            the same bytes: the row says what it is instead (§6.4). */}
+                        {pick.installed ? (
+                          <span className="badge badge-ok shrink-0">
+                            {t('hub.installedBadge')}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm shrink-0"
+                            disabled={pick.blocked !== ''}
+                            title={pick.blocked !== '' ? t(pick.blocked as MessageKey) : undefined}
+                            onClick={() => void installPick(pick)}
+                          >
+                            {t('hub.install')}
+                          </button>
+                        )}
                       </div>
                     </li>
                   ))}
@@ -424,18 +596,24 @@ export function StoreBrowser({
                           )}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm shrink-0"
-                        // A gated repository needs a token this build has no field for, so
-                        // the button says why instead of starting a download that would
-                        // fail with the Hub's own 401.
-                        disabled={repo.needsAccess}
-                        title={repo.needsAccess ? t('hub.needsToken') : undefined}
-                        onClick={() => void install(file)}
-                      >
-                        {t('hub.install')}
-                      </button>
+                      {file.installed ? (
+                        <span className="badge badge-ok shrink-0">
+                          {t('hub.installedBadge')}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm shrink-0"
+                          // A gated repository needs a token this build has no field for, so
+                          // the button says why instead of starting a download that would
+                          // fail with the Hub's own 401.
+                          disabled={repo.needsAccess}
+                          title={repo.needsAccess ? t('hub.needsToken') : undefined}
+                          onClick={() => void install(file)}
+                        >
+                          {t('hub.install')}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>

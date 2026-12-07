@@ -1155,7 +1155,10 @@ func (a *App) ScanModelFolder(dir string) (rt.ModelFolderScan, error) {
 		// `files.length` the moment the answer arrives.
 		return rt.ModelFolderScan{Files: []rt.ModelFile{}}, nil
 	}
-	return rt.ScanModelFolder(dir)
+	// The engram folder is passed even when the user is looking at another folder: a split
+	// set's shard may be installed there, and a set the start can run must not be missing
+	// from the list the user picks it from.
+	return rt.ScanModelFolder(dir, strings.TrimSpace(a.Settings().Runtime.EngramDir))
 }
 
 // PickModelFolder asks for a folder to look for models in.

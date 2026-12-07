@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	rt "kichat/internal/runtime"
 	"kichat/internal/store"
 )
 
@@ -511,6 +515,259 @@ func TestOneDownloadRunsAtATime(t *testing.T) {
 		a, okA := statusOf(m, "org/repo:a.gguf")
 		b, okB := statusOf(m, "org/repo:b.gguf")
 		return okA && okB && a.State == StateDone && b.State == StateDone
+	})
+}
+
+// TestASplitSetLandsInOneFolder: the tree's paths carry the publisher's subdirectory
+// (`UD-Q4_K_M/…-00001-of-00002.gguf`), and both halves of the app need the shards to end up
+// as siblings — llama.cpp loads the rest of a set from shard 1's directory, and the folder
+// scan looks for a set's siblings beside its first shard. So the target path has to keep
+// that subdirectory, for every file of the set, when the files are queued one by one.
+func TestASplitSetLandsInOneFolder(t *testing.T) {
+	files := []struct {
+		path string
+		body []byte
+	}{
+		{"UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", bytes.Repeat([]byte("1"), 2048)},
+		{"UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", bytes.Repeat([]byte("2"), 1536)},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, file := range files {
+			name := file.path[strings.LastIndex(file.path, "/")+1:]
+			if strings.HasSuffix(r.URL.Path, name) {
+				w.Header().Set("Content-Length", strconv.Itoa(len(file.body)))
+				_, _ = w.Write(file.body)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	m := NewManager(NewClient(WithBaseURL(srv.URL)), newMemRows())
+	defer m.Close()
+
+	const repo = "unsloth/Qwen4-35B-A3B-GGUF"
+	for _, file := range files {
+		if _, err := m.Add(DownloadRequest{
+			Repo: repo, Revision: "main", Path: file.path, TargetDir: dir,
+			Size: int64(len(file.body)), Digest: digestOf(file.body),
+		}); err != nil {
+			t.Fatalf("Add %s: %v", file.path, err)
+		}
+	}
+	waitFor(t, "both shards", func() bool {
+		for _, file := range files {
+			status, ok := statusOf(m, repo+":"+file.path)
+			if !ok || status.State != StateDone {
+				return false
+			}
+		}
+		return true
+	})
+
+	// The one folder the publisher's layout names, holding the two shards and nothing else:
+	// the `.part` names are gone and neither file landed at the repository root.
+	setDir := filepath.Join(dir, "unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M")
+	entries, err := os.ReadDir(setDir)
+	if err != nil {
+		t.Fatalf("the set's folder: %v", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	want := []string{
+		"Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+		"Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("the folder holds %v, want %v", names, want)
+	}
+
+	// And the scan reads the pair as one model at its first shard, which is the other half
+	// of the dependency: the start is given shard 1, so the list must not offer shard 2.
+	scan, err := rt.ScanModelFolder(dir, "")
+	if err != nil {
+		t.Fatalf("ScanModelFolder: %v", err)
+	}
+	if len(scan.Files) != 1 || filepath.Base(scan.Files[0].Path) != want[0] {
+		t.Fatalf("scan = %+v, want one model at %s", scan.Files, want[0])
+	}
+	if total := int64(len(files[0].body) + len(files[1].body)); scan.Files[0].Size != total {
+		t.Errorf("scan size = %d, want the pair's %d", scan.Files[0].Size, total)
+	}
+}
+
+// shardFixture serves a split set's shards: the body, the Range a resumed download asks
+// for, and — for the names in block — a first chunk that waits, so a test can hold a
+// transfer still and act on the queue while it is really running.
+func shardFixture(t *testing.T, bodies map[string][]byte, block map[string]bool) (*httptest.Server, func()) {
+	t.Helper()
+	release := make(chan struct{})
+	var once sync.Once
+	releaseNow := func() { once.Do(func() { close(release) }) }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name, body := range bodies {
+			if !strings.HasSuffix(r.URL.Path, name) {
+				continue
+			}
+			start := 0
+			if header := r.Header.Get("Range"); header != "" {
+				_, _ = fmt.Sscanf(header, "bytes=%d-", &start)
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)-start))
+			if start > 0 {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(body)-1, len(body)))
+				w.WriteHeader(http.StatusPartialContent)
+			}
+			if block[name] && start == 0 {
+				_, _ = w.Write(body[:200])
+				w.(http.Flusher).Flush()
+				<-release
+				_, _ = w.Write(body[200:])
+				return
+			}
+			_, _ = w.Write(body[start:])
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(func() {
+		releaseNow()
+		srv.Close()
+	})
+	return srv, releaseNow
+}
+
+// TestCancellingOneShardDeletesTheWholeSet: the finished shard is what makes a cancelled
+// set invisible — the folder scan hides it until every file is there — so cancel has to
+// delete the bytes nobody is downloading, not only the running part.
+func TestCancellingOneShardDeletesTheWholeSet(t *testing.T) {
+	first := bytes.Repeat([]byte("1"), 1200)
+	second := bytes.Repeat([]byte("2"), 4000)
+	names := [2]string{
+		"Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+		"Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+	}
+	srv, _ := shardFixture(t,
+		map[string][]byte{names[0]: first, names[1]: second},
+		map[string]bool{names[1]: true})
+
+	dir := t.TempDir()
+	m := NewManager(NewClient(WithBaseURL(srv.URL)), newMemRows())
+	defer m.Close()
+
+	const repo = "unsloth/Qwen4-35B-A3B-GGUF"
+	ids := [2]string{}
+	for i, body := range [2][]byte{first, second} {
+		status, err := m.Add(DownloadRequest{
+			Repo: repo, Revision: "main", Path: "UD-Q4_K_M/" + names[i], TargetDir: dir,
+			Size: int64(len(body)), Digest: digestOf(body),
+		})
+		if err != nil {
+			t.Fatalf("Add shard %d: %v", i+1, err)
+		}
+		ids[i] = status.ID
+	}
+
+	// The state the bug needed: shard 1 finished on disk, shard 2 still downloading.
+	waitFor(t, "shard 1 to finish and shard 2 to start", func() bool {
+		done, okDone := statusOf(m, ids[0])
+		running, okRunning := statusOf(m, ids[1])
+		return okDone && okRunning && done.State == StateDone &&
+			running.State == StateDownloading && running.Done > 0
+	})
+	setDir := filepath.Join(dir, "unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M")
+	if _, err := os.Stat(filepath.Join(setDir, names[0])); err != nil {
+		t.Fatalf("shard 1 is not on disk before the cancel: %v", err)
+	}
+
+	// Cancel the *running* shard: the whole install says no, shard 1 included.
+	if _, err := m.Cancel(ids[1]); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(setDir, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s survived the cancel of its set (err %v)", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(setDir, names[1]+partSuffix)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the part of shard 2 survived the cancel (err %v)", err)
+	}
+	for _, id := range ids {
+		if _, ok := statusOf(m, id); ok {
+			t.Errorf("%s is still in the queue", id)
+		}
+	}
+	scan, err := rt.ScanModelFolder(dir, "")
+	if err != nil {
+		t.Fatalf("ScanModelFolder: %v", err)
+	}
+	if len(scan.Files) != 0 {
+		t.Errorf("the folder still lists %+v", scan.Files)
+	}
+}
+
+// TestPausingOneShardPausesTheWholeSet: pausing a queued shard has to stop the running one
+// too — a set half paused keeps downloading, and resuming either row resumes the pair.
+func TestPausingOneShardPausesTheWholeSet(t *testing.T) {
+	first := bytes.Repeat([]byte("1"), 3000)
+	second := bytes.Repeat([]byte("2"), 3000)
+	names := [2]string{
+		"Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+		"Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+	}
+	srv, release := shardFixture(t,
+		map[string][]byte{names[0]: first, names[1]: second},
+		map[string]bool{names[0]: true})
+
+	dir := t.TempDir()
+	m := NewManager(NewClient(WithBaseURL(srv.URL)), newMemRows())
+	defer m.Close()
+
+	const repo = "unsloth/Qwen4-35B-A3B-GGUF"
+	ids := [2]string{}
+	for i, body := range [2][]byte{first, second} {
+		status, err := m.Add(DownloadRequest{
+			Repo: repo, Revision: "main", Path: "UD-Q4_K_M/" + names[i], TargetDir: dir,
+			Size: int64(len(body)), Digest: digestOf(body),
+		})
+		if err != nil {
+			t.Fatalf("Add shard %d: %v", i+1, err)
+		}
+		ids[i] = status.ID
+	}
+	waitFor(t, "shard 1 to start", func() bool {
+		status, ok := statusOf(m, ids[0])
+		return ok && status.State == StateDownloading && status.Done > 0
+	})
+
+	// The queued shard is the row a person can click while another file is running.
+	if _, err := m.Pause(ids[1]); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+	for i, id := range ids {
+		status, ok := statusOf(m, id)
+		if !ok || status.State != StatePaused {
+			t.Errorf("shard %d = %+v (%v), want paused: the set pauses together", i+1, status, ok)
+		}
+	}
+
+	release()
+	if _, err := m.Resume(ids[1]); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	waitFor(t, "both shards", func() bool {
+		for _, id := range ids {
+			status, ok := statusOf(m, id)
+			if !ok || status.State != StateDone {
+				return false
+			}
+		}
+		return true
 	})
 }
 
