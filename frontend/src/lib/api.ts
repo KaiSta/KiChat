@@ -259,6 +259,9 @@ export function defaultManagedModel(): config.ManagedModel {
     cacheTypeK: 'f16',
     cacheTypeV: 'f16',
     offload: 'auto',
+    // The room `--fit` leaves on the card, in MiB. 0 means none of this app's own: a
+    // start sends no `--fit-target` and llama.cpp keeps its own 1024 MiB.
+    fitTargetMib: 0,
     // The pre-Experts pair, kept at its defaults: a placement is stored per file in
     // `experts` (keyed by path) because a layer count tuned for one mixture is the wrong
     // answer for the next file started on the same backend.

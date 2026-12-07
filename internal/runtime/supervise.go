@@ -104,6 +104,13 @@ type Options struct {
 	// for the two explicit modes, empty for the server's own default — as many
 	// layers as fit in the device memory. See gpuLayers.
 	Offload string
+	// FitTargetMiB is the room the automatic placement leaves on the device,
+	// `--fit-target` in MiB; 0 sends nothing, which is llama.cpp's own 1024. Only
+	// `--fit` reads it — the two explicit offload modes place what they are told —
+	// but it is passed whenever it is set, so the number means the same thing
+	// whatever the mode. It is the setting behind "keep more memory for the
+	// desktop": a card filled to 1 GiB has nothing left for a compositor sharing it.
+	FitTargetMiB int
 	// ExpertOffload keeps a mixture-of-experts model's expert tensors in system
 	// RAM: ExpertOffloadCPU passes `--cpu-moe`, ExpertOffloadLayers passes
 	// `--n-cpu-moe ExpertLayers`. Empty passes nothing, which is llama.cpp's own
@@ -740,6 +747,12 @@ func (o Options) args() []string {
 	// words would be a flag on a build that may not read it the same way.
 	if n := gpuLayers(o.Offload); n != "" {
 		args = append(args, "--gpu-layers", n)
+	}
+	// The margin the automatic placement aims to leave free. Before Extra, like every
+	// flag above: a `--fit-target` typed into the further arguments comes later and is
+	// the one that counts.
+	if o.FitTargetMiB > 0 {
+		args = append(args, "--fit-target", strconv.Itoa(o.FitTargetMiB))
 	}
 	// A mixture-of-experts model reads only the few experts that fire per token, so
 	// keeping the expert tensors in system RAM costs bandwidth rather than

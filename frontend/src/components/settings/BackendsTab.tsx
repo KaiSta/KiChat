@@ -1295,7 +1295,7 @@ function LocalModelSection({
           what buys the room for more layers, and a model too large for the card is
           the reason to leave them off. Changing it applies from the next start — a
           running server is not reconfigured from here. */}
-      <div className="mb-2">
+      <div className="mb-2 grid grid-cols-2 gap-2">
         <label className="text-[11px]">
           {t('settings.managed.offload')}
           <select
@@ -1310,8 +1310,30 @@ function LocalModelSection({
             ))}
           </select>
         </label>
-        <div className="mt-1 text-[11px] faint">{t('settings.managed.offloadHint')}</div>
+        {/* The other half of "how much of the card may this model take": the margin
+            the automatic placement leaves free, llama.cpp's own `--fit-target`. It
+            exists because the build's 1 GiB default is a driver's worth of room and
+            not a desktop's — a card filled to that freezes the session drawing its
+            windows from the same memory. 0 is llama.cpp's own number, so a start
+            nobody tuned sends no flag. */}
+        <label className="text-[11px]">
+          {t('settings.managed.fitTarget')}
+          <input
+            className="input mono mt-1"
+            type="number"
+            min={0}
+            max={16384}
+            step={256}
+            placeholder="1024"
+            value={model.fitTargetMib ?? 0}
+            onChange={(e) =>
+              update({ fitTargetMib: Math.max(0, Math.min(16384, Number(e.target.value) || 0)) })
+            }
+          />
+        </label>
       </div>
+      <div className="mb-2 text-[11px] faint">{t('settings.managed.offloadHint')}</div>
+      <div className="mb-2 text-[11px] faint">{t('settings.managed.fitTargetHint')}</div>
 
       {/* A mixture-of-experts model can keep its routed experts in system RAM while
           attention, the shared weights and the KV cache stay on the card — that is
