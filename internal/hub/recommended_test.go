@@ -6,8 +6,6 @@ import (
 	"path"
 	"strings"
 	"testing"
-
-	rt "kichat/internal/runtime"
 )
 
 // fakeTree serves one repository's file list, and fails the test if the table resolves a
@@ -464,23 +462,23 @@ func TestResolveCountsTheProjectorAgainstTheCard(t *testing.T) {
 	}
 }
 
-// TestBlockedIsTheRuntimeTheRowNeeds: a need and the runtime it contradicts decide the
-// marking, and a pick that needs no fork is installable under either build.
+// TestBlockedIsTheRuntimeTheRowNeeds: a need and whether the fork's build is installed
+// decide the marking, and a pick that needs no fork is installable either way.
 func TestBlockedIsTheRuntimeTheRowNeeds(t *testing.T) {
 	cases := []struct {
-		name         string
-		id           string
-		distribution string
-		want         string
+		name           string
+		id             string
+		prismInstalled bool
+		want           string
 	}{
-		{name: "ternary on upstream", id: "ternary-bonsai-27b", distribution: rt.DistributionLlamaCPP, want: "hub.needPrismHint"},
-		{name: "ternary on the fork", id: "ternary-bonsai-27b", distribution: rt.DistributionPrism, want: ""},
-		{name: "vision on upstream", id: "ornith-9b", distribution: rt.DistributionLlamaCPP, want: ""},
+		{name: "ternary without a fork build", id: "ternary-bonsai-27b", prismInstalled: false, want: "hub.needPrismHint"},
+		{name: "ternary with the fork installed", id: "ternary-bonsai-27b", prismInstalled: true, want: ""},
+		{name: "vision without the fork", id: "ornith-9b", prismInstalled: false, want: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			pick := Pick{Recommendation: row(t, tc.id)}
-			if got := pick.Blocked(tc.distribution); got != tc.want {
+			if got := pick.Blocked(tc.prismInstalled); got != tc.want {
 				t.Errorf("Blocked = %q, want %q", got, tc.want)
 			}
 		})

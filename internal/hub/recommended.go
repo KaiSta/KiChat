@@ -131,16 +131,17 @@ const NeedProjector = "mmproj"
 // running it slowly — a runtime the user does not have, not a warning about speed.
 const NeedPrism = "prism"
 
-// Blocked returns the i18n key of the reason this pick cannot be installed on the runtime
-// distribution with that id (`llamacpp`, `prism`), and "" when nothing stands in the way.
+// Blocked returns the i18n key of the reason this pick cannot be installed, and "" when
+// nothing stands in the way. prismInstalled says whether a build of PrismML's fork is on
+// disk for this platform.
 //
 // The one place that turns a Need into a shut Install: the shelf marks the row with this
 // sentence and disables the button, and neither has to rediscover that upstream's build
-// refuses a ternary file (§7.3). The key is the badge's, so the mark and the disabled
-// button cannot say different things, and a pick with no such need is installable under
-// either build.
-func (p Pick) Blocked(distribution string) string {
-	if distribution != rt.DistributionPrism && slices.Contains(p.Needs, NeedPrism) {
+// refuses a ternary file (§7.3). It asks about an installed build rather than the source
+// the settings name, because with per-file pins the source a model runs on is a fact
+// about the file: a ternary download can be installed while the default stays upstream.
+func (p Pick) Blocked(prismInstalled bool) string {
+	if !prismInstalled && slices.Contains(p.Needs, NeedPrism) {
 		return "hub.needPrismHint"
 	}
 	return ""

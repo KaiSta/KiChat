@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"kichat/internal/config"
 	"kichat/internal/hub"
 	rt "kichat/internal/runtime"
 )
@@ -739,15 +738,16 @@ func TestHubRecommendationsMarksAPickTheRuntimeCannotLoad(t *testing.T) {
 		t.Errorf("a vision pick was blocked by the source: %q", got)
 	}
 
-	a.settingsMu.Lock()
-	a.settings.Runtime.Distribution = config.DistPrism
-	a.settingsMu.Unlock()
+	// The fork's build on disk unblocks the row, not a switch of the global source: with
+	// per-file pins the source a model runs on is a fact about the file, so a ternary pick
+	// is installable while the default stays upstream.
+	makeBuild(t, a.installer.Dir, "prism-b10770-6684606-cpu")
 	shelf, err = a.HubRecommendations(8*hub.GiB, 8*hub.GiB)
 	if err != nil {
 		t.Fatalf("HubRecommendations: %v", err)
 	}
 	if got := shelfPick(t, shelf, "ternary-bonsai-27b").Blocked; got != "" {
-		t.Errorf("blocked = %q under the fork it needs, want installable", got)
+		t.Errorf("blocked = %q with the fork installed, want installable", got)
 	}
 }
 
