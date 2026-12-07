@@ -169,7 +169,7 @@ func TestAStagingDirectoryWithALauncherIsStillAnInterruptedInstall(t *testing.T)
 	}
 
 	inst := &Installer{Dir: dir}
-	if tag, binary := inst.Find(LlamaCPP); tag != "b11541-cpu" || binary == "" {
+	if tag, binary := inst.Find(LlamaCPP, AcceleratorCPU); tag != "b11541-cpu" || binary == "" {
 		t.Errorf("Find = %q, %q; want the installed build, never the staging directory", tag, binary)
 	}
 
@@ -214,7 +214,7 @@ func TestTheRootAndRuntimeScratchDirectoriesAreLeftovers(t *testing.T) {
 	}
 
 	inst := &Installer{Dir: dir}
-	if tag, _ := inst.Find(LlamaCPP); tag != "b11541-cpu" {
+	if tag, _ := inst.Find(LlamaCPP, AcceleratorCPU); tag != "b11541-cpu" {
 		t.Errorf("Find = %q, want the real build, never a scratch directory", tag)
 	}
 
