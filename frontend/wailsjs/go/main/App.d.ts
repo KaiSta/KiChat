@@ -120,6 +120,8 @@ export function InstallLlamaRuntime(arg1:string,arg2:string):Promise<void>;
 
 export function InstallMLXRuntime():Promise<void>;
 
+export function InstallManagedModelBuild(arg1:string):Promise<void>;
+
 export function InstallUpscaler():Promise<void>;
 
 export function ListChats(arg1:boolean):Promise<Array<store.Chat>>;

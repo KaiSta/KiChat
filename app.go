@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -691,7 +692,7 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	if backendKind(settings, backendID) == "mlx" {
 		return a.startManagedMLX(backendID, settings, mm)
 	}
-	binary, err := a.llamaServerPath(settings)
+	binary, err := a.llamaServerPath(settings, mm)
 	if err != nil {
 		return err
 	}
@@ -777,8 +778,15 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	}
 	// The card is checked before the server is asked for it: a start that hands the driver
 	// more memory than the device has does not fail, it spills into system memory and takes
-	// the desktop with it.
-	if err := a.refuseOvercommittedCard(opts, settings); err != nil {
+	// the desktop with it. The reading belongs to the launcher this start runs, not the
+	// default one: a file pinned to another family has a device list the default build may
+	// never report, and an empty reading would wave the start through. Only the whole-model
+	// mode is refused, so only it needs the probe.
+	var freeBytes int64
+	if opts.Offload == rt.OffloadAll {
+		freeBytes = int64(rt.FreeDeviceMemoryMiB(a.devicesFor(binary).devices)) << 20
+	}
+	if err := a.refuseOvercommittedCard(opts, settings, freeBytes); err != nil {
 		return err
 	}
 	if err := srv.Start(opts); err != nil {
@@ -810,19 +818,19 @@ func (a *App) startManagedModel(backendID string) (err error) {
 // leave the rest of the model in system RAM, and refusing that would turn a slow start into
 // no start. A machine that reported no device is not a full card, and a failed reading is not
 // a reason to stop a start.
-func (a *App) refuseOvercommittedCard(opts rt.Options, settings config.Settings) error {
+//
+// freeBytes is the reading of the launcher this start runs, taken by the caller; reading the
+// status instead answered with the default build's devices, which is a different card or none
+// at all when the file is pinned to another family.
+func (a *App) refuseOvercommittedCard(opts rt.Options, settings config.Settings, freeBytes int64) error {
 	if opts.Offload != rt.OffloadAll {
 		return nil
 	}
-	status, err := a.GetRuntimeStatus()
-	if err != nil {
-		return nil
-	}
 	need := rt.CardBytes(opts.Model, opts.MMProj, a.hubDownloadDir(), settings.Runtime.EngramDir, opts.KeepsTableOnCPU()) + hub.KVReserve
-	if rt.DeviceShortfall(opts.Offload, need, status.DeviceFreeBytes, hub.VRAMMargin) == 0 {
+	if rt.DeviceShortfall(opts.Offload, need, freeBytes, hub.VRAMMargin) == 0 {
 		return nil
 	}
-	return uimsg.Errorf("runtime.vramShort", gigabytes(need), gigabytes(status.DeviceFreeBytes))
+	return uimsg.Errorf("runtime.vramShort", gigabytes(need), gigabytes(freeBytes))
 }
 
 // gigabytes is a byte count in the unit the panel shows a device's memory in, so the two
@@ -1007,17 +1015,113 @@ func projectorReading(mm config.ManagedModel) (path string, detected bool) {
 	return found, found != ""
 }
 
-// llamaServerPath resolves the launcher: the user's own copy if they gave one,
-// otherwise the build the installer fetched for the selected release source. Which
-// build that is, is managedLauncher's question.
-func (a *App) llamaServerPath(settings config.Settings) (string, error) {
-	if p := strings.TrimSpace(settings.Runtime.BinaryPath); p != "" {
-		return p, nil
+// buildPair is the release source and build family one start runs on: the two values
+// that together name an installed launcher.
+type buildPair struct {
+	dist   rt.Distribution
+	family string
+	// ternary is set when the file's own tensor table forced dist: not a preference
+	// anyone can override with a launcher of unknown provenance.
+	ternary bool
+}
+
+// defaultPair is the runtime Settings names, which every file without a pin runs on.
+func defaultPair(settings config.Settings) buildPair {
+	return buildPair{
+		dist:   distributionFor(settings),
+		family: installAccelerator(settings.Runtime.Accelerator, rt.AcceleratorCPU),
 	}
-	if _, binary := a.managedLauncher(settings); binary != "" {
-		return binary, nil
+}
+
+// pairFor is the pair one managed model starts on: the family its file pins, otherwise
+// the one in Settings; and on the source in Settings, unless the file is ternary — those
+// weights are stored in the fork's private quantisation types, which mainline llama.cpp
+// refuses to load, so the source is a fact about the file rather than a preference.
+func pairFor(settings config.Settings, mm config.ManagedModel) buildPair {
+	pair := defaultPair(settings)
+	if family := strings.TrimSpace(mm.RuntimeFor(mm.ModelPath)); family != "" {
+		pair.family = family
 	}
-	return "", uimsg.Errorf("runtime.notInstalled")
+	if info, err := rt.ProbeGGUF(mm.ModelPath); err == nil && info.Ternary {
+		pair.dist = resolvedDistribution(config.DistPrism)
+		pair.ternary = true
+	}
+	return pair
+}
+
+// adoptInstalledPair reports whether a build downloaded for one pair should be recorded as
+// the default. It is the default pair's own download when nothing else answers it — the
+// same build the picker's button fetches — so the tag, the status and the update comparison
+// have to see it. A pinned or ternary-forced pair is one file's runtime instead: adopting it
+// would move every other model onto the family that file asked for.
+func adoptInstalledPair(settings config.Settings, pair buildPair) bool {
+	def := defaultPair(settings)
+	return pair.dist.ID == def.dist.ID && pair.family == def.family
+}
+
+// pairPublished reports whether the pair's source publishes that family on this
+// platform. A value the source does not have — OpenVINO under the fork, ROCm on macOS —
+// is refused with its own sentence rather than reported as a missing download.
+func pairPublished(pair buildPair) bool {
+	return slices.Contains(pair.dist.PublishedAccelerators(goruntime.GOOS, goruntime.GOARCH), pair.family)
+}
+
+// customBinaryAnswers reports whether the launcher the user supplied is what a start of
+// this file runs. A custom path belongs to no family, so it answers every file that pins
+// none — but not a ternary file, whose weights need the fork's kernels and which no
+// supplied path can be known to carry, and not a file with a pin, which is the more
+// specific instruction of the two.
+func customBinaryAnswers(settings config.Settings, mm config.ManagedModel, pair buildPair) bool {
+	return strings.TrimSpace(settings.Runtime.BinaryPath) != "" &&
+		strings.TrimSpace(mm.RuntimeFor(mm.ModelPath)) == "" &&
+		!pair.ternary
+}
+
+// launcherProblem is why no launcher answers a pair; the zero value is a resolved one.
+// It is an enum rather than an i18n key so both callers name the condition literally —
+// the dictionary's own check requires an emission it can see in the source.
+type launcherProblem int
+
+const (
+	launcherUnpublished launcherProblem = iota + 1
+	launcherMissing
+)
+
+// resolvedLauncher is what a start of one file runs, or the refusal when nothing installed
+// answers its pair.
+type resolvedLauncher struct {
+	binary  string
+	tag     string
+	problem launcherProblem
+}
+
+// resolveLauncher answers one file's pair once, for both the start and the status row.
+func (a *App) resolveLauncher(settings config.Settings, mm config.ManagedModel, pair buildPair) resolvedLauncher {
+	if customBinaryAnswers(settings, mm, pair) {
+		return resolvedLauncher{binary: strings.TrimSpace(settings.Runtime.BinaryPath)}
+	}
+	if !pairPublished(pair) {
+		return resolvedLauncher{problem: launcherUnpublished}
+	}
+	if tag, binary := a.managedLauncherFor(settings, pair); tag != "" {
+		return resolvedLauncher{binary: binary, tag: tag}
+	}
+	return resolvedLauncher{problem: launcherMissing}
+}
+
+// llamaServerPath resolves the launcher a start of one managed model runs: the user's
+// own copy when it answers the file, otherwise the build the installer fetched for the
+// pair this file runs on.
+func (a *App) llamaServerPath(settings config.Settings, mm config.ManagedModel) (string, error) {
+	pair := pairFor(settings, mm)
+	resolved := a.resolveLauncher(settings, mm, pair)
+	switch resolved.problem {
+	case launcherUnpublished:
+		return "", uimsg.Errorf("runtime.buildUnpublished", pair.dist.ID, pair.family)
+	case launcherMissing:
+		return "", uimsg.Errorf("runtime.buildNotInstalled", pair.dist.ID, pair.family)
+	}
+	return resolved.binary, nil
 }
 
 // managedLauncher resolves the build a managed start would run for the selected
@@ -1046,17 +1150,22 @@ func (a *App) llamaServerPath(settings config.Settings) (string, error) {
 // settings still named — and an update the newer build already was could never be
 // offered.
 func (a *App) managedLauncher(settings config.Settings) (tag, binary string) {
-	dist := distributionFor(settings)
-	family := installAccelerator("", settings.Runtime.Accelerator)
-	if family == "" {
-		family = rt.AcceleratorCPU
-	}
-	if recorded := strings.TrimSpace(settings.Runtime.Tag); dist.VariantOfDir(recorded) == family {
+	return a.managedLauncherFor(settings, defaultPair(settings))
+}
+
+// managedLauncherFor resolves the build one pair runs on: the recorded build when it
+// belongs to that source and family, otherwise the newest installed one of the pair.
+// The recorded tag is preferred rather than always taking Find's newest, because Install
+// writes the tag of what it just fetched and that is the build the picker shows; a tag
+// of the other source or family does not count, which is what keeps a switch from
+// silently running the launcher it moved away from.
+func (a *App) managedLauncherFor(settings config.Settings, pair buildPair) (tag, binary string) {
+	if recorded := strings.TrimSpace(settings.Runtime.Tag); pair.dist.VariantOfDir(recorded) == pair.family {
 		if path, ok := a.installer.Launcher(recorded); ok {
 			return recorded, path
 		}
 	}
-	return a.installer.Find(dist, family)
+	return a.installer.Find(pair.dist, pair.family)
 }
 
 // serverFor returns the supervisor of one backend, creating it if needed.
