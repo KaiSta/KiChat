@@ -799,6 +799,34 @@ word instead, because "not there" about a directory sends the reader looking for
 see. A detected file is never written back into the settings: an empty field has to keep meaning
 "the one beside the model" or a replaced quant would need the field cleared by hand.
 
+**A shard on another disk is named, the rest are found.** `--shard <path>` (an alias of
+`--ple`, PR #31185, from the release that added Qwen4) adds a file from outside the model's
+folder to a split set. llama.cpp already loads the siblings it finds beside `-m`, so the app
+passes no `--shard` at all for a set installed whole; it passes one per file that is not
+there, which is how Qwen4's 11.5 GB engram table can live on a faster disk while the weights
+stay in the models folder (STORE §13.1). `Runtime.EngramDir` is where the store installs the
+lazy shard when it is set — empty means beside the model, and the path the start names is the
+same repository layout under that folder. `ScanModelFolder` resolves that same second root,
+so the model is still in the list while its table lives there. The flag goes just before the
+user's own arguments, like every other one, so a typed `--shard` still wins; paths may be on
+different drives.
+
+The start also keeps the table itself out of VRAM: `LazyTableSize` reads the set's last
+shard and, when it carries a `per_layer_token_embd` tensor, the command line gets
+`-ot per_layer_token_embd=CPU`. Without it llama.cpp places the table like the weights, and
+that is the arithmetic `STORE.md` §13.1 tells for a card sized around the pinned set: a start
+asking for more memory than exists, which on ROCm stalls the desktop instead of failing. A
+typed `-ot` for the same tensor wins over the built-in one.
+
+Before a managed start the app also checks the card itself. `rt.CardBytes` counts the set's
+shards and the projector — adding the table only when this start leaves it on the card — and
+`hub.KVReserve` adds the context window the store's placement keeps beside the weights; a
+start whose every layer is pinned to the device is refused with both figures when that sum
+exceeds the free memory, because the ROCm driver answers an oversized request by spilling
+into system memory and stalling the desktop instead of failing. The fitting mode is not
+refused: there the rest of the model belongs in RAM, and a slow start is not a broken one. A
+machine that reported no device, or a failed reading, is not refused either.
+
 The folder is read, not guessed, and `MatchProjector`
 ([internal/runtime/discover.go:327](../internal/runtime/discover.go#L327)) answers `""` rather than
 picking:

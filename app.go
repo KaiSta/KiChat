@@ -704,6 +704,17 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	if err != nil {
 		return err
 	}
+	// The shard files llama.cpp has to be pointed at with `--shard`: a set installed whole
+	// needs none, and the engram table on another disk needs one.
+	shards, err := managedShards(mm, settings, a.hubDownloadDir())
+	if err != nil {
+		return err
+	}
+	// A set whose last shard is the read-from-disk engram table keeps that tensor off the
+	// card: the placement counts it as absent (Resident excludes LazyBytes), and llama.cpp
+	// would otherwise place it with the weights, which is the shortfall §13.1 of STORE.md
+	// works out for a card sized around the pinned set.
+	lazyTable := rt.LazyTableSize(mm.ModelPath, a.hubDownloadDir(), settings.Runtime.EngramDir) > 0
 	// The expert placement belongs to the file, not to the entry: a count tuned for a
 	// 48-layer mixture is the wrong answer for a 32-layer one, and the chat's picker
 	// moves only the path. A file with no stored choice gets llama.cpp's own placement.
@@ -743,10 +754,12 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	// unknown argument stops the server rather than a report. A downloaded build is
 	// days old and always has it; a path in BinaryPath is of unknown age.
 	verboseTrace := strings.TrimSpace(settings.Runtime.BinaryPath) == ""
-	err = srv.Start(rt.Options{
+	opts := rt.Options{
 		Binary:         binary,
 		Model:          mm.ModelPath,
 		MMProj:         projector,
+		Shards:         shards,
+		LazyTable:      lazyTable,
 		Ctx:            mm.CtxSize,
 		FlashAttention: mm.FlashAttention,
 		CacheTypeK:     mm.CacheTypeK,
@@ -760,21 +773,61 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		Trace:          verboseTrace,
 		Parallel:       mm.Parallel,
 		Extra:          rt.SplitArgs(mm.ExtraArgs),
-	})
-	if err == nil {
-		// The server that just came up runs the launcher that is on disk now, which
-		// is what the panel's "restart the model" reminder is waiting for. A start
-		// that failed leaves the reminder in place: that model is still on the old
-		// build.
-		a.clearInstallCompleted()
-		// The catalogue and the providers' metadata describe the server that was
-		// running before this one, and llama.cpp's loaded window is chosen at start:
-		// switching from a model loaded at 16384 to one loaded at 4096 otherwise kept
-		// the old window, and the turn was budgeted against a size the new server
-		// refuses. Cheap here, and the alternative is a wrong number for 30 seconds.
-		a.invalidateModels()
 	}
-	return err
+	// The card is checked before the server is asked for it: a start that hands the driver
+	// more memory than the device has does not fail, it spills into system memory and takes
+	// the desktop with it.
+	if err := a.refuseOvercommittedCard(opts, settings); err != nil {
+		return err
+	}
+	if err := srv.Start(opts); err != nil {
+		return err
+	}
+	// The server that just came up runs the launcher that is on disk now, which
+	// is what the panel's "restart the model" reminder is waiting for. A start
+	// that failed leaves the reminder in place: that model is still on the old
+	// build.
+	a.clearInstallCompleted()
+	// The catalogue and the providers' metadata describe the server that was
+	// running before this one, and llama.cpp's loaded window is chosen at start:
+	// switching from a model loaded at 16384 to one loaded at 4096 otherwise kept
+	// the old window, and the turn was budgeted against a size the new server
+	// refuses. Cheap here, and the alternative is a wrong number for 30 seconds.
+	a.invalidateModels()
+	return nil
+}
+
+// refuseOvercommittedCard refuses a start that asks the device for more memory than it has.
+//
+// The figures are the ones that froze a 20 GB card: Qwen4's 24.5 GB of weights and projector
+// plus its 11.5 GB engram table is 36 GB, and the ROCm driver answers a request that size by
+// spilling into system memory instead of failing, which stalls the desktop. The sum is what
+// the start would place on the card — the table only when this start leaves it there — plus
+// the context window the store's own placement reserves beside the weights.
+//
+// Only a start that puts every layer on the card is refused: the fitting mode is supposed to
+// leave the rest of the model in system RAM, and refusing that would turn a slow start into
+// no start. A machine that reported no device is not a full card, and a failed reading is not
+// a reason to stop a start.
+func (a *App) refuseOvercommittedCard(opts rt.Options, settings config.Settings) error {
+	if opts.Offload != rt.OffloadAll {
+		return nil
+	}
+	status, err := a.GetRuntimeStatus()
+	if err != nil {
+		return nil
+	}
+	need := rt.CardBytes(opts.Model, opts.MMProj, a.hubDownloadDir(), settings.Runtime.EngramDir, opts.KeepsTableOnCPU()) + hub.KVReserve
+	if rt.DeviceShortfall(opts.Offload, need, status.DeviceFreeBytes, hub.VRAMMargin) == 0 {
+		return nil
+	}
+	return uimsg.Errorf("runtime.vramShort", gigabytes(need), gigabytes(status.DeviceFreeBytes))
+}
+
+// gigabytes is a byte count in the unit the panel shows a device's memory in, so the two
+// numbers in the refusal read as the same kind of figure.
+func gigabytes(n int64) string {
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 }
 
 // startManagedMLX starts the mlx_lm.server of one backend.
@@ -869,6 +922,48 @@ func (a *App) invalidateModels() {
 	if registry := a.currentRegistry(); registry != nil {
 		registry.Invalidate()
 	}
+}
+
+// managedShards names the shard files a start has to point llama.cpp at, `--shard`: the
+// ones that are not beside the model.
+//
+// llama.cpp loads a split set's other shards from the first shard's directory itself, so a
+// set installed whole needs nothing here. What it cannot find is a file kept elsewhere —
+// Qwen4's 11.5 GB engram table, installed under Runtime.EngramDir when that names a folder
+// — and naming it is what that folder is for: the same repository layout, under the other
+// root. That layout is rt.EngramCounterpart's rule, shared with the folder scan rather than
+// spelled a second time here. A set in neither place stops the start here, by name, rather
+// than after the weights have taken twenty seconds to load.
+func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot string) ([]string, error) {
+	model := strings.TrimSpace(mm.ModelPath)
+	prefix, index, count, ok := rt.SplitShard(filepath.Base(model))
+	if !ok {
+		return nil, nil
+	}
+	shards := make([]string, 0, count-1)
+	for i := 1; i <= count; i++ {
+		if i == index {
+			continue
+		}
+		name := rt.ShardName(prefix, i, count)
+		if _, err := os.Stat(filepath.Join(filepath.Dir(model), name)); err == nil {
+			continue
+		}
+		// The same repository layout under the engram folder, which is where the store
+		// installs that file when the setting names one. Empty means there is no second
+		// place to look — no folder is set, or this model is outside the store's own — and
+		// then the set has to stay together.
+		counterpart := rt.EngramCounterpart(modelsRoot, filepath.Dir(model), settings.Runtime.EngramDir)
+		if counterpart == "" {
+			return nil, uimsg.Errorf("runtime.shardMissing", name)
+		}
+		elsewhere := filepath.Join(counterpart, name)
+		if _, err := os.Stat(elsewhere); err != nil {
+			return nil, uimsg.Errorf("runtime.shardMissing", elsewhere)
+		}
+		shards = append(shards, elsewhere)
+	}
+	return shards, nil
 }
 
 // managedProjector resolves the multimodal projector for a managed model: the file the

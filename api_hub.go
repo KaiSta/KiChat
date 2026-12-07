@@ -9,6 +9,7 @@ import (
 
 	"kichat/internal/hub"
 	rt "kichat/internal/runtime"
+	"kichat/internal/uimsg"
 )
 
 // The model store's bridge: the Hugging Face catalogue, one repository's GGUF files, and
@@ -58,6 +59,9 @@ type HubFile struct {
 	// runtime.IsProjector, shared with the folder scan that skips the same files — see
 	// the comment there for how publishers spell the token.
 	Projector bool `json:"projector"`
+	// Installed says this file already sits where the store would put it, so the row shows
+	// that instead of offering a second download of the same bytes (§6.4).
+	Installed bool `json:"installed"`
 }
 
 // HubDownloadSpec is one file the window asks for. It is the bridge's own type rather
@@ -154,6 +158,9 @@ func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The other place a shard can be: an install names the engram folder for the one file
+	// llama.cpp reads from disk, so the row for that file has to count it there too.
+	engramFolder := strings.TrimSpace(a.Settings().Runtime.EngramDir)
 	out := make([]HubFile, 0, len(files))
 	for _, file := range files {
 		name := path.Base(file.Path)
@@ -166,6 +173,7 @@ func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 			Size:      file.Size,
 			Digest:    file.Digest,
 			Projector: rt.IsProjector(name),
+			Installed: hub.InstalledFile(a.hubDownloadDir(), engramFolder, repo, file.Path),
 		})
 	}
 	return out, nil
@@ -326,11 +334,28 @@ type HubPick struct {
 	// `unchecked`. The view looks both up in its own dictionary.
 	Kind      string `json:"kind"`
 	Placement string `json:"placement"`
+	// Files is every file the pick installs, in order: one for a single quant, the shards
+	// of a split set otherwise, first shard first. The view starts one download per entry,
+	// because the queue is per file and a set's progress is its files' (§6).
+	Files []HubPickFile `json:"files"`
+	// LazyBytes is the part of Size that llama.cpp reads from disk per token instead of
+	// holding, 0 for a row that is held whole. OnCardBytes and InRamBytes split what the
+	// machine does hold, never Size: a download figure would claim memory it never takes.
+	LazyBytes int64 `json:"lazyBytes"`
+	// EngramDir is where that lazy file is installed instead of beside its sibling —
+	// Runtime.EngramDir when it names a folder, "" for the store's own. The view passes
+	// it as the target of the lazy file only, because relocating the weights too would
+	// lose the sibling llama.cpp loads them from.
+	EngramDir string `json:"engramDir"`
 	// OnCardBytes and InRamBytes split what the pick installs — the model and, for a
 	// vision pick, its projector — because that is what the card has to hold. InRamBytes
 	// is 0 when everything fits, and both are 0 when nothing was measured.
 	OnCardBytes int64 `json:"onCardBytes"`
 	InRamBytes  int64 `json:"inRamBytes"`
+	// Installed is true when every file this pick installs is already on disk, so the row
+	// stops offering Install for a model the machine already has. Read at recommendation
+	// time, which is when the store is opened and after a download finishes.
+	Installed bool `json:"installed"`
 	// OverRam is true when the row has to keep more in system memory than this machine
 	// has (hub.OverSystemRAM): the split above is still the honest one, but the row cannot
 	// run as shown and says so. False when nothing was measured.
@@ -349,6 +374,25 @@ type HubPick struct {
 	ProjectorName   string `json:"projectorName"`
 	ProjectorSize   int64  `json:"projectorSize"`
 	ProjectorDigest string `json:"projectorDigest"`
+}
+
+// HubPickFile is one file of a pick: what StartHubDownload takes.
+type HubPickFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+	// Lazy is the shard llama.cpp reads from disk per token instead of holding.
+	Lazy bool `json:"lazy"`
+}
+
+// hubPickFiles is Pick.Files as the bridge sends it: never nil, because the view maps
+// over it.
+func hubPickFiles(files []hub.PickFile) []HubPickFile {
+	out := make([]HubPickFile, 0, len(files))
+	for _, file := range files {
+		out = append(out, HubPickFile{Path: file.Path, Size: file.Size, Digest: file.Digest, Lazy: file.Lazy})
+	}
+	return out
 }
 
 // HubShelfGroup is one tier's rows of one kind: the dense picks, and — when a mixture is
@@ -421,7 +465,12 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 	// not against its card: a row can fit the card and still not run.
 	systemRAM := a.systemMemoryBytes()
 	shelf.SystemRamBytes = systemRAM
-	distribution := distributionFor(a.Settings()).ID
+	settings := a.Settings()
+	distribution := distributionFor(settings).ID
+	engramFolder := strings.TrimSpace(settings.Runtime.EngramDir)
+	// Where an installed file sits, read once for every row: the store's own folder, and the
+	// engram folder for the one shard an install may put elsewhere.
+	modelsRoot := a.hubDownloadDir()
 	recs := hub.RecommendationsFor(tierMemory)
 	dense := make([]HubPick, 0, len(recs))
 	mixture := make([]HubPick, 0, 1)
@@ -436,8 +485,15 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 			shelf.Incomplete = true
 			continue
 		}
-		row := mapHubPick(pick, distribution)
+		// Only a pick with a read-from-disk shard relocates a file; anything else is
+		// installed beside its siblings whatever this setting says.
+		engramDir := ""
+		if pick.LazyBytes > 0 {
+			engramDir = engramFolder
+		}
+		row := mapHubPick(pick, distribution, engramDir)
 		row.OverRam = hub.OverSystemRAM(pick.InRAM, systemRAM)
+		row.Installed = hub.PickInstalled(pick, modelsRoot, engramFolder)
 		if pick.Placement == hub.PlacementExpertsRAM {
 			mixture = append(mixture, row)
 			continue
@@ -477,7 +533,7 @@ func (a *App) systemMemoryBytes() int64 {
 //
 // The distribution is what makes a row installable or not, so the answer travels as a
 // reason on the row rather than as a field the view has to compare against every pick.
-func mapHubPick(pick hub.Pick, distribution string) HubPick {
+func mapHubPick(pick hub.Pick, distribution, engramDir string) HubPick {
 	return HubPick{
 		ID:              pick.ID,
 		Repo:            pick.Repo,
@@ -487,6 +543,9 @@ func mapHubPick(pick hub.Pick, distribution string) HubPick {
 		Digest:          pick.Digest,
 		Kind:            string(pick.Kind),
 		Placement:       string(pick.Placement),
+		Files:           hubPickFiles(pick.Files),
+		LazyBytes:       pick.LazyBytes,
+		EngramDir:       engramDir,
 		OnCardBytes:     pick.OnCard,
 		InRamBytes:      pick.InRAM,
 		Why:             pick.Why,
@@ -497,4 +556,50 @@ func mapHubPick(pick hub.Pick, distribution string) HubPick {
 		ProjectorSize:   pick.ProjectorSize,
 		ProjectorDigest: pick.ProjectorDigest,
 	}
+}
+
+// HubInstalledModel is one model already in the store's folder, as the installed list draws
+// it: the file a start names, the name the row shows, the quant's folder under the models
+// root, and what deleting it would free.
+type HubInstalledModel struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	Model string `json:"model"`
+	Size  int64  `json:"size"`
+}
+
+// HubInstalled lists the models the store's folder holds.
+//
+// The disk is the answer rather than a record of what this app downloaded, so a folder
+// copied in by hand, a download that finished and a model installed before this list
+// existed all read the same way (§6.4).
+func (a *App) HubInstalled() ([]HubInstalledModel, error) {
+	models, err := hub.InstalledModels(a.hubDownloadDir(), a.Settings().Runtime.EngramDir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HubInstalledModel, 0, len(models))
+	for _, model := range models {
+		out = append(out, HubInstalledModel{
+			Path:  model.Path,
+			Name:  model.Name,
+			Model: model.Model,
+			Size:  model.Size,
+		})
+	}
+	return out, nil
+}
+
+// HubUninstall deletes one installed model and answers the bytes that freed.
+//
+// The path is the row's identity, and hub.Uninstall looks it up in the list of installed
+// models before deleting anything: the binding can remove what the store reports, and
+// nothing else. That lookup is also why a path that is no longer there is a sentence
+// rather than a deletion that quietly did nothing.
+func (a *App) HubUninstall(path string) (int64, error) {
+	freed, err := hub.Uninstall(a.hubDownloadDir(), a.Settings().Runtime.EngramDir, path)
+	if errors.Is(err, hub.ErrNotInstalled) {
+		return 0, uimsg.Errorf("hub.notInstalled", path)
+	}
+	return freed, err
 }

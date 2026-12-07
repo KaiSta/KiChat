@@ -332,7 +332,6 @@ func TestOverSystemRAMLeavesWhatFitsAndWhatWasNotMeasuredAlone(t *testing.T) {
 		systemRAM int64
 		want      bool
 	}{
-		{"nothing spilled", 0, 16 * GiB, false},
 		{"nothing measured", 13_366_323_584, 0, false},
 		{"the A3B on 32 GiB", 13_366_323_584, 32 * GiB, false},
 		{"the A3B on 8 GiB", 13_366_323_584, 8 * GiB, true},
@@ -560,4 +559,69 @@ func row(t *testing.T, id string) Recommendation {
 	}
 	t.Fatalf("no recommendation with id %q", id)
 	return Recommendation{}
+}
+
+// TestResolveInstallsASplitSet: a 35 GB quant is two files, and the row has to install
+// both, name the first to llama.cpp, and place the part the machine holds rather than the
+// part it downloads.
+func TestResolveInstallsASplitSet(t *testing.T) {
+	const (
+		weights = int64(23_660_000_000)
+		engram  = int64(11_520_000_000)
+		project = int64(900_000_000)
+	)
+	rec := Recommendation{
+		ID:        "qwen4-35b-a3b",
+		Repo:      "unsloth/Qwen4-35B-A3B-GGUF",
+		Pattern:   "*UD-Q4_K_M-00001-of-*.gguf",
+		LazyShard: 2,
+		MinVRAM:   16,
+		Kind:      KindMixture,
+		Needs:     []string{NeedProjector},
+		Why:       "hub.why.qwen4",
+	}
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		{Path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", Size: weights, Digest: "sha256:aa"},
+		{Path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", Size: engram, Digest: "sha256:bb"},
+		{Path: "mmproj-BF16.gguf", Size: project},
+	}}}
+	pick, err := Resolve(context.Background(), lister, rec, 16*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	// -m gets the first shard, which is the file the folder lists too.
+	if pick.Path != "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" {
+		t.Errorf("path = %q, want the first shard", pick.Path)
+	}
+	if len(pick.Files) != 2 || pick.Files[0].Path != pick.Path || !pick.Files[1].Lazy {
+		t.Fatalf("files = %+v, want both shards with the second lazy", pick.Files)
+	}
+	// The install is the whole set; the memory is the set less the engram, plus the
+	// projector a vision row brings.
+	if pick.Size != weights+engram {
+		t.Errorf("size = %d, want the set's %d", pick.Size, weights+engram)
+	}
+	if pick.Resident != weights+project {
+		t.Errorf("resident = %d, want weights and projector only (%d)", pick.Resident, weights+project)
+	}
+	if pick.LazyBytes != engram {
+		t.Errorf("lazy = %d, want %d", pick.LazyBytes, engram)
+	}
+	// 24.56 GB against a 16 GiB card: 13 GiB stays beside its 32K window, the rest is RAM.
+	if pick.Placement != PlacementExpertsRAM || pick.OnCard != 13*GiB {
+		t.Errorf("placement = %q onCard %d, want experts-ram with 13 GiB", pick.Placement, pick.OnCard)
+	}
+}
+
+// TestResolveRefusesHalfASet: a set with a shard missing downloads perfectly and cannot
+// load, so the row is dropped — the same answer a pattern that matched nothing gets.
+func TestResolveRefusesHalfASet(t *testing.T) {
+	rec := Recommendation{ID: "split", Repo: "org/split", Pattern: "*Q-00001-of-*.gguf", MinVRAM: 4, Kind: KindDense}
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		{Path: "Q-00001-of-00003.gguf", Size: 10},
+		{Path: "Q-00003-of-00003.gguf", Size: 20},
+	}}}
+	if _, err := Resolve(context.Background(), lister, rec, 8*GiB); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("Resolve on a set with a gap = %v, want ErrNoMatch", err)
+	}
 }

@@ -178,6 +178,10 @@ export function GetUpscalerStatus() {
   return window['go']['main']['App']['GetUpscalerStatus']();
 }
 
+export function HubInstalled() {
+  return window['go']['main']['App']['HubInstalled']();
+}
+
 export function HubRecommendations(arg1, arg2) {
   return window['go']['main']['App']['HubRecommendations'](arg1, arg2);
 }
@@ -188,6 +192,10 @@ export function HubRepoFiles(arg1, arg2) {
 
 export function HubSearch(arg1, arg2, arg3) {
   return window['go']['main']['App']['HubSearch'](arg1, arg2, arg3);
+}
+
+export function HubUninstall(arg1) {
+  return window['go']['main']['App']['HubUninstall'](arg1);
 }
 
 export function ImportBackup(arg1) {

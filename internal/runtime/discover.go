@@ -155,6 +155,32 @@ func IsProjector(name string) bool {
 	return false
 }
 
+// EngramCounterpart is where the engram folder keeps what dir keeps in the models folder:
+// the same repository layout under the other root, which is where the store installs a split
+// set's read-from-disk shard.
+//
+// The folder scan and the start's `--shard` both resolve the second root through this, so a
+// file installed there cannot be found by one and missed by the other. Empty when there is
+// no folder to look in, or when dir has no relative path under modelsRoot to carry over — a
+// model outside the store's own folder has no counterpart there, and the start then passes
+// no `--shard` for it either.
+func EngramCounterpart(modelsRoot, dir, engramDir string) string {
+	// Trimmed once and used trimmed: a folder with a stray space at either end is the
+	// folder, not a different one whose name contains it.
+	engramDir = strings.TrimSpace(engramDir)
+	if engramDir == "" {
+		return ""
+	}
+	rel, err := filepath.Rel(modelsRoot, dir)
+	// The walk never leaves its root, but a start can name any model file. `.` is the root
+	// itself, which has no repository folder to mirror; `..` and `../…` are outside it. A
+	// folder merely spelled `..cache` is none of those.
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.Join(engramDir, rel)
+}
+
 // ScanModelFolder lists the GGUF files under dir.
 //
 // Model projectors are skipped: LM Studio keeps a vision model's `mmproj` file
@@ -162,7 +188,14 @@ func IsProjector(name string) bool {
 // llama-server refuses it as a model with "the current context does not support
 // logits computation" and similar — a file offered as a choice but unloadable is
 // worse than one that is not offered at all.
-func ScanModelFolder(dir string) (ModelFolderScan, error) {
+//
+// engramDir is the other root a split set can be spread across: the store installs a model's
+// read-from-disk shard there, under the same repository layout, and the start names it with
+// `--shard` (managedShards). So a set is complete when every shard is found either beside the
+// first one or there — the alternative hides a correctly installed Qwen4 from the list, and
+// the row that would start it looks like it was never installed. Empty means nothing was
+// installed outside the model's own folder.
+func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 	scan := ModelFolderScan{Dir: dir, Files: []ModelFile{}}
 	if dir == "" {
 		return scan, nil
@@ -219,11 +252,27 @@ func ScanModelFolder(dir string) (ModelFolderScan, error) {
 			if err != nil {
 				continue
 			}
+			// A split set is one model, listed once at its first shard — the file llama.cpp
+			// is given — and at the size of the whole set: a 35 GB quant that reads 23.66 GB
+			// is a figure a user would act on wrongly. The other shards are skipped, and so
+			// is a first shard whose siblings are not all there yet: both would offer a file
+			// that cannot load on its own.
+			size := fileInfo.Size()
+			if prefix, index, count, ok := SplitShard(name); ok {
+				if index != 1 {
+					continue
+				}
+				total, complete := ShardSetSize(current.dir, EngramCounterpart(base, current.dir, engramDir), prefix, count)
+				if !complete {
+					continue
+				}
+				size = total
+			}
 			scan.Files = append(scan.Files, ModelFile{
 				Path:  full,
 				Name:  name,
 				Model: relativeModel(current.dir, base),
-				Size:  fileInfo.Size(),
+				Size:  size,
 			})
 			if len(scan.Files) >= ModelScanMaxFiles {
 				scan.Truncated = true
@@ -295,7 +344,11 @@ func ProjectorsBeside(modelPath string) []string {
 	if modelPath == "" || !filepath.IsAbs(modelPath) {
 		return []string{}
 	}
-	dir := filepath.Dir(modelPath)
+	return projectorsIn(filepath.Dir(modelPath))
+}
+
+// projectorsIn lists the projector GGUFs directly in one folder, sorted by name.
+func projectorsIn(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return []string{}
@@ -335,7 +388,18 @@ func ProjectorsBeside(modelPath string) []string {
 // before their tokens are taken: `.GGUF` is a spelling of the extension and not part of
 // any model's name.
 func MatchProjector(modelPath string) string {
-	candidates := ProjectorsBeside(modelPath)
+	modelPath = strings.TrimSpace(modelPath)
+	if modelPath == "" || !filepath.IsAbs(modelPath) {
+		return ""
+	}
+	return matchProjectorIn(filepath.Dir(modelPath), modelPath)
+}
+
+// matchProjectorIn is MatchProjector against one folder, which is what lets a model in a
+// quant subfolder also be measured against the repository root above it — where the store
+// installs `mmproj-*.gguf` for a vision pick.
+func matchProjectorIn(dir, modelPath string) string {
+	candidates := projectorsIn(dir)
 	if len(candidates) == 0 {
 		return ""
 	}

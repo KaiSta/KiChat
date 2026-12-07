@@ -10,12 +10,14 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	rt "kichat/internal/runtime"
 	"kichat/internal/store"
 )
 
@@ -286,6 +288,24 @@ func superseded(it *item, req DownloadRequest, target string) bool {
 	return !strings.EqualFold(it.req.Digest, req.Digest)
 }
 
+// splitSet is the shard set a download belongs to, read from its name.
+type splitSet struct {
+	prefix string
+	dir    string
+	count  int
+}
+
+// setOf reads the split set a request belongs to, and false for a file that is not a
+// shard — which is every download the queue had before split sets existed, so every rule
+// below leaves an ordinary file alone.
+func setOf(req DownloadRequest) (splitSet, bool) {
+	prefix, _, count, ok := rt.SplitShard(path.Base(req.Path))
+	if !ok {
+		return splitSet{}, false
+	}
+	return splitSet{prefix: prefix, dir: path.Dir(req.Path), count: count}, true
+}
+
 // DownloadID is the queue's key for one file: the repository and its path.
 //
 // A revision is not part of it. Two revisions of one file would write to the same local
@@ -293,6 +313,10 @@ func superseded(it *item, req DownloadRequest, target string) bool {
 func DownloadID(repo, path string) string { return repo + ":" + path }
 
 // Resume continues a paused or failed download from the bytes on disk.
+//
+// A split set resumes together: a resumed shard 2 whose shard 1 is still paused would
+// fetch a file the model cannot load, so every unfinished member of the set is queued and
+// they drain in order through the one slot.
 func (m *Manager) Resume(id string) (Status, error) {
 	m.mu.Lock()
 	if m.closed {
@@ -304,15 +328,22 @@ func (m *Manager) Resume(id string) (Status, error) {
 		m.mu.Unlock()
 		return Status{}, ErrUnknownDownload
 	}
-	if it.state != StatePaused && it.state != StateFailed {
+	resumed := false
+	for _, member := range m.setMembersLocked(it) {
+		if member.state != StatePaused && member.state != StateFailed {
+			continue
+		}
+		member.state = StateQueued
+		member.err = ""
+		member.stopping = stopNone
+		m.persistLocked(member)
+		resumed = true
+	}
+	if !resumed {
 		status := it.status()
 		m.mu.Unlock()
 		return status, nil
 	}
-	it.state = StateQueued
-	it.err = ""
-	it.stopping = stopNone
-	m.persistLocked(it)
 	next := m.pumpLocked()
 	status := it.status()
 	m.mu.Unlock()
@@ -324,41 +355,45 @@ func (m *Manager) Resume(id string) (Status, error) {
 
 // Pause stops a download and keeps what it has.
 //
+// A split set pauses as one install: the running shard stops and the queued shards are
+// marked paused, because pausing one file of a 35 GB set while the next starts is a pause
+// that downloads.
+//
 // It returns once the transfer has really stopped, so the caller's next read of the
 // queue is the answer rather than a guess: the state after this call is `paused`, and
 // the part file holds every byte that was written.
 func (m *Manager) Pause(id string) (Status, error) {
-	m.mu.Lock()
-	it := m.items[id]
-	if it == nil {
-		m.mu.Unlock()
-		return Status{}, ErrUnknownDownload
-	}
-	if it.state == StateQueued {
-		it.state = StatePaused
-		m.persistLocked(it)
+	for {
+		m.mu.Lock()
+		it := m.items[id]
+		if it == nil {
+			m.mu.Unlock()
+			return Status{}, ErrUnknownDownload
+		}
+		var running *item
+		for _, member := range m.setMembersLocked(it) {
+			switch member.state {
+			case StateQueued:
+				member.state = StatePaused
+				m.persistLocked(member)
+			case StateDownloading:
+				member.stopping = stopPause
+				running = member
+			}
+		}
 		status := it.status()
+		if running == nil {
+			m.mu.Unlock()
+			return status, nil
+		}
+		// pumpLocked sets both before it marks the state, so a downloading item has them.
+		cancel, stopped := running.cancel, running.stopped
 		m.mu.Unlock()
-		return status, nil
-	}
-	if it.state != StateDownloading {
-		status := it.status()
-		m.mu.Unlock()
-		return status, nil
-	}
-	it.stopping = stopPause
-	cancel, stopped := it.cancel, it.stopped
-	m.mu.Unlock()
-
-	if cancel != nil {
 		cancel()
+		<-stopped
+		// Round again: a resume on another row between the halves would have queued a
+		// shard, and the set is paused when this returns, not when the first pass ran.
 	}
-	<-stopped
-
-	m.mu.Lock()
-	status := it.status()
-	m.mu.Unlock()
-	return status, nil
 }
 
 // Cancel removes a download and everything it wrote.
@@ -366,6 +401,10 @@ func (m *Manager) Pause(id string) (Status, error) {
 // This is the one that deletes bytes: the part file goes, and so does the row. Pause is
 // the one that keeps them, and the two are separate calls because they are separate
 // intentions — "not now" and "not at all".
+//
+// A split set cancels as one install, and that includes the shards already finished: a
+// 35 GB set is one model, the folder scan hides it until every file is there, so a
+// finished shard left behind is tens of gigabytes nobody can see or use (§13.1).
 func (m *Manager) Cancel(id string) (Status, error) {
 	m.mu.Lock()
 	it := m.items[id]
@@ -373,27 +412,97 @@ func (m *Manager) Cancel(id string) (Status, error) {
 		m.mu.Unlock()
 		return Status{}, ErrUnknownDownload
 	}
-	it.stopping = stopCancel
-	active := it.state == StateDownloading
-	cancel, stopped := it.cancel, it.stopped
+	members := m.setMembersLocked(it)
+	var active *item
+	for _, member := range members {
+		member.stopping = stopCancel
+		if member.state == StateDownloading {
+			active = member
+		}
+	}
 	status := it.status()
+	var cancel func()
+	var stopped chan struct{}
+	if active != nil {
+		cancel, stopped = active.cancel, active.stopped
+	}
 	m.mu.Unlock()
 
-	if active && cancel != nil {
+	if cancel != nil {
 		cancel()
 		<-stopped
 	}
-	if it.target != "" {
-		if err := os.Remove(partPath(it.target)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return status, err
-		}
+	if err := removeSet(members); err != nil {
+		return status, err
 	}
 
 	m.mu.Lock()
-	m.forgetLocked(it)
+	for _, member := range members {
+		m.forgetLocked(member)
+	}
 	m.mu.Unlock()
 	status.State = StateCancelled
 	return status, nil
+}
+
+// setMembersLocked is the downloads that are one install with it: the same repository,
+// the same folder and the same `-NNNNN-of-MMMMM` set. The index is deliberately not part
+// of the comparison — that is what tells two shards of one set apart. It is the item alone
+// for an ordinary file, so Pause, Resume and Cancel read the same either way.
+func (m *Manager) setMembersLocked(it *item) []*item {
+	set, ok := setOf(it.req)
+	if !ok {
+		return []*item{it}
+	}
+	members := make([]*item, 0, set.count)
+	for _, id := range m.order {
+		member := m.items[id]
+		if member == nil {
+			continue
+		}
+		other, ok := setOf(member.req)
+		if !ok || member.req.Repo != it.req.Repo ||
+			other.prefix != set.prefix || other.dir != set.dir || other.count != set.count {
+			continue
+		}
+		members = append(members, member)
+	}
+	// it is in m.order and matches itself, so the list is never empty.
+	return members
+}
+
+// removeSet deletes every file the set occupies: each member's part, and — for a split
+// set — every shard by name, finished or not.
+//
+// The names are rebuilt from the prefix rather than taken from the members, because a
+// finished shard has no member left after a restart: its row was deleted when it verified,
+// and only the file on disk remembers it.
+func removeSet(members []*item) error {
+	var firstErr error
+	keep := func(err error) {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	for _, member := range members {
+		if member.target != "" {
+			keep(os.Remove(partPath(member.target)))
+		}
+	}
+	if len(members) == 0 || members[0].target == "" {
+		return firstErr
+	}
+	set, ok := setOf(members[0].req)
+	if !ok {
+		return firstErr
+	}
+	dir := filepath.Dir(members[0].target)
+	for i := 1; i <= set.count; i++ {
+		shard := filepath.Join(dir, rt.ShardName(set.prefix, i, set.count))
+		keep(os.Remove(shard))
+		keep(os.Remove(partPath(shard)))
+	}
+	return firstErr
 }
 
 // Statuses is the whole queue in the order it was added, active first only by state.
