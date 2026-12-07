@@ -630,6 +630,9 @@ const de = {
   'settings.managed.offloadOff': 'Nur CPU — keine GPU-Layer',
   'settings.managed.offloadHint':
     'Automatisch ist llama.cpps eigener Standard: es legt so viele Layer in den Gerätespeicher, wie hineinpassen. „Alle\u201c erzwingt alle Layer, „Nur CPU\u201c rechnet alles auf der CPU. Der Start gilt ab dem nächsten Start.',
+  'settings.managed.fitTarget': 'Freier Gerätespeicher (--fit-target, MiB)',
+  'settings.managed.fitTargetHint':
+    'Wie viel Gerätespeicher die automatische Platzierung frei lässt — llama.cpps eigener Standard sind 1024 MiB. Ein höherer Wert hält mehr für Desktop und Treiber zurück und legt die Layer, die dann nicht mehr passen, stattdessen in den Arbeitsspeicher: etwas langsamer statt einer stockenden Oberfläche. Nur die automatische Platzierung liest den Wert; er gilt ab dem nächsten Start.',
   'settings.managed.offloadReport': 'Auf {{device}}: {{layers}} von {{total}} Layern auf der GPU',
   'settings.managed.offloadCpu': '{{total}} Layer rechnen auf der CPU — kein Layer auf der GPU',
   'settings.managed.expert': 'MoE-Experten',
@@ -2373,6 +2376,9 @@ const en: Record<keyof typeof de, string> = {
   'settings.managed.offloadOff': 'CPU only — no GPU layers',
   'settings.managed.offloadHint':
     'Automatic is the server\u2019s own default: it places as many layers in the device memory as fit. \u201cAll\u201d forces every layer onto the GPU, \u201cCPU only\u201d computes everything on the CPU. A change applies from the next start.',
+  'settings.managed.fitTarget': 'Free VRAM (--fit-target, MiB)',
+  'settings.managed.fitTargetHint':
+    'How much device memory the automatic placement leaves free — llama.cpp\u2019s own default is 1024 MiB. A higher number keeps more back for the desktop and the driver and puts the layers that then no longer fit in system RAM instead: a little slower rather than a window that stutters. Only the automatic placement reads it, and it applies from the next start.',
   'settings.managed.offloadReport': 'On {{device}}: {{layers}} of {{total}} layers on the GPU',
   'settings.managed.offloadCpu': '{{total}} layers are computed on the CPU — no layer on the GPU',
   'settings.managed.expert': 'MoE experts',
@@ -4034,6 +4040,9 @@ const zh: Record<keyof typeof de, string> = {
   'settings.managed.offloadOff': '仅 CPU——不使用 GPU',
   'settings.managed.offloadHint':
     '自动是 llama.cpp 自身的默认值：尽可能多地把层放入设备内存。“全部”强制所有层放入 GPU，“仅 CPU”则完全在 CPU 上计算。修改从下次启动起生效。',
+  'settings.managed.fitTarget': '保留显存（--fit-target，MiB）',
+  'settings.managed.fitTargetHint':
+    '自动放置为桌面留出的设备内存——llama.cpp 自身默认为 1024 MiB。数值越大，为桌面和驱动保留的越多，放不下的层会改为放入系统内存：模型稍慢一些，而不是窗口卡顿。只有自动放置会读取该值，修改从下次启动起生效。',
   'settings.managed.offloadReport': '在 {{device}} 上：{{layers}}/{{total}} 层运行于 GPU',
   'settings.managed.offloadCpu': '{{total}} 层在 CPU 上计算——没有层运行于 GPU',
   'settings.managed.expert': 'MoE 专家',

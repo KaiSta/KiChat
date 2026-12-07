@@ -33,6 +33,28 @@ func TestGpuLayersSpellsTheModesTheWayLlamaCppDoes(t *testing.T) {
 	}
 }
 
+// `--fit-target` is the room the automatic placement leaves on the card, in MiB. A
+// number nobody chose sends nothing, so the build's own 1024 stands — this app does
+// not pin a default llama.cpp may change — and a margin typed into the panel is what
+// a start asks for.
+func TestFitTargetIsSentOnlyWhenAsked(t *testing.T) {
+	has := func(args []string, flag, value string) bool {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == flag && args[i+1] == value {
+				return true
+			}
+		}
+		return false
+	}
+	if untouched := (Options{Model: "/m.gguf"}).args(); strings.Contains(strings.Join(untouched, " "), "fit-target") {
+		t.Errorf("a start with no margin sent a flag: %v", untouched)
+	}
+	// More than the build's own gibibyte: the case a desktop sharing the card needs.
+	if kept := (Options{Model: "/m.gguf", FitTargetMiB: 2560}).args(); !has(kept, "--fit-target", "2560") {
+		t.Errorf("fit target = %v, want --fit-target 2560", kept)
+	}
+}
+
 // The flags themselves, on the builder that makes the command line. The user's own
 // arguments stay last, which is what lets `--n-gpu-layers 24` in *Further
 // arguments* win over the mode the picker set.

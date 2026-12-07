@@ -765,6 +765,7 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		CacheTypeK:     mm.CacheTypeK,
 		CacheTypeV:     mm.CacheTypeV,
 		Offload:        mm.Offload,
+		FitTargetMiB:   mm.FitTargetMiB,
 		ExpertOffload:  experts.Offload,
 		ExpertLayers:   experts.Layers,
 		MTPDraft:       mtpDraft,

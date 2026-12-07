@@ -334,6 +334,29 @@ func TestTheDefaultModelShipsUnsetAndSurvivesAReload(t *testing.T) {
 // TestNormaliseClearsAHalfFilledDefaultModel covers a hand-edited blob: a pair with
 // one half missing would look chosen and then hand every new chat a backend it is
 // not on, so it counts as unset instead.
+// `--fit-target` is a MiB margin, so it has a floor at "llama.cpp's own" and a ceiling
+// a card can hold: a negative or an oversized number from a hand-edited blob is
+// repaired rather than sent, because a server asked to keep more free than the card
+// has would place nothing on it.
+func TestNormaliseClampsTheFitTarget(t *testing.T) {
+	s := Default()
+	s.Runtime.Models = map[string]ManagedModel{
+		"negative": {ModelPath: "/a.gguf", FitTargetMiB: -512},
+		"huge":     {ModelPath: "/b.gguf", FitTargetMiB: MaxFitTargetMiB + 4096},
+		"chosen":   {ModelPath: "/c.gguf", FitTargetMiB: 2560},
+	}
+	s.normalise()
+	if got := s.Runtime.Models["negative"].FitTargetMiB; got != 0 {
+		t.Errorf("negative fit target = %d, want 0: a negative margin is not a setting", got)
+	}
+	if got := s.Runtime.Models["huge"].FitTargetMiB; got != MaxFitTargetMiB {
+		t.Errorf("huge fit target = %d, want it clamped to %d", got, MaxFitTargetMiB)
+	}
+	if got := s.Runtime.Models["chosen"].FitTargetMiB; got != 2560 {
+		t.Errorf("chosen fit target = %d, want the stored 2560 kept", got)
+	}
+}
+
 func TestNormaliseClearsAHalfFilledDefaultModel(t *testing.T) {
 	for _, ref := range []llm.Ref{{Backend: "ollama"}, {Model: "qwen3:4b"}} {
 		s := Default()

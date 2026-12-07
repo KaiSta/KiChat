@@ -920,6 +920,18 @@ type ManagedModel struct {
 	// whose KV cache does not fit beside its own weights needs as well.
 	// Empty is normalised to "auto".
 	Offload string `json:"offload"`
+	// FitTargetMiB is llama.cpp's `--fit-target`: the device memory the automatic
+	// placement leaves free instead of claiming, in MiB. Zero is the server's own
+	// 1024 — enough for the driver, not always for a desktop that draws its
+	// windows from the same card. A larger number keeps that much back and places
+	// the layers that then no longer fit in system RAM, which is the trade this
+	// exists for: a somewhat slower model rather than a frozen session.
+	//
+	// It belongs to the entry rather than to the runtime because it is a property
+	// of what else uses the card, and 0 is stored rather than the server's own
+	// 1024 so an untuned blob sends no flag at all — llama.cpp may change its
+	// default, and a hand-written 1024 here would pin the old one.
+	FitTargetMiB int `json:"fitTargetMib"`
 	// ExpertOffload and ExpertLayers are the pre-Experts pair: one placement for
 	// the whole entry, written by a version that did not keep one per file. They
 	// are read only so that blob keeps its setting — normalise moves the pair to
@@ -1218,6 +1230,13 @@ const (
 // because losing the setting would be worse than lowering it.
 const MaxMTPDrafts = 16
 
+// MaxFitTargetMiB bounds a stored `--fit-target`. It is a margin kept free beside a
+// model, and no card is served by leaving more than half of a 32 GB one for the
+// desktop — past this a start would be refusing itself the memory it was asked to
+// use. A value past it is clamped rather than dropped for the same reason as the
+// draft count above.
+const MaxFitTargetMiB = 16384
+
 // ExpertOffloadModes is every value the expert-offload field may hold, in the
 // order a picker should offer them: the placement llama.cpp does on its own
 // first, the two explicit ones after it.
@@ -1233,6 +1252,18 @@ func IsExpertOffload(value string) bool {
 		}
 	}
 	return false
+}
+
+// normaliseFitTarget repairs the `--fit-target` margin: a negative number is not an
+// amount of memory to keep free, and a value past MaxFitTargetMiB is clamped rather
+// than sent, because a server asked to reserve more than the card has would place
+// nothing on it at all. Zero keeps its meaning — llama.cpp's own 1024 MiB — and is
+// what every entry written before this field existed carries.
+func normaliseFitTarget(mib int) int {
+	if mib <= 0 {
+		return 0
+	}
+	return min(mib, MaxFitTargetMiB)
 }
 
 // normaliseExpertOffload maps an absent or unrecognised value onto "auto" for the
@@ -2140,6 +2171,7 @@ func (s *Settings) normalise() {
 		mm.CacheTypeK = normaliseCacheType(mm.CacheTypeK)
 		mm.CacheTypeV = normaliseCacheType(mm.CacheTypeV)
 		mm.Offload = normaliseOffload(mm.Offload)
+		mm.FitTargetMiB = normaliseFitTarget(mm.FitTargetMiB)
 		normaliseExpertChoices(&mm)
 		normaliseMTPChoices(&mm)
 		normaliseMTPConfidence(&mm)

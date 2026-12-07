@@ -458,6 +458,7 @@ export namespace config {
 	    cacheTypeK: string;
 	    cacheTypeV: string;
 	    offload: string;
+	    fitTargetMib: number;
 	    expertOffload: string;
 	    expertLayers: number;
 	    experts?: Record<string, ExpertChoice>;
@@ -481,6 +482,7 @@ export namespace config {
 	        this.cacheTypeK = source["cacheTypeK"];
 	        this.cacheTypeV = source["cacheTypeV"];
 	        this.offload = source["offload"];
+	        this.fitTargetMib = source["fitTargetMib"];
 	        this.expertOffload = source["expertOffload"];
 	        this.expertLayers = source["expertLayers"];
 	        this.experts = this.convertValues(source["experts"], ExpertChoice, true);

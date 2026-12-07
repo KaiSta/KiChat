@@ -442,6 +442,16 @@ A managed model carries a mode (`ManagedModel.Offload`):
 | `all` | `-ngl all` |
 | `off` | `-ngl 0`, because llama.cpp has no word for CPU only |
 
+The margin that automatic placement leaves free is a setting of its own, because a
+build's 1024 MiB is a driver's worth of room and not always a desktop's: a card filled
+to that leaves nothing for a compositor drawing its windows from the same memory, which
+is what froze a 20 GB card here. `ManagedModel.FitTargetMiB` is llama.cpp's
+`--fit-target` in MiB — the panel calls it *Free VRAM* — and a start sends it only when
+it is set. Zero keeps the server's own number rather than writing 1024 into the blob,
+so a build that changes its default is followed instead of pinned. `--fit` reads it;
+the two explicit modes place exactly what they are told, and `--gpu-layers all` is still
+held to the over-commitment check in `documentation/STORE.md` §13.1.
+
 **Mixture-of-experts models have a second placement knob.** `-cmoe, --cpu-moe` keeps every
 routed-expert tensor in system RAM and `-ncmoe, --n-cpu-moe N` keeps the first N layers' worth,
 while attention, the shared weights and the KV cache stay on the device. That is what makes a
