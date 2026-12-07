@@ -3654,6 +3654,31 @@ Available tools: {{tool_list}}`,
           // GetRuntimeStatus stats the file, so what the fixture's own tree says
           // about it is the measured size.
           modelBytes: sizeOfModel(mm.modelPath),
+          // The build a start of this file would run, as the backend resolves it: the
+          // family pinned for the file, otherwise the one in Settings, on the source
+          // the settings name. A build is only named when the installed one belongs
+          // to that pair — the same "no substitution" rule the backend follows.
+          ...(() => {
+            const family = (mm.runtime || {})[mm.modelPath] || runtime.accelerator || 'cpu'
+            const buildTag =
+              managed.installed && managed.tag.endsWith(`-${family}`) ? managed.tag : ''
+            return {
+              buildSource: runtime.distribution || 'llamacpp',
+              buildFamily: family,
+              buildTag,
+              buildProblem: buildTag ? '' : 'err.runtime.buildNotInstalled',
+              // The harness installs one build, so the row's device reading is the
+              // header's: the panel uses it for the free-memory warning and the
+              // expert suggestion, and without it those lines would disappear here.
+              devices: noDevices
+                ? []
+                : [`Vulkan0: AMD Radeon RX 7900 XT (RADV NAVI31) (20464 MiB, ${fitLarge ? 600 : 18400} MiB free)`],
+              devicesMissingLibs: missingLibs
+                ? ['libamdhip64.so.7', 'libhipblas.so.3', 'librocblas.so.5']
+                : [],
+              deviceFreeBytes: noDevices ? 0 : (fitLarge ? 600 : 18400) * 1024 * 1024,
+            }
+          })(),
         }
       }),
     }
@@ -4191,6 +4216,19 @@ Available tools: {{tool_list}}`,
         followManagedServer('http://127.0.0.1:55001')
       }
       return Promise.resolve(copy(runtimeStatus()))
+    },
+    // The download for one file's pinned (or ternary-forced) build. It does not adopt
+    // the build as the default, which is why it is a call of its own; the harness just
+    // records the tag so the row's "starts with" line follows.
+    InstallManagedModelBuild: (id) => {
+      const mm = (settings.runtime?.models || {})[id] || {}
+      const family = (mm.runtime || {})[mm.modelPath] || settings.runtime?.accelerator || 'cpu'
+      const source = settings.runtime?.distribution === 'prism' ? 'prism-b10770-6684606' : 'b11541'
+      managed.installed = true
+      managed.tag = `${source}-${family}`
+      managed.binary = `/home/mock/.config/kichat/runtime/${managed.tag}/llama-server`
+      console.log('[harness] installed the build one model pins:', managed.tag)
+      return Promise.resolve(null)
     },
     // One release lookup, cached, exactly as the real binding behaves: the answer
     // is what `?update=` decided, and the status reports it from then on.

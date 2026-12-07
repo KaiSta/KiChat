@@ -268,6 +268,9 @@ export function defaultManagedModel(): config.ManagedModel {
     expertOffload: 'auto',
     expertLayers: 0,
     experts: {},
+    // The per-file build family, keyed by GGUF path. Empty for a new entry: the file
+    // follows Settings, and only a file the user pinned gets an entry here.
+    runtime: {},
     extraArgs: '',
     // llama.cpp's several slots, off: a managed start asks for one (`--parallel 1`),
     // which is what a single-session machine wants and the combination MTP is

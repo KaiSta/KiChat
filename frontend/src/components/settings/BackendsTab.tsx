@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { App, defaultManagedModel, folderName, formatBytes, formatNumber, isAppleSilicon, modelLabel, timeAgo, type config, type llm, type main, type runtime } from '../../lib/api'
+import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
 import { ModelPicker, type ModelRef } from '../ModelPicker'
 import { StoreOverlay } from '../store/StoreOverlay'
@@ -414,6 +415,35 @@ function LocalModelSection({
   const accelLabel = (id: string) =>
     tDynamic(`settings.managed.accel${id.charAt(0).toUpperCase()}${id.slice(1)}`)
 
+  // The build family one file runs with, when the user pinned one. It sits beside the
+  // accelerator above rather than replacing it: the picker is the default for every file,
+  // and this is one file's exception — Qwen4 on Vulkan while everything else stays on
+  // ROCm. A pinned family the current source does not publish stays in the list and stays
+  // selected, so the start's refusal names the choice instead of the panel swapping it.
+  const pinnedFamily = model.runtime?.[model.modelPath] ?? ''
+  const familyOptions =
+    pinnedFamily && !published.includes(pinnedFamily) ? [...published, pinnedFamily] : published
+  const setFamily = (family: string) => {
+    const path = model.modelPath.trim()
+    if (!path) return
+    const runtimes = { ...(model.runtime ?? {}) }
+    if (family) runtimes[path] = family
+    else delete runtimes[path]
+    update({ runtime: runtimes })
+  }
+  // The download for a pinned (or ternary-forced) build that is not on disk. It goes
+  // through its own call because the picker's download adopts what it fetched, and this
+  // one must not: the default family belongs to every other model.
+  const installBuild = async () => {
+    setError('')
+    try {
+      await App.InstallManagedModelBuild(backend.id)
+    } catch (e) {
+      setError(String(e))
+    }
+    await refresh()
+  }
+
   // The release sources the app can install from, straight from the backend for the
   // same reason as the families: a source with no repository behind it must not be
   // offered. The families above belong to the selected source — the fork publishes
@@ -521,7 +551,12 @@ function LocalModelSection({
   // like the model in use. Starting saves first, which is why this clears on start.
   const storedPath = useStore((s) => s.settings?.runtime?.models?.[backend.id]?.modelPath) ?? ''
   const modelPending = !!model.modelPath && model.modelPath !== storedPath
-  const deviceFreeBytes = status?.deviceFreeBytes ?? 0
+  // The device question is answered by the build this row would start, not the default
+  // one: a file pinned to Vulkan under a CPU default has a card the default launcher
+  // never mentions, and both the free-memory warning and the expert suggestion below are
+  // about the build the start will really run. `mine` is absent before the first poll,
+  // where the header's reading is the only one there is.
+  const deviceFreeBytes = mine ? (mine.deviceFreeBytes ?? 0) : (status?.deviceFreeBytes ?? 0)
   // A CPU family is not a mistake to warn about, and a build that reported no
   // memory has nothing to compare against — that case already has its own row.
   const tooLarge = chosenAccel !== 'cpu' && deviceFreeBytes > 0 && selectedBytes > deviceFreeBytes
@@ -960,6 +995,70 @@ function LocalModelSection({
           {modelPending && (
             <span className="badge badge-warn shrink-0">{t('settings.managed.unsaved')}</span>
           )}
+        </div>
+      )}
+
+      {/* Which llama.cpp build this file runs on. The pickers above are the default for
+          every model; this is the one-file exception they cannot express — and the line
+          under it names the build a start would actually run, or why none would, with
+          the download for it right beside. */}
+      {model.modelPath && (
+        <div className="mb-2 rounded-md p-2" style={{ background: 'var(--surface-2)' }}>
+          <label className="text-[11px]">
+            {t('settings.managed.buildFor')}
+            <select
+              className="input mono mt-1"
+              value={pinnedFamily}
+              onChange={(e) => setFamily(e.target.value)}
+            >
+              <option value="">{t('settings.managed.buildDefault')}</option>
+              {familyOptions.map((id) => (
+                <option key={id} value={id}>
+                  {accelLabel(id)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {mine?.buildTag ? (
+            <div className="mt-1 text-[11px] faint">
+              {t('settings.managed.buildRuns', { build: mine.buildTag })}
+            </div>
+          ) : mine?.buildProblem ? (
+            <div className="mt-1 text-[11px]" style={{ color: 'var(--warn)' }}>
+              {/* The backend's sentence uses positional placeholders ({{1}} is the
+                  source, {{2}} the family), so they are filled by number — with the
+                  labels the panel shows, not the raw ids the error path carries. */}
+              {t(mine.buildProblem as MessageKey, {
+                '1': sourceLabel(mine.buildSource ?? ''),
+                '2': accelLabel(mine.buildFamily ?? ''),
+              })}
+            </div>
+          ) : null}
+          {mine?.buildProblem && (
+            <button type="button" className="btn btn-sm mt-1" onClick={() => void installBuild()}>
+              {status?.busy ? t('settings.managed.installing') : t('settings.managed.buildInstall')}
+            </button>
+          )}
+          {probe?.traits.ternary && (
+            <div className="mt-1 text-[11px] faint">{t('settings.managed.buildTernary')}</div>
+          )}
+          {/* The devices this row's build reports, when they are not the header's: the
+              header describes the default launcher, and a pinned family can see a card
+              it never mentions. An empty list with missing libraries is the other state
+              the header explains for itself — a GPU build whose runtime is absent. */}
+          {mine?.buildTag &&
+            (mine.devices ?? []).length > 0 &&
+            (mine.devices ?? []).join('\n') !== (status?.devices ?? []).join('\n') && (
+              <div className="mt-1 text-[11px] faint mono">{(mine.devices ?? []).join(' · ')}</div>
+            )}
+          {!!mine?.devicesMissingLibs?.length &&
+            (mine.devicesMissingLibs ?? []).join(',') !== (status?.devicesMissingLibs ?? []).join(',') && (
+              <div className="mt-1 text-[11px]" style={{ color: 'var(--danger)' }}>
+                {t('settings.managed.devicesMissingLibs', {
+                  libs: (mine.devicesMissingLibs ?? []).join(', '),
+                })}
+              </div>
+            )}
         </div>
       )}
 
