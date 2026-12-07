@@ -857,7 +857,7 @@ const de = {
   'settings.autoCompact': 'Automatisch komprimieren',
   'settings.midTurnCheck': 'Zwischen Tool-Runden prüfen',
   'settings.midTurnCheckHint':
-    'Prüft die Größe vor jeder weiteren Tool-Runde erneut. Nötig für lokale Modelle, die kein Anfrage-Limit melden — kostet dafür eine Zusammenfassung mitten in der Antwort. Gilt für Chats; ein Projekt prüft immer, weil seine Antwort nicht zwischen zwei Nachrichten gefaltet werden kann.',
+    'Prüft die Größe vor jeder weiteren Tool-Runde erneut und faltet schon an der Schwelle. Nötig für lokale Modelle, die kein Anfrage-Limit melden — kostet dafür eine Zusammenfassung mitten in der Antwort. Ein volles Kontextfenster wird zwischen Runden unabhängig davon gefaltet. Gilt für Chats; ein Projekt prüft immer, weil seine Antwort nicht zwischen zwei Nachrichten gefaltet werden kann.',
   'settings.threshold': 'Schwelle',
   'settings.keepTurns': 'Letzte Turns im Volltext',
   'settings.keepTokens': 'Bleibender Verlauf (Tokens)',
@@ -2603,7 +2603,7 @@ const en: Record<keyof typeof de, string> = {
   'settings.autoCompact': 'Compact automatically',
   'settings.midTurnCheck': 'Check between tool rounds',
   'settings.midTurnCheckHint':
-    'Re-checks the size before every further tool round. Needed for local models, which publish no per-request limit — at the cost of one summary in the middle of an answer. Applies to chats; a project always checks, because its reply cannot be folded between two messages.',
+    'Re-checks the size before every further tool round and folds at the threshold early. Needed for local models, which publish no per-request limit — at the cost of one summary in the middle of an answer. A full context window is folded between rounds regardless. Applies to chats; a project always checks, because its reply cannot be folded between two messages.',
   'settings.threshold': 'Threshold',
   'settings.keepTurns': 'Recent turns kept verbatim',
   'settings.keepTokens': 'History kept verbatim (tokens)',
@@ -4254,7 +4254,7 @@ const zh: Record<keyof typeof de, string> = {
   'settings.autoCompact': '自动压缩',
   'settings.midTurnCheck': '在工具轮次之间检查',
   'settings.midTurnCheckHint':
-    '在每次继续工具轮次前重新检查大小。适用于不公布单次请求上限的本地模型——代价是回答中途多一次摘要。仅适用于对话；项目始终会检查，因为它的回答无法在两条消息之间折叠。',
+    '在每次继续工具轮次前重新检查大小，并提前在阈值处折叠。适用于不公布单次请求上限的本地模型——代价是回答中途多一次摘要。上下文窗口已满时，无论此选项如何都会在轮次之间折叠。仅适用于对话；项目始终会检查，因为它的回答无法在两条消息之间折叠。',
   'settings.threshold': '阈值',
   'settings.keepTurns': '保留原文的最近轮数',
   'settings.keepTokens': '保留原文的历史（tokens）',

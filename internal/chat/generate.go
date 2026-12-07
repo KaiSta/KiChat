@@ -148,32 +148,6 @@ func (e *Engine) generate(ctx context.Context, in generateInput) (generateResult
 			return result, ctx.Err()
 		}
 
-		// A tool round is where a turn grows: the request that just finished was priced
-		// against a history without the reply it produced and without the tool results the
-		// round then appended. On a backend whose per-request ceiling is a fraction of the
-		// window, those two are enough to make the *next* request unsendable — and a
-		// refusal here costs the whole answer, not one request, because the fold that
-		// answers it restarts the turn. So the ceiling is asked again before every round
-		// after the first, through the same planner and with the same arithmetic as the
-		// check that ran before the turn.
-		//
-		// A backend that publishes no ceiling has no wall to fold for, and the window it
-		// does have is only folded on request: an answer that folds itself mid-stream pays
-		// a summarisation the user waits through, so Settings → Compaction carries the
-		// switch (Compact.MidTurnCheck) rather than this loop deciding for them. With it on,
-		// the check is the same one a local model gets before every turn — the threshold
-		// against the effective limit — just asked where the round grew.
-		if iteration > 0 && (e.ceilingFor(in.BackendID, in.ModelID).Tokens > 0 ||
-			autoFoldThreshold(in.Settings, in.Chat, true) > 0) {
-			if err := e.autoFold(ctx, &in.Chat, in.Provider, in.BackendID, in.ModelID,
-				in.Model, in.Settings, true); err != nil {
-				// Same contract as the fold before the turn: a failed summarisation is
-				// reported, and the round is sent anyway. Refusing to send would turn a
-				// fold that could not be written into an answer that never arrives.
-				e.emit(events.Warning, map[string]any{"chatId": in.Chat.ID, "warning": err.Error()})
-			}
-		}
-
 		extraSystem := ""
 		// The model-facing text follows the interface language, like the tool descriptions it
 		// explains (config.ModelLanguage). One value for the whole block, so the protocol hint
@@ -248,6 +222,47 @@ func (e *Engine) generate(ctx context.Context, in generateInput) (generateResult
 			in.BackendID, in.ModelID, in.Settings, in.Model, extraSystem, turnNotes, nudge)
 		if err != nil {
 			return result, err
+		}
+		// A tool round is where a turn grows: the request that just finished was priced
+		// against a history without the reply it produced and without the tool results the
+		// round then appended. Those two are enough to make the *next* request unsendable,
+		// and a refusal here costs the whole answer, not one request, because the fold that
+		// answers it restarts the turn. So the check is made against the request that is
+		// about to go out — which is why it sits here, after the assembly, rather than at
+		// the top of the round where the growth did not exist yet.
+		//
+		// The ceiling is always asked: crossing it costs the whole answer. The user's
+		// threshold is asked only when they switched the between-rounds check on, because
+		// folding at it early pays a summarisation inside an answer somebody is waiting for.
+		// The window itself is not a preference, though: a request already past the
+		// effective limit cannot be sent at all, so that fold happens whether or not the
+		// early check is on. Without it the round is refused and the answer is lost.
+		if iteration > 0 {
+			ceiling := e.ceilingFor(in.BackendID, in.ModelID).Tokens
+			ceilingBound := ceilingRatio(ceiling, assembly.Budget.EffectiveLimit)
+			ceilingHit := ceilingBound > 0 && assembly.Budget.ProjectedRatio >= ceilingBound
+			threshold := autoFoldThreshold(in.Settings, in.Chat, true)
+			thresholdHit := threshold > 0 && assembly.Budget.ProjectedRatio >= threshold
+			windowHit := assembly.Budget.OverLimit && autoCompactOn(in.Settings, in.Chat)
+			if ceilingHit || thresholdHit || windowHit {
+				if err := e.autoFold(ctx, &in.Chat, in.Provider, in.BackendID, in.ModelID,
+					in.Model, in.Settings, true, windowHit); err != nil {
+					// Same contract as the fold before the turn: a failed summarisation is
+					// reported, and the round is sent anyway. Refusing to send would turn a
+					// fold that could not be written into an answer that never arrives.
+					e.emit(events.Warning, map[string]any{"chatId": in.Chat.ID, "warning": err.Error()})
+				} else {
+					// The fold rewrote what the request carries, so price it again before
+					// it goes out. Nothing folded leaves the assembly it was built from
+					// valid; rebuilding is the same work either way, and only happens on
+					// the round that reached a bound.
+					assembly, toolDefs, err = e.buildAssembly(ctx, &in.Chat,
+						in.BackendID, in.ModelID, in.Settings, in.Model, extraSystem, turnNotes, nudge)
+					if err != nil {
+						return result, err
+					}
+				}
+			}
 		}
 		// Spent by the round it was written for: that reply either finishes the answer or is cut
 		// short again, and the next one writes a fresh note with the next attempt number. A round

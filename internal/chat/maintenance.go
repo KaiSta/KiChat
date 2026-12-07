@@ -27,6 +27,10 @@ type CompactOptions struct {
 	// whatever they say.
 	Threshold float64
 	Ceiling   int
+	// FitWindow adds the effective limit as a hard bound even when the threshold is
+	// absent. It is the between-rounds fold that keeps a request from being sent
+	// past the window when Compact.MidTurnCheck is off; see PlanInput.FitWindow.
+	FitWindow bool
 	// Focus is an optional instruction about what to preserve.
 	Focus string
 	// Target is a desired usage ratio afterwards, 0 for "as much as possible".
@@ -169,7 +173,7 @@ func (e *Engine) DeleteCompaction(chatID, compactionID string) error {
 // next message.
 func (e *Engine) autoFold(ctx context.Context, chat *store.Chat, provider llm.Provider,
 	backendID, modelID string, modelInfo llm.ModelInfo, settings config.Settings,
-	midTurn bool) error {
+	midTurn, fitWindow bool) error {
 
 	// The user's bound exists only while they have automatic compaction switched on, and 0
 	// is how its absence reaches the planner — which is why nothing defaults it here: the
@@ -184,7 +188,7 @@ func (e *Engine) autoFold(ctx context.Context, chat *store.Chat, provider llm.Pr
 	// anything (llm.ModelOverride.RequestCeiling). ceilingFor merges those, so the fold
 	// decided here and the budget the meter paints cannot disagree about the limit.
 	ceiling := e.ceilingFor(backendID, modelID).Tokens
-	if threshold <= 0 && ceiling <= 0 {
+	if threshold <= 0 && ceiling <= 0 && !fitWindow {
 		return nil
 	}
 	// A window nobody reports cannot be folded *against*: the planner prices the kept
@@ -208,11 +212,11 @@ func (e *Engine) autoFold(ctx context.Context, chat *store.Chat, provider llm.Pr
 	if limit, _ := limitFor(*chat, modelInfo); limit <= 0 {
 		return nil
 	}
-	// One call, and the planner decides: both numbers are handed over rather than acted
+	// One call, and the planner decides: every bound is handed over rather than acted
 	// on, so the fold that happens and the bound it was decided by cannot disagree. The
 	// created compaction is irrelevant here — an automatic run has nobody to report back
 	// to, and "nothing to fold" is already the silent outcome.
-	opts := CompactOptions{Threshold: threshold, Ceiling: ceiling}
+	opts := CompactOptions{Threshold: threshold, Ceiling: ceiling, FitWindow: fitWindow}
 	// When the threshold is also the aim, and why two callers ask for it.
 	//
 	// Between the rounds of one answer the aim is what lets the planner fold a history
@@ -311,6 +315,7 @@ func (e *Engine) compactWith(ctx context.Context, chat *store.Chat, provider llm
 		Budget:            assembly.Budget,
 		Threshold:         opts.Threshold,
 		Ceiling:           opts.Ceiling,
+		FitWindow:         opts.FitWindow,
 		KeepRecentTurns:   effectiveKeepTurns(*chat, settings),
 		KeepRecentTokens:  effectiveKeepTokens(settings, assembly.Budget.EffectiveLimit),
 		Reserve:           settings.Compact.ReserveForResponse,
@@ -732,13 +737,21 @@ func triggerName(force bool) string {
 // asks its threshold between rounds whatever the switch says; the master switches above are
 // not overridden, so compaction switched off still means no fold.
 func autoFoldThreshold(settings config.Settings, chat store.Chat, midTurn bool) float64 {
-	if !settings.Compact.Enabled || !chat.AutoCompact {
+	if !autoCompactOn(settings, chat) {
 		return 0
 	}
 	if midTurn && !settings.Compact.MidTurnCheck && !chat.IsProject() {
 		return 0
 	}
 	return effectiveThreshold(chat, settings)
+}
+
+// autoCompactOn is whether this chat may fold quietly at all: the master switch and
+// the chat's own opt-in. It is separate from autoFoldThreshold because the window fold
+// between rounds is not a threshold: it happens while these two are on, whether or not
+// the user asked for the early check.
+func autoCompactOn(settings config.Settings, chat store.Chat) bool {
+	return settings.Compact.Enabled && chat.AutoCompact
 }
 
 // effectiveThreshold prefers the per-chat value over the global one.
