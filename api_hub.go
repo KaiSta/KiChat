@@ -466,7 +466,7 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 	systemRAM := a.systemMemoryBytes()
 	shelf.SystemRamBytes = systemRAM
 	settings := a.Settings()
-	distribution := distributionFor(settings).ID
+	prismInstalled := a.prismBuildInstalled()
 	engramFolder := strings.TrimSpace(settings.Runtime.EngramDir)
 	// Where an installed file sits, read once for every row: the store's own folder, and the
 	// engram folder for the one shard an install may put elsewhere.
@@ -491,7 +491,7 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 		if pick.LazyBytes > 0 {
 			engramDir = engramFolder
 		}
-		row := mapHubPick(pick, distribution, engramDir)
+		row := mapHubPick(pick, prismInstalled, engramDir)
 		row.OverRam = hub.OverSystemRAM(pick.InRAM, systemRAM)
 		row.Installed = hub.PickInstalled(pick, modelsRoot, engramFolder)
 		if pick.Placement == hub.PlacementExpertsRAM {
@@ -533,7 +533,7 @@ func (a *App) systemMemoryBytes() int64 {
 //
 // The distribution is what makes a row installable or not, so the answer travels as a
 // reason on the row rather than as a field the view has to compare against every pick.
-func mapHubPick(pick hub.Pick, distribution, engramDir string) HubPick {
+func mapHubPick(pick hub.Pick, prismInstalled bool, engramDir string) HubPick {
 	return HubPick{
 		ID:              pick.ID,
 		Repo:            pick.Repo,
@@ -549,13 +549,28 @@ func mapHubPick(pick hub.Pick, distribution, engramDir string) HubPick {
 		OnCardBytes:     pick.OnCard,
 		InRamBytes:      pick.InRAM,
 		Why:             pick.Why,
-		Blocked:         pick.Blocked(distribution),
+		Blocked:         pick.Blocked(prismInstalled),
 		Needs:           append([]string{}, pick.Needs...),
 		ProjectorPath:   pick.Projector,
 		ProjectorName:   pick.ProjectorName,
 		ProjectorSize:   pick.ProjectorSize,
 		ProjectorDigest: pick.ProjectorDigest,
 	}
+}
+
+// prismBuildInstalled reports whether a build of PrismML's fork is on disk, which is what
+// a ternary model needs.
+//
+// The store asks this rather than the source the settings name: with per-file pins the
+// source a model runs on is a fact about the file, so a ternary row is installable as
+// soon as the fork's build is there, whatever the default picker says.
+func (a *App) prismBuildInstalled() bool {
+	for _, build := range a.installer.Builds() {
+		if rt.PrismML.VariantOfDir(build.Dir) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // HubInstalledModel is one model already in the store's folder, as the installed list draws
