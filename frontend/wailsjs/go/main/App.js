@@ -10,6 +10,10 @@ export function AddAttachment(arg1) {
   return window['go']['main']['App']['AddAttachment'](arg1);
 }
 
+export function ApplyHubImageSet(arg1) {
+  return window['go']['main']['App']['ApplyHubImageSet'](arg1);
+}
+
 export function BeginPeerPairing() {
   return window['go']['main']['App']['BeginPeerPairing']();
 }
@@ -182,6 +186,10 @@ export function HubInstalled() {
   return window['go']['main']['App']['HubInstalled']();
 }
 
+export function HubPictureSets(arg1) {
+  return window['go']['main']['App']['HubPictureSets'](arg1);
+}
+
 export function HubRecommendations(arg1, arg2) {
   return window['go']['main']['App']['HubRecommendations'](arg1, arg2);
 }
@@ -196,6 +204,10 @@ export function HubSearch(arg1, arg2, arg3) {
 
 export function HubUninstall(arg1) {
   return window['go']['main']['App']['HubUninstall'](arg1);
+}
+
+export function HubUninstallPicture(arg1) {
+  return window['go']['main']['App']['HubUninstallPicture'](arg1);
 }
 
 export function ImportBackup(arg1) {

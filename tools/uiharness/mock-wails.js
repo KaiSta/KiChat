@@ -3817,6 +3817,49 @@ Available tools: {{tool_list}}`,
   const hubInstalledAt = (repo, path) =>
     hubInstalledRows.some((m) => m.path === `${hubDir}/${repo}/${path}`)
 
+  /* The picture shelf (documentation/STORE.md §7.5). A row is a set: the diffusion model,
+   * its VAE and its text encoder, from two or three repositories. `?pictures=installed`
+   * starts them installed, which is the state that draws Use for drawing and Uninstall —
+   * and the one a mock cannot reach by downloading. */
+  const pictureDir = `${storeFolder}/image-models`
+  let hubPictureSets = [
+    {
+      id: 'qwen-image',
+      name: 'Qwen-Image',
+      size: 18009000000,
+      placement: 'unchecked',
+      why: 'hub.pictureWhy.qwen',
+      installed: false,
+      files: [
+        { role: 'diffusion', repo: 'QuantStack/Qwen-Image-GGUF', path: 'Qwen_Image-Q4_K_M.gguf', name: 'Qwen_Image-Q4_K_M.gguf', size: 13066000000, digest: `sha256:${'1'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'vae', repo: 'QuantStack/Qwen-Image-GGUF', path: 'VAE/Qwen_Image-VAE.safetensors', name: 'Qwen_Image-VAE.safetensors', size: 254000000, digest: `sha256:${'2'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'llm', repo: 'mradermacher/Qwen2.5-VL-7B-Instruct-GGUF', path: 'Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf', name: 'Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf', size: 4683000000, digest: `sha256:${'3'.repeat(64)}`, targetDir: pictureDir },
+      ],
+    },
+    {
+      id: 'sdxl-base',
+      name: 'SDXL 1.0',
+      size: 6938000000,
+      placement: 'unchecked',
+      why: 'hub.pictureWhy.sdxl',
+      installed: false,
+      files: [
+        { role: 'checkpoint', repo: 'stabilityai/stable-diffusion-xl-base-1.0', path: 'sd_xl_base_1.0.safetensors', name: 'sd_xl_base_1.0.safetensors', size: 6938000000, digest: `sha256:${'4'.repeat(64)}`, targetDir: pictureDir },
+      ],
+    },
+    {
+      id: 'sd15',
+      name: 'Stable Diffusion 1.5',
+      size: 4265000000,
+      placement: 'unchecked',
+      why: 'hub.pictureWhy.classic',
+      installed: false,
+      files: [
+        { role: 'checkpoint', repo: 'stable-diffusion-v1-5/stable-diffusion-v1-5', path: 'v1-5-pruned-emaonly.safetensors', name: 'v1-5-pruned-emaonly.safetensors', size: 4265000000, digest: `sha256:${'5'.repeat(64)}`, targetDir: pictureDir },
+      ],
+    },
+  ]
+
         // The curated shelf, keyed by the tier floor a row belongs to
   // (documentation/STORE.md §7). The mixture is on the 12 GiB floor on purpose: 22.1 GB of
   // experts against a 12 GiB card is the case the store exists for. It is carried up to
@@ -5245,6 +5288,41 @@ Available tools: {{tool_list}}`,
         groups,
         incomplete: params.get('shelf') === 'partial',
       })
+    },
+    // The picture shelf, resolved the way the Go bridge resolves it: the placement is the
+    // set's bytes against the free figure, and `?pictures=installed` is the only way to
+    // reach the state after an install.
+    HubPictureSets: (freeVRAM) => {
+      const params = new URLSearchParams(location.search)
+      const asked = freeVRAM || 0
+      const override = params.get('vram')
+      const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
+      const placement = (size) => (free <= 0 ? 'unchecked' : size <= free ? 'fits' : 'cpu')
+      const installed = params.get('pictures') === 'installed'
+      return Promise.resolve(
+        hubPictureSets.map((set) => ({
+          ...set,
+          placement: placement(set.size),
+          installed: installed || set.installed,
+          files: set.files.map((f) => ({ ...f })),
+        })),
+      )
+    },
+    ApplyHubImageSet: (id) => {
+      const set = hubPictureSets.find((s) => s.id === id)
+      if (!set) return Promise.reject(new Error(`err.hub.pictureUnknown: ${id}`))
+      // The failed case no button produces: the row said installed and the disk disagrees.
+      if (new URLSearchParams(location.search).get('pictures') === 'broken') {
+        return Promise.reject(new Error('err.hub.pictureIncomplete: Qwen-Image'))
+      }
+      console.log('[harness] picture set applied:', id, set.files.map((f) => `${f.role}=${f.name}`).join(' '))
+      return Promise.resolve({ images: { kind: 'sdserver', enabled: true } })
+    },
+    HubUninstallPicture: (id) => {
+      const set = hubPictureSets.find((s) => s.id === id)
+      if (!set) return Promise.reject(new Error(`err.hub.pictureUnknown: ${id}`))
+      hubPictureSets = hubPictureSets.filter((s) => s.id !== id)
+      return Promise.resolve(set.size)
     },
     GetHubStatus: () => Promise.resolve(hubStatus()),
     RedactSecrets: (text) => Promise.resolve(String(text)),

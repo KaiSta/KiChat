@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { App, formatBytes, formatNumber, timeAgo, type hub } from '../../lib/api'
+import { StorePictures } from './StorePictures'
 import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
 
@@ -78,6 +79,10 @@ export function StoreBrowser({
   const [installedBusy, setInstalledBusy] = useState(true)
   const [confirmPath, setConfirmPath] = useState('')
   const [removing, setRemoving] = useState('')
+
+  // Which shelf is shown, from the app store: Settings → Images opens this one directly.
+  const tab = useStore((s) => s.storeTab)
+  const setTab = useStore((s) => s.setStoreTab)
 
   const runSearch = useCallback(async (text: string) => {
     setSearching(true)
@@ -228,6 +233,9 @@ export function StoreBrowser({
     }
   }
 
+  // One click queues every part of a set — see StorePictures.tsx, which owns the shelf, its
+  // handlers and its reading of the disk.
+
   const search = (event: FormEvent) => {
     event.preventDefault()
     void runSearch(query)
@@ -292,7 +300,31 @@ export function StoreBrowser({
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h1 className="text-[15px] font-semibold">{t('hub.title')}</h1>
-            <p className="faint mb-2 text-[12px]">{t('hub.subtitle')}</p>
+            <p className="faint mb-2 text-[12px]">
+              {tab === 'pictures' ? t('hub.picturesSubtitle') : t('hub.subtitle')}
+            </p>
+            {/* Two shelves, one component: a chat model and a picture set answer
+                different questions but are found the same way. */}
+            <div className="mb-2 flex gap-1" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'models'}
+                className={`btn btn-sm ${tab === 'models' ? 'btn-primary' : ''}`}
+                onClick={() => setTab('models')}
+              >
+                {t('hub.tabModels')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'pictures'}
+                className={`btn btn-sm ${tab === 'pictures' ? 'btn-primary' : ''}`}
+                onClick={() => setTab('pictures')}
+              >
+                {t('hub.tabPictures')}
+              </button>
+            </div>
           </div>
           {onClose && (
             <button
@@ -306,6 +338,7 @@ export function StoreBrowser({
             </button>
           )}
         </div>
+        {tab === 'models' && (
         <form className="flex gap-2" onSubmit={search}>
           <input
             className="input"
@@ -320,9 +353,17 @@ export function StoreBrowser({
             {searching ? '…' : t('hub.searchAction')}
           </button>
         </form>
+        )}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+        {/* The picture shelf is its own component (StorePictures.tsx): a set is several
+            files from two or three repositories, and the row is the set, not the file
+            (documentation/STORE.md §7.5). */}
+        {tab === 'pictures' && <StorePictures onInstalled={onInstalled} />}
+
+        {tab === 'models' && (
+          <>
         {/* What is already on disk, above what could be: the same folder the shelf and the
             search would install into, read as a list (§6.4). */}
         <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
@@ -621,6 +662,8 @@ export function StoreBrowser({
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
     </section>
   )
