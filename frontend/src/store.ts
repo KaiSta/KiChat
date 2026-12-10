@@ -126,6 +126,12 @@ interface State {
   theme: 'dark' | 'light'
   view: 'chat' | 'settings' | 'store'
   /**
+   * Which shelf the store shows. It is here rather than in the store component because
+   * Settings → Images opens the picture shelf directly: two copies of one answer would
+   * disagree the first time either was changed.
+   */
+  storeTab: 'models' | 'pictures'
+  /**
    * How many store downloads are queued or on their way, as the last poll of whichever
    * surface was open read it. The sidebar's Store button counts from this field rather
    * than from a poll of its own: that button is on screen for the whole session, and a
@@ -292,6 +298,7 @@ interface State {
   setLang: (lang: Lang) => void
   setTheme: (theme: 'dark' | 'light') => void
   setView: (view: 'chat' | 'settings' | 'store') => void
+  setStoreTab: (tab: 'models' | 'pictures') => void
   /** Publish what a store surface just read, so the sidebar's count follows it. */
   setHubPending: (pending: number) => void
   /** Show a bot check, or clear it (null) once it was answered or dismissed. */
@@ -380,6 +387,7 @@ export const useStore = create<State>((set, get) => {
     lang: 'en',
     theme: 'dark',
     view: 'chat',
+    storeTab: 'models',
     hubPending: 0,
     appUpdate: null,
     searchChallenge: null,
@@ -525,6 +533,8 @@ export const useStore = create<State>((set, get) => {
     },
 
     setView: (view) => set({ view }),
+
+    setStoreTab: (storeTab) => set({ storeTab }),
 
     setHubPending: (pending) => set({ hubPending: pending }),
 

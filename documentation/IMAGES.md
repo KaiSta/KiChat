@@ -79,11 +79,20 @@ retry on a 503, the credential redaction, and the dimension rounding.
 
 ### Getting a model to draw with
 
-**KiChat never downloads an image model, and has no control for one.** A checkpoint is a
-several-gigabyte file that belongs to the server the user already runs, and a second
-downloader inside this app would only disagree with the one they set up. What KiChat
-needs is a server that is up *with its API exposed* and a checkpoint installed, and both
-halves are the user's to arrange:
+**A checkpoint for a server the user runs themselves is still the user's to install. A set
+for KiChat's own server is not, as of the picture shelf (in the tree, not released yet).**
+A1111 and Forge keep their checkpoints in
+their own `models/Stable-diffusion/`, and a downloader that wrote into another program's
+folder would be guessing at a layout that program owns — so for those two, a server that is
+up *with its API exposed* and a checkpoint installed are the user's to arrange. The managed
+`sdserver` kind is the other case: the model is a folder of files this app runs itself, so
+**Store → Pictures** resolves a curated set — the diffusion model, its VAE and its text
+encoder, from two or three repositories — downloads every part into
+`<dataDir>/image-models`, and one button (`Use for drawing`) writes those paths into the
+fields below. Which files a model needs is a curated fact and not something a file can say:
+the transformer's header names its tensor layout, never its VAE (STORE.md §7.5). What
+KiChat needs from the user, in either case, is a server that is up *with its API exposed*
+and the program itself:
 
 | server | start it with | where the checkpoint goes | default port |
 | --- | --- | --- | --- |

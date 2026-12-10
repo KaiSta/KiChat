@@ -1110,6 +1110,22 @@ export function ImagesTab({
               onChange={(v) => update({ cliT5xxl: v })}
               onPick={() => pickFile(update, t('settings.images.cliT5xxl'), MODEL_PATTERNS, 'cliT5xxl')}
             />
+            {/* A diffusion file alone does not draw: it needs its VAE and usually a text
+                encoder, and picking those by hand is the step a curated set removes. The
+                store's picture shelf names all of them and writes them here. */}
+            <div className="flex flex-wrap items-center gap-2 text-[12px] sm:col-span-2">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  useStore.getState().setStoreTab('pictures')
+                  useStore.getState().setView('store')
+                }}
+              >
+                {t('hub.pictureStoreButton')}
+              </button>
+              <span className="faint text-[11px]">{t('hub.pictureStoreHint')}</span>
+            </div>
             {/* A mode, not a value: Flux on a card too small to hold it is why the switch
                 exists, and a user flips it per model rather than per picture. It is sent
                 as a bare flag, so nothing here has to agree with a build that spells the

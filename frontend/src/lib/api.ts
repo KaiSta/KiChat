@@ -106,6 +106,10 @@ export namespace hub {
   export type Shelf = Plain<Gen.main.HubShelf>
   /** One model already in the store's folder, as the installed list draws it. */
   export type Installed = Plain<Gen.main.HubInstalledModel>
+  /** One part of a picture set: the model, its VAE, its text encoder. */
+  export type PictureFile = Plain<Gen.main.HubPictureFile>
+  /** One curated picture set, resolved against its repositories for this machine. */
+  export type PictureSet = Plain<Gen.main.HubPictureSet>
 }
 
 export namespace main {

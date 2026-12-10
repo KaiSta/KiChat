@@ -1,0 +1,264 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"testing"
+)
+
+// fakeTrees serves a repository's file list from memory, so the table's resolution is
+// pinned without the network.
+type fakeTrees map[string][]File
+
+func (f fakeTrees) Tree(_ context.Context, repo, revision string) ([]File, error) {
+	files, ok := f[repo]
+	if !ok {
+		return nil, errors.New("fake: no such repository: " + repo)
+	}
+	return files, nil
+}
+
+// countingTrees answers the same way and records how often each repository was read. A set
+// that names one repository twice must still cost one tree call: two of the three rows do.
+type countingTrees struct {
+	files map[string][]File
+	reads map[string]int
+}
+
+func (c *countingTrees) Tree(_ context.Context, repo, revision string) ([]File, error) {
+	c.reads[repo]++
+	files, ok := c.files[repo]
+	if !ok {
+		return nil, errors.New("fake: no such repository: " + repo)
+	}
+	return files, nil
+}
+
+// TestPictureSetsAreWellFormed is the table's own shape check, and the reason a malformed
+// row fails here instead of on a user's screen: an id is the bridge's key, a role is the
+// setting the file is written into, and a pattern that does not parse matches nothing.
+func TestPictureSetsAreWellFormed(t *testing.T) {
+	seen := map[string]bool{}
+	for _, set := range PictureSets() {
+		if set.ID == "" || set.Name == "" || set.Why == "" || set.Since == "" {
+			t.Errorf("%q: an empty id, name, why or since", set.ID)
+		}
+		if seen[set.ID] {
+			t.Errorf("%q: two rows share one id, and the id is what Use for drawing names", set.ID)
+		}
+		seen[set.ID] = true
+		if len(set.Parts) == 0 {
+			t.Fatalf("%q: no parts", set.ID)
+		}
+		// A set draws through exactly one of the two slots: `-m` for a checkpoint, and
+		// `--diffusion-model` for a pipeline of parts. Both is the contradiction the
+		// backend refuses, and neither is a set that cannot draw.
+		checkpoints, diffusions := 0, 0
+		for _, part := range set.Parts {
+			switch part.Role {
+			case PictureRoleCheckpoint:
+				checkpoints++
+			case PictureRoleDiffusion:
+				diffusions++
+			case PictureRoleVAE, PictureRoleLLM, PictureRoleClipL, PictureRoleClipG, PictureRoleT5XXL:
+			default:
+				t.Errorf("%q: unknown role %q, which no settings field would take", set.ID, part.Role)
+			}
+			if part.Repo == "" {
+				t.Errorf("%q: a part names no repository", set.ID)
+			}
+			if _, err := path.Match(part.Pattern, "probe"); err != nil {
+				t.Errorf("%q: pattern %q does not parse: %v", set.ID, part.Pattern, err)
+			}
+		}
+		if checkpoints+diffusions != 1 {
+			t.Errorf("%q: %d checkpoints and %d diffusion models, want exactly one of the two",
+				set.ID, checkpoints, diffusions)
+		}
+	}
+}
+
+// TestResolvePictureReadsEveryPartWithItsRole walks a set across two repositories: the
+// roles, the names, the sizes and the total are what the window and the settings are built
+// from, so all four are pinned.
+func TestResolvePictureReadsEveryPartWithItsRole(t *testing.T) {
+	set := PictureSet{
+		ID:   "test-set",
+		Name: "Test",
+		Parts: []PicturePart{
+			{Role: PictureRoleDiffusion, Repo: "org/diffusion", Pattern: "*Q4_K_M.gguf"},
+			{Role: PictureRoleVAE, Repo: "org/diffusion", Pattern: "*VAE*.safetensors"},
+			{Role: PictureRoleLLM, Repo: "org/encoder", Pattern: "*Q4_K_M.gguf"},
+		},
+	}
+	lister := &countingTrees{
+		files: map[string][]File{
+			"org/diffusion": {
+				{Path: "Qwen_Image-Q4_K_M.gguf", Size: 13_000},
+				{Path: "Qwen_Image-Q8_0.gguf", Size: 21_000},
+				{Path: "VAE/Qwen_Image-VAE.safetensors", Size: 254, Digest: "sha256:abc"},
+			},
+			"org/encoder": {
+				{Path: "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf", Size: 4_600},
+			},
+		},
+		reads: map[string]int{},
+	}
+
+	pic, err := ResolvePicture(context.Background(), lister, set, 32*GiB)
+	if err != nil {
+		t.Fatalf("ResolvePicture: %v", err)
+	}
+	if len(pic.Files) != 3 {
+		t.Fatalf("files = %d, want 3", len(pic.Files))
+	}
+	want := []struct {
+		role, name string
+		size       int64
+	}{
+		{PictureRoleDiffusion, "Qwen_Image-Q4_K_M.gguf", 13_000},
+		{PictureRoleVAE, "Qwen_Image-VAE.safetensors", 254},
+		{PictureRoleLLM, "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf", 4_600},
+	}
+	for i, expected := range want {
+		got := pic.Files[i]
+		if got.Role != expected.role || got.Name != expected.name || got.Size != expected.size {
+			t.Errorf("file %d = %s %s %d, want %s %s %d",
+				i, got.Role, got.Name, got.Size, expected.role, expected.name, expected.size)
+		}
+	}
+	if wantTotal := int64(13_000 + 254 + 4_600); pic.Size != wantTotal {
+		t.Errorf("size = %d, want %d", pic.Size, wantTotal)
+	}
+	if pic.Files[1].Digest != "sha256:abc" {
+		t.Errorf("the VAE's digest was dropped: %q", pic.Files[1].Digest)
+	}
+	// A subdirectory is part of the path, not part of the name: the VAE is installed
+	// under `VAE/`, which is where the repository publishes it.
+	if pic.Files[1].Path != "VAE/Qwen_Image-VAE.safetensors" {
+		t.Errorf("path = %q, want the repository's own path", pic.Files[1].Path)
+	}
+	if pic.Placement != PlacementFits {
+		t.Errorf("placement = %s, want fits", pic.Placement)
+	}
+	// Two parts name one repository; reading its tree twice is a request nobody needs.
+	if lister.reads["org/diffusion"] != 1 {
+		t.Errorf("the shared repository was read %d times, want 1", lister.reads["org/diffusion"])
+	}
+}
+
+// TestResolvePictureDropsASetWithAMissingPart: a pattern that matches nothing is ErrNoMatch,
+// which is what hides the row instead of offering an Install that 404s — and half a set is
+// worse than none.
+func TestResolvePictureDropsASetWithAMissingPart(t *testing.T) {
+	set := PictureSet{
+		ID:   "test-set",
+		Name: "Test",
+		Parts: []PicturePart{
+			{Role: PictureRoleCheckpoint, Repo: "org/ckpt", Pattern: "*checkpoint.safetensors"},
+			{Role: PictureRoleVAE, Repo: "org/ckpt", Pattern: "*vae.safetensors"},
+		},
+	}
+	lister := fakeTrees{"org/ckpt": {{Path: "model-checkpoint.safetensors", Size: 10}}}
+	if _, err := ResolvePicture(context.Background(), lister, set, 0); !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("err = %v, want ErrNoMatch", err)
+	}
+}
+
+// TestPictureInstalledNeedsEveryPart: a set with its transformer but not its VAE is not
+// installed. The row would otherwise say Use for drawing over a folder that cannot draw.
+func TestPictureInstalledNeedsEveryPart(t *testing.T) {
+	root := t.TempDir()
+	pic := Picture{
+		Files: []PictureFile{
+			{Role: PictureRoleDiffusion, Repo: "org/repo", Path: "model.gguf"},
+			{Role: PictureRoleVAE, Repo: "org/repo", Path: "vae/model-vae.safetensors"},
+		},
+	}
+	if PictureInstalled(root, pic) {
+		t.Fatal("an empty folder reads as installed")
+	}
+	writeFile(t, root, pic.Files[0])
+	if PictureInstalled(root, pic) {
+		t.Fatal("a set missing its VAE reads as installed")
+	}
+	writeFile(t, root, pic.Files[1])
+	if !PictureInstalled(root, pic) {
+		t.Fatal("a complete set does not read as installed")
+	}
+}
+
+// TestUninstallPictureLeavesAFileItDoesNotOwn: the uninstall deletes exactly the parts a
+// resolved set names, and prunes only folders that are then empty. A second model beside it
+// survives.
+func TestUninstallPictureLeavesAFileItDoesNotOwn(t *testing.T) {
+	root := t.TempDir()
+	pic := Picture{
+		Files: []PictureFile{
+			{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: "model.safetensors"},
+		},
+	}
+	writeFile(t, root, pic.Files[0])
+	// A model the set does not name, in the same folder: the uninstall may not take it, and
+	// the folders may not be pruned while it is there.
+	stranger := filepath.Join(root, "org", "repo", "other-model.gguf")
+	if err := os.WriteFile(stranger, []byte("another model"), 0o644); err != nil {
+		t.Fatalf("write the stranger: %v", err)
+	}
+	freed, err := UninstallPicture(root, pic)
+	if err != nil {
+		t.Fatalf("UninstallPicture: %v", err)
+	}
+	if freed != int64(len("weights")) {
+		t.Errorf("freed = %d, want %d", freed, len("weights"))
+	}
+	if _, err := os.Stat(filepath.Join(root, "org", "repo", "model.safetensors")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("the set's own file is still there")
+	}
+	if _, err := os.Stat(stranger); err != nil {
+		t.Errorf("a file the set does not name was deleted: %v", err)
+	}
+	// And a second call removes nothing and frees nothing, which is what a double click or
+	// a stale row produces.
+	again, err := UninstallPicture(root, pic)
+	if err != nil || again != 0 {
+		t.Errorf("second uninstall = %d, %v; want 0, nil", again, err)
+	}
+}
+
+// TestPicturePlacement pins the one verdict a picture row makes. It is not the chat table's
+// arithmetic: no KV cache, no experts, and no measured working figure — only the set's
+// bytes against the free memory that was read.
+func TestPicturePlacement(t *testing.T) {
+	cases := []struct {
+		name       string
+		size, free int64
+		want       Placement
+	}{
+		{"nothing measured", 8 * GiB, 0, PlacementUnchecked},
+		{"no size", 0, 8 * GiB, PlacementUnchecked},
+		{"inside the card", 6 * GiB, 8 * GiB, PlacementFits},
+		{"exactly the card", 8 * GiB, 8 * GiB, PlacementFits},
+		{"over it", 9 * GiB, 8 * GiB, PlacementCPU},
+	}
+	for _, tc := range cases {
+		if got := PicturePlacement(tc.size, tc.free); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}
+
+// writeFile puts a part where an install would, with bytes so its size is not zero.
+func writeFile(t *testing.T, root string, file PictureFile) {
+	t.Helper()
+	target := filepath.Join(root, "org", "repo", filepath.FromSlash(file.Path))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(target, []byte("weights"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}

@@ -545,7 +545,9 @@ only bites a hand-installed binary.
 - **Sizes are read, not stored.** The tree is the authority; a pinned 17.9 GB would be a
   lie a release later. A pinned digest is verification, never display.
 - **A `Since` on every row**, so the release commit can say what is new and a reader can
-  see how old the taste is.
+  see how old the taste is. A row added while the tree is unreleased says `unreleased`, and
+  the release commit replaces that with the version it ships in: a row that named a version
+  before it was released was claiming a release that had not happened.
 - **A live test that walks every row** (`KICHAT_LIVE=1`, per
   [`live-tests`](../.claude/skills/live-tests/SKILL.md)): the repo exists, the pattern
   matches at least one file, and each `Needs` still holds. A skip is not a pass. That test
@@ -553,6 +555,97 @@ only bites a hand-installed binary.
 - **One authoritative table.** The README keeps the reasoning, the links and the dated
   measurement; it stops restating quant file names and byte sizes, so the docs and the app
   cannot recommend different things.
+
+### 7.5 The picture shelf: a set, not a file
+
+**In the tree, not released yet** (`internal/hub/pictures.go`, `api_hub_pictures.go`, the
+store's Pictures tab). Nothing has shipped with it: the tree's `VERSION` is what it was
+before this change, and a release is what names the number. The three rows therefore carry
+`Since: "unreleased"`, which the release commit replaces with its own version.
+
+The same store also sets up picture generation, and the shape is forced by
+one fact: **a diffusion file cannot say which VAE or text encoder it needs.** Its GGUF
+header carries its tensor layout, which `internal/images` already reads to decide how the
+model draws, but no header names a file in another repository — and one transformer draws
+with more than one VAE. A guessed VAE does not fail; it draws grey mush. So the pairing is
+curated, exactly as §7 curates a chat model, and for the same reasons.
+
+**One row is a set.** `PictureSet` is an id, a name, a `Why`, a `Since`, and a list of
+parts. A `PicturePart` is a role, a repository and a pattern, and the repository is *per
+part*:
+
+| role | becomes | example (`qwen-image`) |
+| --- | --- | --- |
+| `diffusion` | `--diffusion-model` | `QuantStack/Qwen-Image-GGUF` → `*Q4_K_M.gguf` |
+| `vae` | `--vae` | the same repository → `*VAE*.safetensors` |
+| `llm` | `--llm` | `mradermacher/Qwen2.5-VL-7B-Instruct-GGUF` → `*Q4_K_M.gguf` |
+| `checkpoint` | `-m` | `stabilityai/stable-diffusion-xl-base-1.0` → its own file |
+| `clip_l`, `clip_g`, `t5xxl` | the same-named flags | a flux-style pipeline |
+
+A set names exactly one of `checkpoint` and `diffusion`: both is the contradiction
+`modelContradiction` already refuses, and neither is a set that cannot draw. That is what
+`pictures_test.go` checks first.
+
+Three rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **SDXL 1.0**
+(6.94 GB, one file) and **Stable Diffusion 1.5** (4.27 GB, one file). Each was resolved
+against the Hub on 10 December 2026, and every one of them is readable **without a token**:
+that is a requirement, not a preference, because the token calls in §8 were never built.
+It is also why **FLUX.1-schnell is not a row**: its `leejet/FLUX.1-schnell-gguf`
+transformer and the `comfyanonymous/flux_text_encoders` encoders are open, but
+`black-forest-labs/FLUX.1-schnell`'s `ae.safetensors` answers `401` anonymously (measured
+with `curl -I` on 10 December 2026). A row whose VAE no user can fetch is a 401 one click
+in, so it waits for the token.
+
+**The folder is its own.** Parts install to `<dataDir>/image-models/<org>/<repo>/<path>` —
+beside the chat models and never inside them. `hub.InstalledModels` lists the models folder
+with `ScanModelFolder`, which lists every non-projector `.gguf`: a diffusion transformer and
+a Qwen2.5-VL encoder would appear in the chat picker as models llama.cpp is offered and
+cannot start. Keeping the picture root separate also fixes that for anybody who installs a
+diffusion GGUF through the search box.
+
+**One click finishes the job.** `ApplyHubImageSet` resolves the row again, refuses if a part
+is not on disk, replaces the whole model group in `ImageSettings` (a carried path from the
+previous set would be loaded beside the new one), selects `sdserver`, clears `Pipeline` to
+"infer", turns generation on, and saves through `SaveSettings`. It starts nothing: a
+multi-gigabyte model is the user's memory to spend, and the Images panel's Start button is
+where that decision lives. Size, steps, sampler and negative prompt are untouched, because
+none of them is a property of the model.
+
+**An Uninstall takes the settings with it.** `HubUninstallPicture` deletes every file the row
+names, prunes the folders it emptied, and then blanks the `ImageSettings` fields that held
+one of those paths. Without that the panel would report a model that is gone, and the next
+draw would fail on a path that no longer exists. It compares whole paths against that set's
+files, so uninstalling one set cannot unconfigure another, and every other control is left
+alone: an Uninstall is not a settings reset.
+
+**Install, apply and uninstall all read the Hub's tree.** The file names come from it and
+the table does not store them, so none of the three works offline; an uninstall on a machine
+with no connection has to wait for one. That is the same dependency the download itself has,
+and it is on the list of what is not done.
+
+**Placement is simpler than §4's, on purpose.** The set's bytes against the free device
+memory: `fits`, `cpu`, or `unchecked`. No `VRAMMargin`, no `KVReserve`, no
+`SuggestForModel` — those describe llama.cpp's experts and its KV cache, and a diffusion
+transformer has neither. A `cpu` row is still installable; `--offload-to-cpu` is how it runs.
+
+**Nothing cross-repository is ever inferred.** A same-repository part is found by the row's
+pattern; a file in another repository is only ever the one a row names. `internal/images`
+can still repair a *profile* from the weights — that is how the model draws, not which
+files it needs — and a set's profile is left to that reading.
+
+**Maintenance is §7.4's, applied to parts.** Patterns, sizes read from the tree, a `Since`,
+and a live test (`pictures_live_test.go`, `KICHAT_LIVE=1`) that resolves every row and
+fails on any part whose pattern matches nothing. That test matters more here than for a chat
+row: a set's VAE is in a different repository, so no other mechanism can find it again.
+
+**One row that will not resolve takes the shelf with it.** The list is resolved as a whole,
+so a publisher renaming a file (the pattern matching nothing) fails the read rather than
+showing a row with a missing part, and the tab says it could not check rather than drawing
+half a set. That is a deliberate trade: a row that silently vanished would tell the user
+less than an error does. The live test is what catches the rot before a release does.
+
+The panel's own door is beside the model fields in Settings → Images (`Get a picture model
+in the store`), which switches to the store's Pictures tab rather than duplicating it.
 
 ## 8. The bridge
 
@@ -590,6 +683,14 @@ named string it would reference without emitting. A file's `projector` flag come
 downloaded folder classify a name the same way (`mmproject-7B` is a model). Not built:
 `HubInspect` (needs the header probe) and the token calls.
 
+The picture shelf's three methods live in `api_hub_pictures.go`: `HubPictureSets(freeVRAM)`
+(each row resolved and its parts listed, with the folder each one lands in),
+`ApplyHubImageSet(id)` (writes the settings, answers them) and `HubUninstallPicture(id)`.
+All three take an id or a number and **never a path**: the paths come from the Hub's tree
+and the app's own root, so the window cannot name a file to delete. `HubPictureSets`
+follows the nil-slice rule — an empty shelf is `[]` — and a row whose pattern has rotted is
+dropped rather than offered.
+
 New strings go into `frontend/src/lib/i18n.ts` in `de`, `en` and `zh`: at least
 `nav.store`, `hub.search`, `hub.pasteLink`, `hub.fits`, `hub.expertsInRam`, `hub.cpuOnly`,
 `hub.notChecked`, `hub.activeParams`, `hub.install`, `hub.pause`, `hub.resume`,
@@ -607,7 +708,9 @@ and the `settings.managed.findModels` label on the managed card.
 | Queue persistence | `internal/store/hub.go`, migration 17 | `hub_downloads`, including the `etag` §16 explains |
 | Remote header read | `internal/runtime/gguf.go` | new export `ProbeGGUFBytes([]byte)`; suggest arithmetic stays `SuggestForModel` |
 | Recommendations | `internal/hub/recommended.go` | the table in §7, the tier rule and the per-asset resolution; `recommended_test.go` offline, `recommended_live_test.go` under `KICHAT_LIVE=1` |
-| Bridge | `api_hub.go` | §8 |
+| Picture sets | `internal/hub/pictures.go`, `api_hub_pictures.go` | the table, roles and cross-repository resolution of §7.5; `pictures_test.go` offline, `pictures_live_test.go` under `KICHAT_LIVE=1` |
+| Picture shelf | `frontend/src/components/store/StorePictures.tsx` | the Pictures tab of §7.5: a row per set, its parts by role, Install / Use for drawing / Uninstall; owns its own read of the shelf |
+| Bridge | `api_hub.go`, `api_hub_pictures.go` | §8 |
 | Sidebar button | `frontend/src/App.tsx` | `view === 'store'`, count badge |
 | Store UI | `frontend/src/components/store/StoreView.tsx`, `HubSearch.tsx`, `HubRow.tsx`, `Downloads.tsx` | one component, `embedded` prop for the overlay |
 | State | `frontend/src/store.ts` | `hub` slice: queue, search results, probe cache |
@@ -683,9 +786,20 @@ tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "
 available" when a repo's revision changes, and *"your peer already has this model"*
 through `documentation/PEERS.md` — the one recommendation no website can make.
 
+**In the tree, not yet released** — the picture shelf of §7.5: three curated image sets,
+installed into `<dataDir>/image-models`, with one action that writes them into the image
+settings. It waits for the next release; it is not in one.
+Diffusion checkpoints used to be on the "deliberately not done" list; what replaced that
+rule is curation rather than a downloader — a row names every part, and the folder is the
+app's own rather than the A1111/Forge library the user set up.
+
 **Deliberately not done** — a remote recommendation feed, auto-download, ranking by HF
 downloads or likes (it answers "what is popular", not "what runs here"), datasets,
-Spaces, diffusion checkpoints, and any model format the runtime cannot load.
+Spaces, a free-form checkpoint browser for the A1111/Forge libraries, any model format
+neither runtime can load, and **resolving a picture set offline**: the file names come from
+the Hub's tree and the table does not store them, so install, apply and uninstall each need
+a connection (§7.5). Remembering what was installed would fix it and would add a record the
+folder can disagree with.
 
 ### 13.1 Multi-file (split) GGUFs
 
@@ -824,6 +938,12 @@ pinned model is the runtime's business: see the memory check in `documentation/L
 - **`tools/uiharness`** states: empty store (no runtime, no folder), recommendations with
   a measured tier, a download in progress, paused, verification failed, gated repo. The
   mock needs the `hub` bindings, or the console says `unmodelled binding called`.
+  The picture shelf is reached through the store's **Pictures** tab; `?pictures=installed`
+  draws it after an install (Use for drawing, Uninstall) and `?pictures=broken` makes the
+  apply answer `hub.pictureIncomplete`, the failed state no button produces. `?vram=<gb>`
+  supplies the free-memory figure the placement is measured against. The three picture
+  bindings are modelled in the same mock — `HubPictureSets`, `ApplyHubImageSet`,
+  `HubUninstallPicture` — because the tab calls all of them.
 - **Not tested by any of this**: whether a 20 GB install looks right while it happens.
   That is a live run on a real machine, and the doc says so rather than implying a green
   suite covers it.
@@ -900,7 +1020,8 @@ refuses new work with an error rather than holding a row that can never run.
 Built since this document was written: the engine and its bridge (`internal/hub`,
 `api_hub.go`, §8), the sidebar view (§2, `StoreView.tsx`), §2's overlay in
 Settings → Backends (`StoreOverlay.tsx`), and the count on the sidebar button. The two
-surfaces share `StoreBrowser` and `StoreQueue` rather than one being a copy of the other.
+surfaces share `StoreBrowser`, `StorePictures` and `StoreQueue` rather than one being a
+copy of the other.
 
 The count is a shared number plus a conditional poll, not a timer in the sidebar: the
 surface that is open publishes how many rows are queued or downloading, and the sidebar

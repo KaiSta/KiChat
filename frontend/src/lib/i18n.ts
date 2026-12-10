@@ -1781,6 +1781,37 @@ const de = {
   'hub.why.allround': 'Der beste Allrounder: dicht, Bilder, 262k, Apache 2.0',
   'hub.why.inkling': 'Ein 26B-Mix, 3,4B aktiv: Bilder und 1M Kontext',
   'hub.why.memory': 'Speicher in Quantisierung und Kontext statt in Größe',
+
+  // --- the picture shelf (documentation/STORE.md §7.5) ----------------------
+
+  'hub.tabModels': 'Modelle',
+  'hub.tabPictures': 'Bilder',
+  'hub.picturesSubtitle':
+    'Ein Bildmodell einrichten: die Dateien laden und als Zeichen-Konfiguration übernehmen.',
+  'hub.picturesHeading': 'Bildmodelle',
+  'hub.picturesHint':
+    'Die Dateien landen unter {{dir}}. „Zum Zeichnen verwenden“ trägt sie in Einstellungen → Bilder ein; das Programm sd-server wählst du dort einmal.',
+  'hub.pictureEmpty': 'Der Store hat gerade kein Bildmodell, das er prüfen konnte.',
+  'hub.pictureUse': 'Zum Zeichnen verwenden',
+  'hub.pictureApplied': '{{name}} ist eingerichtet. Starte den Server in Einstellungen → Bilder.',
+  'hub.pictureStoreButton': 'Bildmodell im Store holen',
+  'hub.pictureStoreHint':
+    'Der Store lädt Modell, VAE und Text-Encoder zusammen und trägt die Pfade hier ein.',
+  'hub.picturePlacement.fits': 'Passt in den freien Speicher',
+  'hub.picturePlacement.cpu': 'Größer als die Karte – mit CPU-Offload zeichnen',
+  'hub.picturePlacement.unchecked': 'Nicht geprüft',
+  'hub.role.checkpoint': 'Checkpoint',
+  'hub.role.diffusion': 'Diffusionsmodell',
+  'hub.role.vae': 'VAE',
+  'hub.role.llm': 'Text-Encoder',
+  'hub.role.clip_l': 'CLIP L',
+  'hub.role.clip_g': 'CLIP G',
+  'hub.role.t5xxl': 'T5',
+  'hub.pictureWhy.qwen': 'Text im Bild; die VAE liegt im selben Repository, der Encoder kommt dazu',
+  'hub.pictureWhy.sdxl': 'Eine Datei mit allem: UNet, Text-Encoder und VAE',
+  'hub.pictureWhy.classic': 'Die kleinste Wahl: zeichnet auch ohne Grafikkarte',
+  'err.hub.pictureIncomplete': 'Für {{1}} fehlen Dateien. Lade das Modell im Store erneut.',
+  'err.hub.pictureUnknown': 'Dieses Bildmodell kennt der Store nicht.',
 } as const
 
 /**
@@ -3501,6 +3532,35 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.allround': 'the best all-round answer: dense, vision, 262k, Apache 2.0',
   'hub.why.inkling': 'a 26B mixture, 3.4B active: vision and a 1M window',
   'hub.why.memory': 'memory into quantisation and context rather than size',
+
+  'hub.tabModels': 'Models',
+  'hub.tabPictures': 'Pictures',
+  'hub.picturesSubtitle':
+    'Set up picture generation: download a model set and make it the draw configuration.',
+  'hub.picturesHeading': 'Picture models',
+  'hub.picturesHint':
+    'The files land under {{dir}}. “Use for drawing” writes them into Settings → Images; the sd-server program is picked there, once.',
+  'hub.pictureEmpty': 'The store has no picture model it could check just now.',
+  'hub.pictureUse': 'Use for drawing',
+  'hub.pictureApplied': '{{name}} is set up. Start the server in Settings → Images.',
+  'hub.pictureStoreButton': 'Get a picture model in the store',
+  'hub.pictureStoreHint':
+    'The store downloads the model, its VAE and its text encoder together, and fills these paths in.',
+  'hub.picturePlacement.fits': 'Fits in free memory',
+  'hub.picturePlacement.cpu': 'Larger than the card — draw with CPU offload',
+  'hub.picturePlacement.unchecked': 'Not checked',
+  'hub.role.checkpoint': 'Checkpoint',
+  'hub.role.diffusion': 'Diffusion model',
+  'hub.role.vae': 'VAE',
+  'hub.role.llm': 'Text encoder',
+  'hub.role.clip_l': 'CLIP L',
+  'hub.role.clip_g': 'CLIP G',
+  'hub.role.t5xxl': 'T5',
+  'hub.pictureWhy.qwen': 'text inside the picture; its VAE ships in the same repository, its encoder is a second one',
+  'hub.pictureWhy.sdxl': 'one file that holds everything: UNet, text encoders and VAE',
+  'hub.pictureWhy.classic': 'the smallest choice: it draws without a graphics card',
+  'err.hub.pictureIncomplete': 'Files are missing for {{1}}. Download the model again in the store.',
+  'err.hub.pictureUnknown': 'The store does not know this picture model.',
 }
 
 const zh: Record<keyof typeof de, string> = {
@@ -5064,6 +5124,33 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.allround': '最全面的选择：稠密、读图、262k、Apache 2.0',
   'hub.why.inkling': '26B 混合专家，激活 3.4B：读图与 1M 上下文',
   'hub.why.memory': '把显存用在量化和上下文上，而不是更大的模型',
+
+  'hub.tabModels': '模型',
+  'hub.tabPictures': '图像',
+  'hub.picturesSubtitle': '设置图像生成：下载模型文件并设为绘图配置。',
+  'hub.picturesHeading': '图像模型',
+  'hub.picturesHint':
+    '文件会保存到 {{dir}}。点“用于绘图”会把这些路径写入 设置 → 图像；sd-server 程序只需在那里选择一次。',
+  'hub.pictureEmpty': '商店目前没有可检查的图像模型。',
+  'hub.pictureUse': '用于绘图',
+  'hub.pictureApplied': '{{name}} 已设置。请在 设置 → 图像 中启动服务器。',
+  'hub.pictureStoreButton': '在商店获取图像模型',
+  'hub.pictureStoreHint': '商店会一起下载模型、VAE 和文本编码器，并填入这些路径。',
+  'hub.picturePlacement.fits': '可放入空闲显存',
+  'hub.picturePlacement.cpu': '超出显卡 —— 使用 CPU 卸载绘制',
+  'hub.picturePlacement.unchecked': '未检查',
+  'hub.role.checkpoint': '检查点',
+  'hub.role.diffusion': '扩散模型',
+  'hub.role.vae': 'VAE',
+  'hub.role.llm': '文本编码器',
+  'hub.role.clip_l': 'CLIP L',
+  'hub.role.clip_g': 'CLIP G',
+  'hub.role.t5xxl': 'T5',
+  'hub.pictureWhy.qwen': '图中可写文字；VAE 在同一仓库，另需一个文本编码器',
+  'hub.pictureWhy.sdxl': '一个文件包含全部：UNet、文本编码器和 VAE',
+  'hub.pictureWhy.classic': '最小的选择：没有显卡也能绘制',
+  'err.hub.pictureIncomplete': '缺少 {{1}} 的文件。请在商店重新下载该模型。',
+  'err.hub.pictureUnknown': '商店中没有这个图像模型。',
 }
 
 const dictionaries: Record<Lang, Record<MessageKey, string>> = { de, en, zh }
