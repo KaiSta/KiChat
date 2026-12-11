@@ -59,6 +59,11 @@ KICHAT_LIVE=1 KICHAT_VISION_MODEL=~/…/Qwen3-VL-8B-Instruct-Q4_K_M.gguf \
 # publishes none. No key, no GPU needed — nothing is executed.
 KICHAT_LIVE=1 go test ./ -run TestLiveUpscalerInstall -v
 
+# The stable-diffusion.cpp Vulkan download: 33–46 MB from GitHub, then a real
+# unpack and verification against the release's own sha256. Skips on a platform
+# with no Vulkan archive. No key, no GPU needed — nothing is executed.
+KICHAT_LIVE=1 go test ./ -run TestLiveSDInstall -v
+
 # PrismML's fork: one release lookup, a 17 MB download and a real model load
 KICHAT_LIVE=1 go test ./internal/runtime/ -run TestLivePrism -v
 #   optional: KICHAT_PRISM_MODEL=<path.gguf>, otherwise the smallest model in
@@ -116,6 +121,7 @@ KICHAT_LIVE=1 go test ./internal/research/ -run TestLiveDDGInterstitialMarkup -v
 | `TestLiveSDWebUI` | the sampler the client sends is one the server knows, the guidance scale echoed back, and real PNG bytes |
 | `TestLiveSDServer` | `sd-server` really ships beside `sd-cli`, the listener flag exists, the readiness route answers, `cfg_scale` parses, and the time to ready plus two draws is printed |
 | `TestLiveFlux3KleinProfile` | the profile is identified from the checkpoint's own tensors, `Health` names a missing VAE before a multi-gigabyte load, 16 steps at CFG 1.0 really draw, and the negative prompt the profile drops really is inert |
+| `TestLiveSDInstall` | the release's own sha256 matches the bytes that arrive, the archive unpacks to both programs with the executable bit, and its own libraries say Vulkan — the pinned table and the release are compared rather than trusted |
 | `TestLiveESRGAN` | the released Vulkan build starts on this machine, its weights load, and a real 4× comes back — the three things a stand-in program cannot say, and the one archive trap (a build with no `models/` that exits 0 writing a black picture) reported as `ErrUpscalerNoModels` |
 | `TestLiveAppUpdate` | the release endpoint, the headers and the field names still agree with the real API, the tag is one `Newer` can order, and the reading the panel receives is coherent — one request out of GitHub's anonymous hourly budget |
 | `TestLiveDDGInterstitialMarkup` | the interstitial's real markup: the answer form is an id rather than a class, the tiles are paths relative to the page, the parse finds nine of them plus the form's hidden field, a tile comes back as image bytes over the same client, and the answer is posted as the search page posts it (the page's Origin and address, `Sec-Fetch-Site: same-site`) with its whole reply captured to `scratch/ddg-answer.html` and summarised in `scratch/ddg-answer.txt` — new squares mean the host judged the ticks, the same squares mean the answer was not taken. Skips with the page dumped when the host is serving results, so no check exists to answer |

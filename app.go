@@ -194,6 +194,20 @@ type App struct {
 	upscalerTotal int64
 	upscalerErr   string
 
+	// sdInstaller fetches stable-diffusion.cpp into `<dataDir>/sd`, again outside the
+	// runtime directory for the same reason. It downloads what locate.go used to only
+	// describe: the Vulkan archive, so a picture draws on the card.
+	sdInstaller *rt.Installer
+	// sdBuild is the pinned archive for one platform, a field for the same reason as
+	// upscalerBuild: a test serves a fixture instead of 46 MB from GitHub.
+	sdBuild func(goos, goarch string) (images.SDRuntimeBuild, error)
+	// sdMu guards the one engine download and the progress GetSDInstall reports.
+	sdMu    sync.Mutex
+	sdBusy  bool
+	sdDone  int64
+	sdTotal int64
+	sdErr   string
+
 	serversMu sync.Mutex
 	servers   map[string]*rt.Server
 
@@ -599,6 +613,9 @@ func (a *App) finishInit() error {
 	a.upscalerInstaller = rt.NewInstaller(filepath.Join(a.dataDir, "upscalers", "realesrgan-ncnn-vulkan"))
 	a.upscalerInstaller.OnProgress = a.recordUpscalerProgress
 	a.upscalerBuild = images.UpscalerBuildFor
+	a.sdInstaller = rt.NewInstaller(filepath.Join(a.dataDir, "sd"))
+	a.sdInstaller.OnProgress = a.recordSDProgress
+	a.sdBuild = images.SDRuntimeBuildFor
 	a.servers = map[string]*rt.Server{}
 	a.turns = chat.NewTurnState()
 	a.rebuildServices(settings)

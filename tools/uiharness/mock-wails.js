@@ -888,6 +888,18 @@ Available tools: {{tool_list}}`,
     size: upscalerNoArchive ? 0 : 46931474,
     version: '20220424',
   }
+  // The picture shelf's engine row: `?sdengine=installed` is what a finished download
+  // leaves, and `?sdengine=noarchive` is a platform upstream publishes no Vulkan build
+  // for — the two answers the card tells apart.
+  const sdEngineParam = search.get('sdengine') ?? ''
+  let sdInstall = {
+    busy: false,
+    done: 0,
+    total: 45942879,
+    error: '',
+    unsupported: sdEngineParam === 'noarchive' ? 'darwin/arm64' : '',
+    installed: sdEngineParam === 'installed',
+  }
   // `&upscalehold=1` is the run that has to be stopped: minutes on a small card, a row with
   // no counter in it, and a Stop that is the only control on offer.
   const upscaleHold = search.get('upscalehold') === '1'
@@ -5134,6 +5146,42 @@ Available tools: {{tool_list}}`,
         : Promise.reject(new Error('Real-ESRGAN ist nicht eingerichtet')),
     PickUpscalerBinary: () => Promise.resolve('/opt/realesrgan-ncnn-vulkan'),
     GetUpscalerInstall: () => Promise.resolve({ ...upscalerInstall }),
+    // The engine row of the picture shelf. `?sdengine=installed` is the state a finished
+    // download leaves; without it the card offers the button and `InstallSD` spends four
+    // ticks on it, like the upscaler's.
+    GetSDInstall: () =>
+      Promise.resolve({
+        busy: sdInstall.busy,
+        done: sdInstall.done,
+        total: sdInstall.total,
+        error: sdInstall.error,
+        unsupported: sdInstall.unsupported,
+        size: 45942879,
+        version: 'master-1226-8dfbec8',
+        installed: sdInstall.installed,
+        folder: sdInstall.installed ? '/home/kai/.local/share/kichat/sd/master-1226-8dfbec8-vulkan' : '',
+        accelerator: sdInstall.installed ? 'vulkan' : '',
+      }),
+    InstallSD: () => {
+      if (sdInstall.unsupported) {
+        return Promise.reject(new Error(sdInstall.unsupported))
+      }
+      sdInstall = { ...sdInstall, busy: true, done: 0, error: '' }
+      let step = 0
+      const timer = setInterval(() => {
+        step += 1
+        if (step < 4) {
+          sdInstall = { ...sdInstall, done: (sdInstall.total * step) / 4 }
+          return
+        }
+        clearInterval(timer)
+        sdInstall = { ...sdInstall, busy: false, done: sdInstall.total, installed: true }
+        // The real install writes the unpacked folder into the saved settings (STORE.md
+        // §7.5), and the shelf adopts them: the panel's Program folder is where that shows.
+        settings.images.cliFolder = '/home/mock/.config/kichat/sd/master-1226-8dfbec8-vulkan'
+      }, 400)
+      return Promise.resolve()
+    },
     // Four ticks of a quarter of the archive, then the state a real install leaves: the
     // switch on and the program found. Slow enough (400 ms a tick) that the progress row is
     // readable, and it ends by itself so no fixture has to be told when to stop.

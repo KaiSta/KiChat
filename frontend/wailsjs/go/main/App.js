@@ -158,6 +158,10 @@ export function GetRuntimeStatus() {
   return window['go']['main']['App']['GetRuntimeStatus']();
 }
 
+export function GetSDInstall() {
+  return window['go']['main']['App']['GetSDInstall']();
+}
+
 export function GetSearchStatus() {
   return window['go']['main']['App']['GetSearchStatus']();
 }
@@ -232,6 +236,10 @@ export function InstallMLXRuntime() {
 
 export function InstallManagedModelBuild(arg1) {
   return window['go']['main']['App']['InstallManagedModelBuild'](arg1);
+}
+
+export function InstallSD() {
+  return window['go']['main']['App']['InstallSD']();
 }
 
 export function InstallUpscaler() {

@@ -4,6 +4,9 @@ import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
 import { hubStateBadge, type HubQueue } from './StoreQueue'
 
+/** The engine card's reading: the bound call is the only place its shape is written. */
+type EngineStatus = Awaited<ReturnType<typeof App.GetSDInstall>>
+
 /**
  * How a picture part's role reads, and where a set fits. The same split as a placement: the
  * bridge sends the token, the dictionary owns the sentence.
@@ -97,6 +100,50 @@ export function StorePictures({
   useEffect(() => {
     void load()
   }, [load])
+
+  // The engine every set draws with: stable-diffusion.cpp itself. A user who installs
+  // Qwen-Image and nothing else has a shelf that cannot draw, so this row sits above the
+  // sets rather than in the Images panel's own setup.
+  const [engine, setEngine] = useState<EngineStatus | null>(null)
+  const readEngine = useCallback(async () => {
+    try {
+      const status = await App.GetSDInstall()
+      setEngine(status)
+      // The install writes its folder into the saved settings, and this window holds the
+      // copy it loaded at start, which Settings → Images draws its draft from. A folder in
+      // the stored settings that this copy does not have is that copy being older than the
+      // install, so it is taken again instead of disagreeing with the panel until a restart.
+      const shown = useStore.getState().settings?.images?.cliFolder
+      if (status.folder !== '' && status.folder !== shown) {
+        useStore.setState({ settings: await App.GetSettings() })
+      }
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }, [])
+
+  useEffect(() => {
+    void readEngine()
+  }, [readEngine])
+
+  // The download outlives the click, so the card follows it the way the queue is followed:
+  // a poll while it runs, and none while it does not. A download started before this shelf
+  // was mounted — the store closed and opened again — is followed by the same poll, which is
+  // why it lives here and not in the handler.
+  useEffect(() => {
+    if (engine?.busy !== true) return
+    const timer = window.setTimeout(() => void readEngine(), 400)
+    return () => window.clearTimeout(timer)
+  }, [engine, readEngine])
+
+  const installEngine = async () => {
+    try {
+      await App.InstallSD()
+      await readEngine()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }
 
   const downloads = queue.status?.downloads ?? []
   // The queue row of every part, read once per render: a row and a file name the same file,
@@ -192,6 +239,70 @@ export function StorePictures({
     <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
       <h2 className="text-[13px] font-semibold">{t('hub.picturesHeading')}</h2>
       {dir !== '' && <p className="faint mt-1 text-[12px]">{t('hub.picturesHint', { dir })}</p>}
+      {/* One row for the engine, because a set without it draws nothing (STORE.md §7.5).
+          The version is the archive's own and the accelerator is read from the unpacked
+          folder's libraries, so a hand download reads here the same way. */}
+      {engine !== null && (
+        <div className="card mt-2 px-3 py-2">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-medium">{t('hub.sdEngine.title')}</p>
+              <p className="faint mt-1 text-[11px]">
+                {engine.installed
+                  ? t('hub.sdEngine.installed', {
+                      version: engine.version,
+                      accelerator: engine.accelerator || 'CPU',
+                    })
+                  : t('hub.sdEngine.why')}
+              </p>
+              {engine.unsupported !== '' && (
+                <p className="faint mt-1 text-[11px]">
+                  {t('hub.sdEngine.unsupported', { platform: engine.unsupported })}
+                </p>
+              )}
+              {engine.error !== '' && <p className="mt-1 text-[11px]">{engine.error}</p>}
+            </div>
+            {!engine.installed && engine.unsupported === '' && (
+              <button
+                type="button"
+                className="btn btn-sm shrink-0"
+                disabled={engine.busy}
+                onClick={() => void installEngine()}
+              >
+                {engine.busy ? tDynamic('hub.state.downloading') : t('hub.sdEngine.install')}
+              </button>
+            )}
+          </div>
+          {engine.busy && (
+            <div className="mt-2 flex items-center gap-2">
+              <div
+                className="h-1 min-w-0 flex-1 overflow-hidden rounded-full"
+                style={{ background: 'var(--surface-3)' }}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={
+                  engine.total > 0 ? Math.round((engine.done / engine.total) * 100) : 0
+                }
+              >
+                <div
+                  className="h-full transition-[width] duration-300"
+                  style={{
+                    width: `${engine.total > 0 ? Math.min(100, Math.round((engine.done / engine.total) * 100)) : 0}%`,
+                    background: 'var(--accent)',
+                  }}
+                />
+              </div>
+              <span className="faint shrink-0 text-[11px]">
+                {t('hub.progress', {
+                  done: formatBytes(engine.done),
+                  size: engine.total > 0 ? formatBytes(engine.total) : '?',
+                })}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {busy && <p className="faint mt-2 text-[12px]">{t('common.loading')}</p>}
       {!busy && sets.length === 0 && (
         <p className="faint mt-2 text-[12px]">{t('hub.pictureEmpty')}</p>

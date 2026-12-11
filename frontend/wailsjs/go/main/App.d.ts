@@ -90,6 +90,8 @@ export function GetPromptVariables():Promise<Array<main.PromptVariable>>;
 
 export function GetRuntimeStatus():Promise<main.RuntimeStatus>;
 
+export function GetSDInstall():Promise<main.SDInstall>;
+
 export function GetSearchStatus():Promise<main.SearchStatus>;
 
 export function GetSecretStatus():Promise<main.SecretStatus>;
@@ -127,6 +129,8 @@ export function InstallLlamaRuntime(arg1:string,arg2:string):Promise<void>;
 export function InstallMLXRuntime():Promise<void>;
 
 export function InstallManagedModelBuild(arg1:string):Promise<void>;
+
+export function InstallSD():Promise<void>;
 
 export function InstallUpscaler():Promise<void>;
 
