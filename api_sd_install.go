@@ -204,10 +204,11 @@ func (a *App) RemoveOldSDInstalls() (int64, error) {
 // bound method blocks the window that called it. GetSDInstall reports the progress and
 // the outcome.
 //
-// The kind is not changed here. What the folder is used for — one draw at a time, or a
-// server kept loaded — is a decision the Images panel and "Use for drawing" already
-// carry, and a download that switched the backend under a user drawing through a WebUI
-// server would be answering a question nobody asked.
+// The kind is changed only where it can draw at once, and the one-shot CLI is that kind:
+// the managed server waits for a Start this call does not press (StartWithApp is opt-in),
+// so naming it would fail the next picture. A local kind already chosen keeps its own — a
+// running sd-server holds a loaded model — and a set with no local model keeps what it had,
+// because there is nothing for either kind to draw.
 func (a *App) InstallSD() error {
 	if err := a.ensure(); err != nil {
 		return err
@@ -264,6 +265,13 @@ func (a *App) installSD(build images.SDRuntimeBuild) {
 
 	a.settingsMu.Lock()
 	a.settings.Images.CLIFolder = folder
+	// Why this switch and not "Use for drawing"'s server choice is in InstallSD's comment.
+	img := &a.settings.Images
+	if !config.IsImageCLI(img.Kind) && !config.IsImageSD(img.Kind) &&
+		(img.CLIModel != "" || img.CLIDiffusionModel != "") {
+		img.Kind = config.ImageKindCLI
+		img.Enabled = true
+	}
 	updated := a.settings.Clone()
 	a.settingsMu.Unlock()
 	if err := a.sanitize(updated).Save(a.store); err != nil {
