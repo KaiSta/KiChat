@@ -1719,7 +1719,13 @@ const de = {
   'hub.likes': '{{count}} Likes',
   'hub.gated': 'Zugang nötig',
   'hub.needsToken':
-    'Dieses Repository braucht ein Hugging-Face-Token, und der Store hat noch kein Feld dafür.',
+    'Dieses Repository ist gesperrt. Speichere im Store ein Hugging-Face-Token, um es zu laden.',
+  'hub.tokenLabel': 'Hugging-Face-Token',
+  'hub.tokenHint':
+    'Nur gesperrte Repositories brauchen eines. Der Token liegt verschlüsselt auf diesem Rechner und geht nur an huggingface.co.',
+  'hub.tokenSave': 'Token speichern',
+  'hub.tokenClear': 'Token entfernen',
+  'hub.tokenSet': 'Ein Token ist gespeichert.',
   'hub.selectRepo': 'Ein Repository auswählen, um seine Dateien zu sehen.',
   'hub.filesHeading': 'Dateien in {{repo}}',
   'hub.noFiles': 'Dieses Repository enthält keine GGUF-Datei.',
@@ -1810,6 +1816,8 @@ const de = {
   'hub.pictureWhy.qwen': 'Text im Bild; die VAE liegt im selben Repository, der Encoder kommt dazu',
   'hub.pictureWhy.sdxl': 'Eine Datei mit allem: UNet, Text-Encoder und VAE',
   'hub.pictureWhy.classic': 'Die kleinste Wahl: zeichnet auch ohne Grafikkarte',
+  'hub.pictureWhy.flux':
+    'Schnell und schreibt lesbaren Text; die VAE hängt hinter der Lizenzsperre von Hugging Face',
   'err.hub.pictureIncomplete': 'Für {{1}} fehlen Dateien. Lade das Modell im Store erneut.',
   'err.hub.pictureUnknown': 'Dieses Bildmodell kennt der Store nicht.',
 } as const
@@ -3470,7 +3478,13 @@ const en: Record<keyof typeof de, string> = {
   'hub.likes': '{{count}} likes',
   'hub.gated': 'Access needed',
   'hub.needsToken':
-    'This repository needs a Hugging Face token, and the store has no field for one yet.',
+    'This repository is gated. Save a Hugging Face token in the store to download it.',
+  'hub.tokenLabel': 'Hugging Face token',
+  'hub.tokenHint':
+    'Only gated repositories need one. It is stored encrypted on this computer and sent only to huggingface.co.',
+  'hub.tokenSave': 'Save token',
+  'hub.tokenClear': 'Remove token',
+  'hub.tokenSet': 'A token is saved.',
   'hub.selectRepo': 'Choose a repository to see its files.',
   'hub.filesHeading': 'Files in {{repo}}',
   'hub.noFiles': 'This repository has no GGUF file.',
@@ -3559,6 +3573,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.pictureWhy.qwen': 'text inside the picture; its VAE ships in the same repository, its encoder is a second one',
   'hub.pictureWhy.sdxl': 'one file that holds everything: UNet, text encoders and VAE',
   'hub.pictureWhy.classic': 'the smallest choice: it draws without a graphics card',
+  'hub.pictureWhy.flux':
+    'fast, and writes legible text; its VAE sits behind the Hugging Face licence gate',
   'err.hub.pictureIncomplete': 'Files are missing for {{1}}. Download the model again in the store.',
   'err.hub.pictureUnknown': 'The store does not know this picture model.',
 }
@@ -5062,7 +5078,12 @@ const zh: Record<keyof typeof de, string> = {
   'hub.downloads': '{{count}} 次下载',
   'hub.likes': '{{count}} 个赞',
   'hub.gated': '需要权限',
-  'hub.needsToken': '该仓库需要 Hugging Face 令牌，而商店还没有用于填写它的输入框。',
+  'hub.needsToken': '该仓库需要权限。请在商店保存 Hugging Face 令牌后再下载。',
+  'hub.tokenLabel': 'Hugging Face 令牌',
+  'hub.tokenHint': '只有需要权限的仓库才需要令牌。它加密保存在这台电脑上，只发送到 huggingface.co。',
+  'hub.tokenSave': '保存令牌',
+  'hub.tokenClear': '移除令牌',
+  'hub.tokenSet': '已保存令牌。',
   'hub.selectRepo': '选择一个仓库以查看其文件。',
   'hub.filesHeading': '{{repo}} 中的文件',
   'hub.noFiles': '该仓库中没有 GGUF 文件。',
@@ -5147,6 +5168,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.role.clip_g': 'CLIP G',
   'hub.role.t5xxl': 'T5',
   'hub.pictureWhy.qwen': '图中可写文字；VAE 在同一仓库，另需一个文本编码器',
+  'hub.pictureWhy.flux': '速度快，能写出清晰的文字；VAE 位于 Hugging Face 的许可限制之后',
   'hub.pictureWhy.sdxl': '一个文件包含全部：UNet、文本编码器和 VAE',
   'hub.pictureWhy.classic': '最小的选择：没有显卡也能绘制',
   'err.hub.pictureIncomplete': '缺少 {{1}} 的文件。请在商店重新下载该模型。',

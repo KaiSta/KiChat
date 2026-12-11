@@ -2552,6 +2552,14 @@ Available tools: {{tool_list}}`,
    */
   const backendKeys = { mistral: true }
 
+  /*
+   * Whether a Hugging Face token is stored, mirroring SecretStatus.hfKeySet. The token
+   * itself never crosses the bridge, so this boolean is the whole state: `?hftoken=1`
+   * starts with one — which is what enables Install on a gated row — and SetHFToken
+   * flips it, exactly as saving one in the window does.
+   */
+  let hfKeySet = new URLSearchParams(location.search).get('hftoken') === '1'
+
   /* --------------------------------------------------------------- streaming */
 
   const timers = new Map()
@@ -3830,6 +3838,7 @@ Available tools: {{tool_list}}`,
       placement: 'unchecked',
       why: 'hub.pictureWhy.qwen',
       installed: false,
+      needsAccess: false,
       files: [
         { role: 'diffusion', repo: 'QuantStack/Qwen-Image-GGUF', path: 'Qwen_Image-Q4_K_M.gguf', name: 'Qwen_Image-Q4_K_M.gguf', size: 13066000000, digest: `sha256:${'1'.repeat(64)}`, targetDir: pictureDir },
         { role: 'vae', repo: 'QuantStack/Qwen-Image-GGUF', path: 'VAE/Qwen_Image-VAE.safetensors', name: 'Qwen_Image-VAE.safetensors', size: 254000000, digest: `sha256:${'2'.repeat(64)}`, targetDir: pictureDir },
@@ -3843,6 +3852,7 @@ Available tools: {{tool_list}}`,
       placement: 'unchecked',
       why: 'hub.pictureWhy.sdxl',
       installed: false,
+      needsAccess: false,
       files: [
         { role: 'checkpoint', repo: 'stabilityai/stable-diffusion-xl-base-1.0', path: 'sd_xl_base_1.0.safetensors', name: 'sd_xl_base_1.0.safetensors', size: 6938000000, digest: `sha256:${'4'.repeat(64)}`, targetDir: pictureDir },
       ],
@@ -3854,8 +3864,26 @@ Available tools: {{tool_list}}`,
       placement: 'unchecked',
       why: 'hub.pictureWhy.classic',
       installed: false,
+      needsAccess: false,
       files: [
         { role: 'checkpoint', repo: 'stable-diffusion-v1-5/stable-diffusion-v1-5', path: 'v1-5-pruned-emaonly.safetensors', name: 'v1-5-pruned-emaonly.safetensors', size: 4265000000, digest: `sha256:${'5'.repeat(64)}`, targetDir: pictureDir },
+      ],
+    },
+    // The gated row: its tree is public and its VAE's `resolve` is not, so the row draws
+    // and its Install waits for a token (`?hftoken=1` supplies one).
+    {
+      id: 'flux-schnell',
+      name: 'FLUX.1-schnell',
+      size: 12359990324,
+      placement: 'unchecked',
+      why: 'hub.pictureWhy.flux',
+      installed: false,
+      needsAccess: true,
+      files: [
+        { role: 'diffusion', repo: 'leejet/FLUX.1-schnell-gguf', path: 'flux1-schnell-q4_k.gguf', name: 'flux1-schnell-q4_k.gguf', size: 6884606880, digest: `sha256:${'6'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'vae', repo: 'black-forest-labs/FLUX.1-schnell', path: 'ae.safetensors', name: 'ae.safetensors', size: 335304388, digest: `sha256:${'7'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'clip_l', repo: 'comfyanonymous/flux_text_encoders', path: 'clip_l.safetensors', name: 'clip_l.safetensors', size: 246144152, digest: `sha256:${'8'.repeat(64)}`, targetDir: pictureDir },
+        { role: 't5xxl', repo: 'comfyanonymous/flux_text_encoders', path: 't5xxl_fp8_e4m3fn.safetensors', name: 't5xxl_fp8_e4m3fn.safetensors', size: 4893934904, digest: `sha256:${'9'.repeat(64)}`, targetDir: pictureDir },
       ],
     },
   ]
@@ -4247,7 +4275,20 @@ Available tools: {{tool_list}}`,
 
     GetSearchStatus: () => Promise.resolve(searchStatus),
     GetSecretStatus: () =>
-      Promise.resolve({ backend: 'file', keyring: false, braveKeySet, backendKeys: copy(backendKeys) }),
+      Promise.resolve({
+        backend: 'file',
+        keyring: false,
+        braveKeySet,
+        backendKeys: copy(backendKeys),
+        hfKeySet,
+      }),
+
+    // The token never crosses the bridge back to the view, so the mock keeps the boolean
+    // the real secret store's presence check answers: saving one enables a gated row.
+    SetHFToken: (token) => {
+      hfKeySet = String(token ?? '').trim() !== ''
+      return Promise.resolve()
+    },
 
     // The managed llama.cpp runtime. Starting is staged over two states because
     // that is the part of the flow worth seeing: "starting" is what a real model
@@ -5300,12 +5341,14 @@ Available tools: {{tool_list}}`,
       const placement = (size) => (free <= 0 ? 'unchecked' : size <= free ? 'fits' : 'cpu')
       const installed = params.get('pictures') === 'installed'
       return Promise.resolve(
-        hubPictureSets.map((set) => ({
-          ...set,
-          placement: placement(set.size),
-          installed: installed || set.installed,
-          files: set.files.map((f) => ({ ...f })),
-        })),
+        hubPictureSets.map((set) => {
+          return {
+            ...set,
+            placement: placement(set.size),
+            installed: installed || set.installed,
+            files: set.files.map((f) => ({ ...f })),
+          }
+        }),
       )
     },
     ApplyHubImageSet: (id) => {

@@ -13,15 +13,14 @@ import (
 	"kichat/internal/hub"
 )
 
-// pictureTestServer serves the tree of every repository the picture table names, with one
-// file per pattern.
+// pictureTrees is the file list of every repository the picture table names, with one file
+// per pattern.
 //
 // The name is the pattern with its wildcards removed, which is a file the pattern matches —
 // so the shelf resolves every row without the network, and the test does not depend on the
 // Hub still holding the file a row names. That is the live test's job
 // (internal/hub/pictures_live_test.go).
-func pictureTestServer(t *testing.T) *httptest.Server {
-	t.Helper()
+func pictureTrees() map[string][]map[string]any {
 	trees := make(map[string][]map[string]any)
 	for _, set := range hub.PictureSets() {
 		for _, part := range set.Parts {
@@ -33,6 +32,13 @@ func pictureTestServer(t *testing.T) *httptest.Server {
 			})
 		}
 	}
+	return trees
+}
+
+// pictureTestServer serves those trees and 404s anything else.
+func pictureTestServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	trees := pictureTrees()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest, ok := strings.CutPrefix(r.URL.Path, "/api/models/")
 		if !ok {
@@ -69,6 +75,16 @@ func pictureApp(t *testing.T) *App {
 	return a
 }
 
+// noConnection makes every Hub call fail the way an unplugged machine's do: the client
+// points at a port nothing listens on, so a read is refused at once instead of waiting for a
+// timeout.
+func noConnection(t *testing.T, a *App) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+}
+
 // installPicture writes every part of every set where an install would put it.
 func installPicture(t *testing.T, a *App) {
 	t.Helper()
@@ -90,7 +106,8 @@ func installPicture(t *testing.T, a *App) {
 }
 
 // TestHubPictureSetsSendsAnEmptyListNotNull is the state a store with every row rotted
-// upstream opens in: `pictures.map(...)` runs the moment an answer arrives.
+// upstream opens in: `pictures.map(...)` runs the moment an answer arrives, so an empty
+// answer is a list and never null.
 func TestHubPictureSetsSendsAnEmptyListNotNull(t *testing.T) {
 	a := hubTestApp(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +125,59 @@ func TestHubPictureSetsSendsAnEmptyListNotNull(t *testing.T) {
 		t.Fatal("sets is a nil slice, which reaches the view as null")
 	}
 	if body := hubJSON(t, sets); body != "[]" {
-		t.Errorf("body = %s, want []", body)
+		t.Errorf("body = %s, want [] when no row resolves", body)
+	}
+}
+
+// TestHubPictureSetsDropsTheRowItCannotResolve is the rule the shelf is read under: one
+// failed tree call costs its own row and nothing else. The rows that resolved keep their
+// parts and their buttons, and the one that did not is left out exactly as a pattern that
+// matches nothing is — a row with no parts is a button that cannot work.
+func TestHubPictureSetsDropsTheRowItCannotResolve(t *testing.T) {
+	a := hubTestApp(t)
+	trees := pictureTrees()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rest, isRepo := strings.CutPrefix(r.URL.Path, "/api/models/")
+		repo, _, isTree := strings.Cut(rest, "/tree/")
+		if !isRepo || !isTree {
+			http.NotFound(w, r)
+			return
+		}
+		// One publisher's repository is unreachable; the other four answer.
+		if strings.HasPrefix(repo, "stable-diffusion-v1-5/") {
+			http.Error(w, "upstream is down", http.StatusBadGateway)
+			return
+		}
+		entries, ok := trees[repo]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(entries)
+	}))
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	sets, err := a.HubPictureSets(0)
+	if err != nil {
+		// The read itself is fine: a row that fails is not the shelf's failure.
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+	if len(sets) != len(hub.PictureSets())-1 {
+		t.Fatalf("rows = %d, want every row but the one whose tree failed", len(sets))
+	}
+	for _, row := range sets {
+		if row.ID == "sd15" {
+			t.Error("the row whose repository answered 502 is still on the shelf")
+		}
+		if len(row.Files) == 0 || row.Size <= 0 {
+			t.Errorf("%s resolved nothing: %+v", row.ID, row)
+		}
+	}
+	// The gated row and the three public ones survived one publisher's outage.
+	if len(sets) > 0 && sets[len(sets)-1].ID == "sd15" {
+		t.Error("the dropped row kept its place in the list")
 	}
 }
 
@@ -160,6 +229,49 @@ func TestHubPictureSetsListsEveryRowWithItsParts(t *testing.T) {
 		if row.Placement != string(hub.PlacementUnchecked) {
 			t.Errorf("%s: placement %q with nothing measured", row.ID, row.Placement)
 		}
+	}
+}
+
+// TestHubPictureSetsMarksTheOneGatedRow: FLUX's VAE is behind a licence gate, so the row
+// resolves from its public tree and the download needs a token. The view disables Install
+// for exactly that row (hub.needsToken), so a click that must 401 is not offered.
+func TestHubPictureSetsMarksTheOneGatedRow(t *testing.T) {
+	a := pictureApp(t)
+
+	sets, err := a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+	found := false
+	for _, row := range sets {
+		if row.ID != "flux-schnell" {
+			if row.NeedsAccess {
+				t.Errorf("%s needs a token, and its files are public", row.ID)
+			}
+			continue
+		}
+		found = true
+		if !row.NeedsAccess {
+			t.Error("the FLUX row does not ask for a token, so the view offers a download that cannot work")
+		}
+		if len(row.Files) != 4 {
+			t.Errorf("files = %d, want the transformer, the VAE and two encoders", len(row.Files))
+		}
+		if row.Size <= 0 {
+			t.Errorf("the gated row did not resolve: size=%d", row.Size)
+		}
+		var vae HubPictureFile
+		for _, file := range row.Files {
+			if file.Role == hub.PictureRoleVAE {
+				vae = file
+			}
+		}
+		if vae.Repo != "black-forest-labs/FLUX.1-schnell" || vae.Name != "ae.safetensors" {
+			t.Errorf("vae = %s/%s, want the gated autoencoder", vae.Repo, vae.Name)
+		}
+	}
+	if !found {
+		t.Fatal("the table has no flux-schnell row")
 	}
 }
 
@@ -378,6 +490,147 @@ func TestHubUninstallPictureLeavesAnotherSetsSettingsAlone(t *testing.T) {
 		got.Images.CLIVAE != applied.Images.CLIVAE ||
 		got.Images.CLILLM != applied.Images.CLILLM {
 		t.Errorf("deleting another set moved the configured one: %+v, want %+v", got.Images, applied.Images)
+	}
+}
+
+// TestHubUninstallPictureWorksWithNoConnection is the reason the record exists. The file
+// names come from the Hub's tree, so without one the only way to a set's files is what the
+// install wrote down; a machine that has the files must be able to remove them.
+func TestHubUninstallPictureWorksWithNoConnection(t *testing.T) {
+	a := pictureApp(t)
+	installPicture(t, a)
+	if _, err := a.ApplyHubImageSet("qwen-image"); err != nil {
+		t.Fatalf("ApplyHubImageSet: %v", err)
+	}
+	// The read while the Hub answers is what writes the record.
+	if _, err := a.HubPictureSets(0); err != nil {
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+
+	noConnection(t, a)
+	sets, err := a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets with no connection: %v", err)
+	}
+	found := false
+	for _, row := range sets {
+		if row.ID != "qwen-image" {
+			continue
+		}
+		found = true
+		if !row.Installed {
+			t.Error("the installed set reads as not installed with no connection")
+		}
+		if len(row.Files) != 3 || row.Size <= 0 {
+			t.Errorf("files = %d, size = %d; want the recorded set", len(row.Files), row.Size)
+		}
+	}
+	if !found {
+		t.Fatal("an installed set is gone from the shelf with no connection")
+	}
+
+	freed, err := a.HubUninstallPicture("qwen-image")
+	if err != nil {
+		t.Fatalf("HubUninstallPicture with no connection: %v", err)
+	}
+	if freed <= 0 {
+		t.Errorf("freed = %d, want the bytes on disk", freed)
+	}
+	got := a.Settings()
+	if got.Images.CLIDiffusionModel != "" || got.Images.CLIVAE != "" || got.Images.CLILLM != "" {
+		t.Errorf("an offline uninstall left the set configured: diffusion=%q vae=%q llm=%q",
+			got.Images.CLIDiffusionModel, got.Images.CLIVAE, got.Images.CLILLM)
+	}
+	qwen, ok := hub.PictureSetByID("qwen-image")
+	if !ok {
+		t.Fatal("the table lost its qwen-image row")
+	}
+	for _, part := range qwen.Parts {
+		target, err := hub.TargetPath(a.hubPictureDir(), part.Repo, strings.ReplaceAll(part.Pattern, "*", ""))
+		if err != nil {
+			t.Fatalf("target: %v", err)
+		}
+		if _, err := os.Stat(target); !os.IsNotExist(err) {
+			t.Errorf("%s survived the uninstall: %v", target, err)
+		}
+	}
+	// The record no longer claims a set whose files are gone, so the row cannot come back.
+	if _, ok := hub.RecordedPicture(a.hubPictureDir(), qwen); ok {
+		t.Error("the deleted set is still in the record")
+	}
+	sets, err = a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets with no connection: %v", err)
+	}
+	for _, row := range sets {
+		if row.ID == "qwen-image" {
+			t.Error("a deleted set is still on the shelf")
+		}
+	}
+}
+
+// TestHubPictureSetsWithNoConnectionDrawsWhatWasRecorded: the record is a copy of the
+// folder, so with no connection a shelf read draws the sets this machine installed and
+// leaves out the rest. Files alone are not enough — the names of the files are what the
+// record keeps — and a recorded set comes back with its parts.
+func TestHubPictureSetsWithNoConnectionDrawsWhatWasRecorded(t *testing.T) {
+	a := hubTestApp(t)
+	srv := pictureTestServer(t)
+	defer srv.Close()
+	server := hub.NewClient(hub.WithBaseURL(srv.URL))
+	a.hubAPI = server
+	installPicture(t, a)
+
+	noConnection(t, a)
+	sets, err := a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets with no connection: %v", err)
+	}
+	if body := hubJSON(t, sets); body != "[]" {
+		t.Errorf("body = %s, want [] before any record exists", body)
+	}
+
+	// One read while the Hub answers writes down what is installed; the next one offline
+	// draws those sets with their parts.
+	a.hubAPI = server
+	if _, err := a.HubPictureSets(0); err != nil {
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+	noConnection(t, a)
+	sets, err = a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets with no connection: %v", err)
+	}
+	if len(sets) != len(hub.PictureSets()) {
+		t.Fatalf("rows = %d, want the recorded sets", len(sets))
+	}
+	for _, row := range sets {
+		if !row.Installed || len(row.Files) == 0 || row.Size <= 0 {
+			t.Errorf("%s: %+v, want the recorded set with its parts", row.ID, row)
+		}
+	}
+}
+
+// TestApplyHubImageSetWorksWithNoConnection: the row that is installed offers Use for
+// drawing offline too, and it must do what the button says rather than fail on a lookup the
+// set can answer from its own files.
+func TestApplyHubImageSetWorksWithNoConnection(t *testing.T) {
+	a := pictureApp(t)
+	installPicture(t, a)
+	if _, err := a.HubPictureSets(0); err != nil {
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+	noConnection(t, a)
+
+	got, err := a.ApplyHubImageSet("sd15")
+	if err != nil {
+		t.Fatalf("ApplyHubImageSet with no connection: %v", err)
+	}
+	if !strings.HasSuffix(got.Images.CLIModel, "v1-5-pruned-emaonly.safetensors") {
+		t.Errorf("cliModel = %q, want the checkpoint the record names", got.Images.CLIModel)
+	}
+	if _, err := os.Stat(got.Images.CLIModel); err != nil {
+		t.Errorf("the applied path is not on disk: %v", err)
 	}
 }
 

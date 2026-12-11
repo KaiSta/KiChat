@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -75,6 +76,11 @@ type PicturePart struct {
 // PictureSet is one curated image model: the files that draw with it, and why it is on the
 // list.
 type PictureSet struct {
+	// Gated marks a set with a file behind a licence gate, so its download needs a Hugging
+	// Face token. The gate is on the file and not on the tree — a gated repository's file
+	// list is public while its `resolve` answers 401 — so the row still resolves, and this
+	// is the fact that tells the shelf the Install button needs a token first.
+	Gated bool
 	// ID is stable and is the root of the row's i18n keys: "qwen-image".
 	ID string
 	// Name is the model's own name. It is not translated: it is what the publisher calls
@@ -110,6 +116,27 @@ var pictureSets = []PictureSet{
 			{Role: PictureRoleLLM, Repo: "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF", Pattern: "*Q4_K_M.gguf"},
 		},
 		Why:   "hub.pictureWhy.qwen",
+		Since: "unreleased",
+	},
+	{
+		// FLUX.1 in its fastest form: 6.88 GB of transformer, the 0.34 GB autoencoder that
+		// lives in the repository the licence gate is on, and the two encoders Flux reads —
+		// a 0.25 GB CLIP-L and a 4.89 GB T5 at fp8 — 12.36 GB installed. Its tree is public
+		// and its `resolve` answers 401 anonymously (measured 11 December 2026), which is
+		// exactly what Gated records: the row resolves, the download needs a token.
+		ID:   "flux-schnell",
+		Name: "FLUX.1-schnell",
+		Parts: []PicturePart{
+			{Role: PictureRoleDiffusion, Repo: "leejet/FLUX.1-schnell-gguf", Pattern: "flux1-schnell-q4_k.gguf"},
+			{Role: PictureRoleVAE, Repo: "black-forest-labs/FLUX.1-schnell", Pattern: "ae.safetensors"},
+			{Role: PictureRoleClipL, Repo: "comfyanonymous/flux_text_encoders", Pattern: "clip_l.safetensors"},
+			// The fp8 encoder and not the `_scaled` one beside it: both match `*t5xxl*fp8*`,
+			// and only a name says which is the 4.89 GB release rather than its 5.16 GB
+			// sibling.
+			{Role: PictureRoleT5XXL, Repo: "comfyanonymous/flux_text_encoders", Pattern: "t5xxl_fp8_e4m3fn.safetensors"},
+		},
+		Gated: true,
+		Why:   "hub.pictureWhy.flux",
 		Since: "unreleased",
 	},
 	{
@@ -308,4 +335,225 @@ func UninstallPicture(root string, pic Picture) (int64, error) {
 		pruneEmpty(filepath.Dir(target), root)
 	}
 	return freed, nil
+}
+
+// --- the record of what an install left -------------------------------------
+
+// pictureRecordFile is where the record lives: a dotfile in the picture root, so a user who
+// opens the folder sees the models rather than the app's bookkeeping.
+const pictureRecordFile = ".picture-sets.json"
+
+// pictureRecordVersion is the record's format. The file outlives the build that wrote it,
+// so a record of a format this build does not know is ignored instead of half-read.
+const pictureRecordVersion = 1
+
+// PictureRecord is what this machine installed, as the picture folder remembers it.
+//
+// It exists for the one case the Hub cannot answer: the file names come from its tree and
+// the table does not store them, so with no connection a set whose files are sitting on the
+// disk would be impossible to delete. The record therefore keeps names only — no sizes and
+// no digests — and every use reads the disk again, so a folder the user edited wins over
+// what was written here.
+//
+// It is a copy of the folder, not a ledger. An install is still read from the disk
+// (PictureInstalled): the record never adds a set to the shelf that is not there.
+type PictureRecord struct {
+	Version int                `json:"version"`
+	Sets    []PictureRecordSet `json:"sets"`
+}
+
+// PictureRecordSet is one installed set: the id the row is named by, and the parts an
+// install wrote, which is what an uninstall has to remove.
+type PictureRecordSet struct {
+	ID    string              `json:"id"`
+	Files []PictureRecordFile `json:"files"`
+}
+
+// PictureRecordFile is one part: the role that decides its settings field, and the
+// repository path that says where it is.
+type PictureRecordFile struct {
+	Role string `json:"role"`
+	Repo string `json:"repo"`
+	Path string `json:"path"`
+}
+
+// RecordedPicture returns the set as this machine installed it, read from the record in
+// root, with every size taken from the disk.
+//
+// ok is false when the record does not name the set, when a part it names is gone from the
+// folder, and when the record cannot be read at all. All three are one answer: there is
+// nothing here to act on, and the disk is the authority on what there is.
+func RecordedPicture(root string, set PictureSet) (Picture, bool) {
+	rec, err := readPictureRecord(root)
+	if err != nil {
+		return Picture{}, false
+	}
+	pic := Picture{PictureSet: set, Files: make([]PictureFile, 0, 2)}
+	for _, entry := range rec.Sets {
+		if entry.ID != set.ID {
+			continue
+		}
+		if len(entry.Files) == 0 {
+			return Picture{}, false
+		}
+		for _, file := range entry.Files {
+			file := PictureFile{Role: file.Role, Repo: file.Repo, Path: file.Path, Name: path.Base(file.Path)}
+			target, err := PicturePath(root, file)
+			if err != nil {
+				return Picture{}, false
+			}
+			info, err := os.Stat(target)
+			if err != nil || info.IsDir() {
+				return Picture{}, false
+			}
+			file.Size = info.Size()
+			pic.Files = append(pic.Files, file)
+			pic.Size += info.Size()
+		}
+		return pic, true
+	}
+	return Picture{}, false
+}
+
+// RememberPicture writes what one installed set consists of into the record in root.
+//
+// It is called while the Hub can still say what the files are — when the shelf reads the set
+// as installed — because that is the only moment the names are known. A set already in the
+// record is replaced, and a record that did not change is not written again: the shelf
+// reads this on every visit.
+func RememberPicture(root string, pic Picture) error {
+	if len(pic.Files) == 0 {
+		return nil
+	}
+	rec, err := readPictureRecord(root)
+	if err != nil {
+		return err
+	}
+	entry := PictureRecordSet{ID: pic.ID, Files: make([]PictureRecordFile, 0, len(pic.Files))}
+	for _, file := range pic.Files {
+		entry.Files = append(entry.Files, PictureRecordFile{Role: file.Role, Repo: file.Repo, Path: file.Path})
+	}
+	for i := range rec.Sets {
+		if rec.Sets[i].ID == pic.ID {
+			rec.Sets[i] = entry
+			return writePictureRecord(root, rec)
+		}
+	}
+	rec.Sets = append(rec.Sets, entry)
+	return writePictureRecord(root, rec)
+}
+
+// ForgetPicture removes one set from the record.
+//
+// It is what a shelf read does for a set the folder no longer holds, so the record never
+// claims a file that is not there. A record without the set, and one that cannot be read,
+// both need nothing removed.
+func ForgetPicture(root, id string) error {
+	rec, err := readPictureRecord(root)
+	if err != nil {
+		return nil
+	}
+	kept := rec.Sets[:0]
+	removed := false
+	for _, entry := range rec.Sets {
+		if entry.ID == id {
+			removed = true
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	if !removed {
+		return nil
+	}
+	rec.Sets = kept
+	return writePictureRecord(root, rec)
+}
+
+// WithRecordedFiles returns pic with every file of recorded that pic does not already name.
+//
+// It is the set an uninstall removes. The Hub says what an install would fetch now; the
+// record says what an install fetched then and the disk still holds — so a publisher who
+// renamed a file leaves the old one in the set, instead of orphaning it in the folder
+// forever.
+func WithRecordedFiles(pic, recorded Picture) Picture {
+	seen := make(map[string]bool, len(pic.Files)+len(recorded.Files))
+	for _, file := range pic.Files {
+		seen[file.Repo+"\x00"+file.Path] = true
+	}
+	out := pic
+	out.Files = append([]PictureFile{}, pic.Files...)
+	for _, file := range recorded.Files {
+		key := file.Repo + "\x00" + file.Path
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out.Files = append(out.Files, file)
+	}
+	return out
+}
+
+// readPictureRecord reads the record in root. An absent record is an empty one, which is
+// the state of a folder before its first install.
+//
+// A record that will not parse is also read as empty: it is a copy of what the folder
+// holds, the folder is still there, and the next read of an installed set writes it again.
+// Failing over a stale marker would turn it into a broken store. A record that cannot be
+// opened for any other reason is an error, because that one will not heal by itself.
+func readPictureRecord(root string) (PictureRecord, error) {
+	empty := PictureRecord{Version: pictureRecordVersion, Sets: []PictureRecordSet{}}
+	body, err := os.ReadFile(filepath.Join(root, pictureRecordFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return empty, nil
+	}
+	if err != nil {
+		return PictureRecord{}, err
+	}
+	var rec PictureRecord
+	if err := json.Unmarshal(body, &rec); err != nil || rec.Version != pictureRecordVersion {
+		return empty, nil
+	}
+	if rec.Sets == nil {
+		rec.Sets = []PictureRecordSet{}
+	}
+	return rec, nil
+}
+
+// writePictureRecord writes the record, unless the file already holds exactly this.
+//
+// Written to a temporary file in the same folder and renamed over the old one, so a crash
+// leaves the previous record rather than half of a new one. That matters because the file
+// is read at exactly the moment a user has no connection and wants a set gone.
+func writePictureRecord(root string, rec PictureRecord) error {
+	body, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		return err
+	}
+	body = append(body, '\n')
+	target := filepath.Join(root, pictureRecordFile)
+	if current, err := os.ReadFile(target); err == nil && string(current) == string(body) {
+		return nil
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(root, ".picture-sets-*.json")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(body); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, target); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
 }

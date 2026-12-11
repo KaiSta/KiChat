@@ -243,8 +243,12 @@ type SecretStatus struct {
 	// ImageKeySet reports whether the image server has a credential stored. The
 	// panel needs it for the same reason it needs BackendKeys: the blob is
 	// sanitised, so a blank field cannot be told apart from a configured one.
-	ImageKeySet bool   `json:"imageKeySet"`
-	Warning     string `json:"warning,omitempty"`
+	ImageKeySet bool `json:"imageKeySet"`
+	// HFKeySet reports whether a Hugging Face token is stored. The store needs it to
+	// tell a gated repository it can now fetch from one it cannot: the token itself
+	// never crosses the bridge, so this boolean is the whole answer.
+	HFKeySet bool   `json:"hfKeySet"`
+	Warning  string `json:"warning,omitempty"`
 }
 
 // GetSecretStatus reports where the Brave key is kept.
@@ -258,6 +262,7 @@ func (a *App) GetSecretStatus() (SecretStatus, error) {
 	}
 	_, status.BraveKeySet = a.secrets.Get("brave")
 	_, status.ImageKeySet = a.secrets.Get(config.ImageAPIKeyName)
+	_, status.HFKeySet = a.secrets.Get(config.HFTokenKeyName)
 	// Every configured entry, switched on or not: an entry that is off is exactly
 	// the one whose key has to stay visible.
 	status.BackendKeys = map[string]bool{}
@@ -354,6 +359,29 @@ func (a *App) SetBraveKey(key string) error {
 	a.settings.Search.BraveAPIKey = key
 	a.settingsMu.Unlock()
 	a.rebuildServices(a.Settings())
+	return nil
+}
+
+// SetHFToken stores the Hugging Face token the model store sends, and gives it to the
+// client the store already holds. An empty value removes it.
+//
+// The token buys a gated repository, a private one and a higher rate limit; nothing
+// public needs it. It is a secret, so it lives in the secret store and never in the
+// settings blob or the bridge, and it is sent only to huggingface.co — the client drops
+// the header on any redirect to another origin (hub.NewClient).
+func (a *App) SetHFToken(token string) error {
+	if err := a.ensure(); err != nil {
+		return err
+	}
+	token = strings.TrimSpace(token)
+	if err := a.secrets.Set(config.HFTokenKeyName, token); err != nil {
+		return err
+	}
+	a.hubMu.Lock()
+	if a.hubAPI != nil {
+		a.hubAPI.SetToken(token)
+	}
+	a.hubMu.Unlock()
 	return nil
 }
 

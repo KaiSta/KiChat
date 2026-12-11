@@ -251,6 +251,152 @@ func TestPicturePlacement(t *testing.T) {
 	}
 }
 
+// TestTheFluxRowNamesTheGatedVAE pins the one row whose download needs a token: the
+// autoencoder that answers 401 anonymously is the file behind the gate, and it is named
+// exactly. A `*vae*` pattern here would also match the repository's `vae/` folder entry and
+// its 0.17 GB sibling, and the licence a user accepted would buy the wrong file.
+func TestTheFluxRowNamesTheGatedVAE(t *testing.T) {
+	set, ok := PictureSetByID("flux-schnell")
+	if !ok {
+		t.Fatal("the table lost its flux-schnell row")
+	}
+	if !set.Gated {
+		t.Error("the FLUX row is not marked gated, so the store offers a download that answers 401")
+	}
+	parts := map[string]PicturePart{}
+	for _, part := range set.Parts {
+		parts[part.Role] = part
+	}
+	vae, ok := parts[PictureRoleVAE]
+	if !ok {
+		t.Fatal("the set has no VAE")
+	}
+	if vae.Repo != "black-forest-labs/FLUX.1-schnell" || vae.Pattern != "ae.safetensors" {
+		t.Errorf("vae = %s %q, want the gated autoencoder by its exact name", vae.Repo, vae.Pattern)
+	}
+	// A Flux pipeline reads two encoders, and both came from the same repository as the
+	// transformers above: naming them is what makes the set draw at all.
+	for _, role := range []string{PictureRoleClipL, PictureRoleT5XXL} {
+		if _, ok := parts[role]; !ok {
+			t.Errorf("the set has no %s encoder", role)
+		}
+	}
+	// Gated is a fact about the files, not a default: every other row is public.
+	for _, other := range PictureSets() {
+		if other.ID != set.ID && other.Gated {
+			t.Errorf("%s is marked gated, and none of its files are behind a licence", other.ID)
+		}
+	}
+}
+
+// TestRecordedPictureNeedsItsFilesAndTakesTheirSizesFromTheDisk is the record's one rule:
+// it names files, and the folder says whether they are there. A record that survived a
+// manual delete must not offer an Uninstall of nothing, and a size the record wrote is
+// worth less than the one the disk reports.
+func TestRecordedPictureNeedsItsFilesAndTakesTheirSizesFromTheDisk(t *testing.T) {
+	root := t.TempDir()
+	set := PictureSet{ID: "test-set", Name: "Test"}
+	pic := Picture{
+		PictureSet: set,
+		Files: []PictureFile{
+			{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: "model.safetensors", Size: 999},
+		},
+	}
+	if _, ok := RecordedPicture(root, set); ok {
+		t.Fatal("an empty folder has a set to record")
+	}
+	if err := RememberPicture(root, pic); err != nil {
+		t.Fatalf("RememberPicture: %v", err)
+	}
+	if _, ok := RecordedPicture(root, set); ok {
+		t.Fatal("the record claims a set whose file is not on disk")
+	}
+	writeFile(t, root, pic.Files[0])
+
+	got, ok := RecordedPicture(root, set)
+	if !ok {
+		t.Fatal("a set that is on disk does not read from the record")
+	}
+	if len(got.Files) != 1 {
+		t.Fatalf("files = %d, want 1", len(got.Files))
+	}
+	file := got.Files[0]
+	if file.Role != PictureRoleCheckpoint || file.Name != "model.safetensors" || file.Path != "model.safetensors" {
+		t.Errorf("file = %+v, want the recorded part with its name from its path", file)
+	}
+	// The record wrote 999; the file is 7 bytes of "weights".
+	if file.Size != int64(len("weights")) || got.Size != int64(len("weights")) {
+		t.Errorf("size = %d, set size = %d; want the figures on disk", file.Size, got.Size)
+	}
+	// The table's name and reason come with it, because the row still shows them.
+	if got.Name != "Test" {
+		t.Errorf("name = %q, want the table's", got.Name)
+	}
+	if err := ForgetPicture(root, "test-set"); err != nil {
+		t.Fatalf("ForgetPicture: %v", err)
+	}
+	if _, ok := RecordedPicture(root, set); ok {
+		t.Error("the set survived being forgotten")
+	}
+}
+
+// TestRememberPictureKeepsTheOtherSets: the record holds every installed set, so writing one
+// again must not take the others with it — the second visit to the shelf must not make the
+// first set un-uninstallable.
+func TestRememberPictureKeepsTheOtherSets(t *testing.T) {
+	root := t.TempDir()
+	sets := []PictureSet{{ID: "first", Name: "First"}, {ID: "second", Name: "Second"}}
+	for _, set := range sets {
+		pic := Picture{PictureSet: set, Files: []PictureFile{
+			{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: set.ID + ".safetensors"},
+		}}
+		writeFile(t, root, pic.Files[0])
+		if err := RememberPicture(root, pic); err != nil {
+			t.Fatalf("RememberPicture(%s): %v", set.ID, err)
+		}
+		// A second read of the shelf writes the same set again.
+		if err := RememberPicture(root, pic); err != nil {
+			t.Fatalf("RememberPicture(%s) again: %v", set.ID, err)
+		}
+	}
+	rec, err := readPictureRecord(root)
+	if err != nil {
+		t.Fatalf("readPictureRecord: %v", err)
+	}
+	if len(rec.Sets) != 2 {
+		t.Fatalf("recorded sets = %d, want 2: one set's write took the other's", len(rec.Sets))
+	}
+	for _, set := range sets {
+		if _, ok := RecordedPicture(root, set); !ok {
+			t.Errorf("%s is not in the record", set.ID)
+		}
+	}
+}
+
+// TestWithRecordedFilesKeepsBothVersions pins the case a publisher's rename creates: the Hub
+// names a file that is not here, the folder holds the one that was installed, and the set to
+// delete is both — otherwise the old multi-gigabyte file is orphaned forever.
+func TestWithRecordedFilesKeepsBothVersions(t *testing.T) {
+	resolved := Picture{Files: []PictureFile{
+		{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: "new.safetensors"},
+	}}
+	recorded := Picture{Files: []PictureFile{
+		{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: "old.safetensors"},
+		{Role: PictureRoleVAE, Repo: "org/repo", Path: "new.safetensors"},
+	}}
+	got := WithRecordedFiles(resolved, recorded)
+	if len(got.Files) != 2 {
+		t.Fatalf("files = %d (%+v), want the new file once and the old one beside it", len(got.Files), got.Files)
+	}
+	if got.Files[0].Path != "new.safetensors" || got.Files[1].Path != "old.safetensors" {
+		t.Errorf("files = %+v, want the Hub's file first and the recorded one after", got.Files)
+	}
+	// The Hub's own picture is not changed behind the caller's back.
+	if len(resolved.Files) != 1 {
+		t.Errorf("the argument was written to: %d files", len(resolved.Files))
+	}
+}
+
 // writeFile puts a part where an install would, with bytes so its size is not zero.
 func writeFile(t *testing.T, root string, file PictureFile) {
 	t.Helper()

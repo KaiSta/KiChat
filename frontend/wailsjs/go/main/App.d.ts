@@ -234,6 +234,8 @@ export function SetBraveKey(arg1:string):Promise<void>;
 
 export function SetDatabasePassphrase(arg1:string):Promise<void>;
 
+export function SetHFToken(arg1:string):Promise<void>;
+
 export function SetManagedModel(arg1:string,arg2:config.ManagedModel):Promise<void>;
 
 export function SetModelOverride(arg1:string,arg2:string,arg3:llm.ModelOverride):Promise<void>;

@@ -37,7 +37,18 @@ const placementKeys: Record<string, MessageKey> = {
  * click, and the queue is per file, so pausing one shard of a set is the same gesture as
  * pausing a chat model.
  */
-export function StorePictures({ onInstalled }: { onInstalled: () => Promise<void> }) {
+export function StorePictures({
+  onInstalled,
+  tokenSet,
+}: {
+  onInstalled: () => Promise<void>
+  /**
+   * Whether a Hugging Face token is stored, owned by the store header beside this shelf:
+   * one read, one answer, and a row that needs a token follows it. A set does not read
+   * the secret store itself, because two reads would disagree the first time either changed.
+   */
+  tokenSet: boolean
+}) {
   const t = useStore((s) => s.t)
   const pending = useStore((s) => s.hubPending)
 
@@ -225,7 +236,10 @@ export function StorePictures({ onInstalled }: { onInstalled: () => Promise<void
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={rowBusy !== ''}
+                    // A part behind a licence gate needs the token the header holds: the
+                    // row resolves without one, and the download does not.
+                    disabled={rowBusy !== '' || (set.needsAccess && !tokenSet)}
+                    title={set.needsAccess && !tokenSet ? t('hub.needsToken') : undefined}
                     onClick={() => void install(set)}
                   >
                     {t('hub.install')}

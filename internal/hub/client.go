@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,6 +56,10 @@ const (
 // Client is the Hub API as this app uses it.
 type Client struct {
 	baseURL string
+	// mu guards token, which changes while the client is in use: the store's shelf and
+	// its download queue share one client, and a token saved in the window has to reach
+	// both without a second client.
+	mu      sync.RWMutex
 	token   string
 	http    *http.Client
 	timeout time.Duration
@@ -74,6 +79,18 @@ func WithBaseURL(base string) Option {
 // repository is what it buys, along with a higher rate limit.
 func WithToken(token string) Option {
 	return func(c *Client) { c.token = strings.TrimSpace(token) }
+}
+
+// SetToken replaces the token of a client that is already in use, and an empty string
+// removes it.
+//
+// Replacing it in place rather than building a second client is what keeps a token from
+// reaching only half the store: the download queue holds this pointer, so a new client
+// would leave every pending download without the token that was just saved.
+func (c *Client) SetToken(token string) {
+	c.mu.Lock()
+	c.token = strings.TrimSpace(token)
+	c.mu.Unlock()
 }
 
 // WithHTTPClient replaces the HTTP client, and with it the redirect policy below.
@@ -404,8 +421,11 @@ func (c *Client) get(ctx context.Context, rawURL string) (*http.Response, error)
 // pressing the button again is a better signal than a machine doing it.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
 	req.Header.Set("User-Agent", userAgent)
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
+	c.mu.RLock()
+	token := c.token
+	c.mu.RUnlock()
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
