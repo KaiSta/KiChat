@@ -2319,6 +2319,7 @@ export namespace main {
 	    total: number;
 	    error: string;
 	    unsupported: string;
+	    releasePage: string;
 	    size: number;
 	    version: string;
 	    build: string;
@@ -2339,6 +2340,7 @@ export namespace main {
 	        this.total = source["total"];
 	        this.error = source["error"];
 	        this.unsupported = source["unsupported"];
+	        this.releasePage = source["releasePage"];
 	        this.size = source["size"];
 	        this.version = source["version"];
 	        this.build = source["build"];

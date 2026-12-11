@@ -332,6 +332,17 @@ export function StorePictures({
                   {t('hub.sdEngine.unsupported', { platform: engine.unsupported })}
                 </p>
               )}
+              {/* The sentence above names the way out, and this is it: a platform this app has
+                  no archive for still has the release page. */}
+              {engine.unsupported !== '' && engine.releasePage !== '' && (
+                <button
+                  type="button"
+                  className="btn btn-sm mt-1"
+                  onClick={() => void App.OpenExternal(engine.releasePage)}
+                >
+                  {t('settings.images.cliBuildOpen')}
+                </button>
+              )}
               {engine.error !== '' && <p className="mt-1 text-[11px]">{engine.error}</p>}
               {installOffered && engine.installed && (
                 <p className="faint mt-1 text-[11px]">
