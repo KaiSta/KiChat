@@ -29,6 +29,9 @@ type SDInstall struct {
 	// Unsupported is this machine's platform when there is no archive for it, empty when
 	// there is one. The sentence that explains it is the window's.
 	Unsupported string `json:"unsupported"`
+	// ReleasePage is where every archive lives. It is handed over rather than written into
+	// the window, so the card can offer a way out on a platform it cannot serve.
+	ReleasePage string `json:"releasePage"`
 	// Size and Version describe the archive the button would fetch.
 	Size    int64  `json:"size"`
 	Version string `json:"version"`
@@ -59,7 +62,7 @@ func (a *App) GetSDInstall() (SDInstall, error) {
 	if err := a.ensure(); err != nil {
 		return SDInstall{}, err
 	}
-	status := SDInstall{}
+	status := SDInstall{ReleasePage: images.ReleasePage}
 	build, err := a.sdBuildFor(goruntime.GOOS, goruntime.GOARCH)
 	switch {
 	case err == nil:
