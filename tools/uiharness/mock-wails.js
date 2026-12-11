@@ -888,17 +888,28 @@ Available tools: {{tool_list}}`,
     size: upscalerNoArchive ? 0 : 46931474,
     version: '20220424',
   }
-  // The picture shelf's engine row: `?sdengine=installed` is what a finished download
-  // leaves, and `?sdengine=noarchive` is a platform upstream publishes no Vulkan build
-  // for — the two answers the card tells apart.
+  // The picture shelf's engine row. The card prints only what the folder says, so the four
+  // states it can be in are four readings: `installed` is what a finished download leaves,
+  // `nobackend` is a folder whose libraries name no backend, `hand` is a user's unzip whose
+  // name says no build, and `unread` names neither. `noarchive` is a platform upstream
+  // publishes no Vulkan build for.
   const sdEngineParam = search.get('sdengine') ?? ''
+  const sdReadings = {
+    installed: { installed: true, build: 'master-1226-8dfbec8', backend: 'vulkan' },
+    nobackend: { installed: true, build: 'master-1226-8dfbec8', backend: '' },
+    hand: { installed: true, build: '', backend: 'vulkan' },
+    unread: { installed: true, build: '', backend: '' },
+  }
   let sdInstall = {
     busy: false,
     done: 0,
     total: 45942879,
     error: '',
     unsupported: sdEngineParam === 'noarchive' ? 'darwin/arm64' : '',
-    installed: sdEngineParam === 'installed',
+    installed: false,
+    build: '',
+    backend: '',
+    ...(sdReadings[sdEngineParam] ?? {}),
   }
   // `&upscalehold=1` is the run that has to be stopped: minutes on a small card, a row with
   // no counter in it, and a Stop that is the only control on offer.
@@ -5152,6 +5163,7 @@ Available tools: {{tool_list}}`,
     GetSDInstall: () =>
       Promise.resolve({
         busy: sdInstall.busy,
+        build: sdInstall.build,
         done: sdInstall.done,
         total: sdInstall.total,
         error: sdInstall.error,
@@ -5160,7 +5172,7 @@ Available tools: {{tool_list}}`,
         version: 'master-1226-8dfbec8',
         installed: sdInstall.installed,
         folder: sdInstall.installed ? '/home/kai/.local/share/kichat/sd/master-1226-8dfbec8-vulkan' : '',
-        accelerator: sdInstall.installed ? 'vulkan' : '',
+        accelerator: sdInstall.backend,
       }),
     InstallSD: () => {
       if (sdInstall.unsupported) {
@@ -5175,7 +5187,14 @@ Available tools: {{tool_list}}`,
           return
         }
         clearInterval(timer)
-        sdInstall = { ...sdInstall, busy: false, done: sdInstall.total, installed: true }
+        sdInstall = {
+          ...sdInstall,
+          busy: false,
+          done: sdInstall.total,
+          installed: true,
+          build: 'master-1226-8dfbec8',
+          backend: 'vulkan',
+        }
         // The real install writes the unpacked folder into the saved settings (STORE.md
         // §7.5), and the shelf adopts them: the panel's Program folder is where that shows.
         settings.images.cliFolder = '/home/mock/.config/kichat/sd/master-1226-8dfbec8-vulkan'

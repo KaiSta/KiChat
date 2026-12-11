@@ -3,6 +3,7 @@ package images
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"kichat/internal/uimsg"
 )
@@ -90,6 +91,62 @@ func SDRuntimeBuildFor(goos, goarch string) (SDRuntimeBuild, error) {
 		return SDRuntimeBuild{}, fmt.Errorf("%w (%s/%s)", ErrSDNoArchive, goos, goarch)
 	}
 	return build, nil
+}
+
+// BuildTokenOf reads the release token out of a folder's own name, or answers empty when
+// the name does not carry one.
+//
+// The folder is the only thing left by an install that says which build it is: the shared
+// libraries say which backend (AcceleratorOf), and nothing inside them says the commit.
+// Both names the project publishes carry it in the same place — this app names its own
+// install `<tag>-<accelerator>` (`master-1226-8dfbec8-vulkan`), and an archive unzipped by
+// hand keeps its wrapper directory
+// (`sd-master-8dfbec8-bin-Linux-Ubuntu-24.04-x86_64-vulkan`), whose token is the short
+// commit the tag ends with.
+//
+// It is a reading and not a guess: a folder called `sd` says nothing, and answers empty,
+// which is why the card has a sentence for a folder that does not name its build.
+func BuildTokenOf(dir string) string {
+	fields := strings.Split(filepath.Base(filepath.Clean(dir)), "-")
+	for i, field := range fields {
+		if field != "master" {
+			continue
+		}
+		end := i + 1
+		for end < len(fields) && (isBuildNumber(fields[end]) || isCommitToken(fields[end])) {
+			end++
+		}
+		if end > i+1 {
+			return strings.Join(fields[i:end], "-")
+		}
+	}
+	return ""
+}
+
+func isBuildNumber(field string) bool {
+	if field == "" {
+		return false
+	}
+	for _, r := range field {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// isCommitToken is the short sha the release's asset names carry: hex, and long enough that
+// a word in a folder's name does not pass for one.
+func isCommitToken(field string) bool {
+	if len(field) < 7 || len(field) > 40 {
+		return false
+	}
+	for _, r := range strings.ToLower(field) {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // VerifySDRuntimeInstall checks that an unpacked archive really holds the two programs

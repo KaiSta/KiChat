@@ -2321,6 +2321,7 @@ export namespace main {
 	    unsupported: string;
 	    size: number;
 	    version: string;
+	    build: string;
 	    installed: boolean;
 	    folder: string;
 	    accelerator: string;
@@ -2338,6 +2339,7 @@ export namespace main {
 	        this.unsupported = source["unsupported"];
 	        this.size = source["size"];
 	        this.version = source["version"];
+	        this.build = source["build"];
 	        this.installed = source["installed"];
 	        this.folder = source["folder"];
 	        this.accelerator = source["accelerator"];

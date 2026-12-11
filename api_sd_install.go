@@ -29,6 +29,11 @@ type SDInstall struct {
 	// Size and Version describe the archive the button would fetch.
 	Size    int64  `json:"size"`
 	Version string `json:"version"`
+	// Build is the build the installed folder says it is, read from its own name, and empty
+	// when the name says nothing. It is deliberately not Version: a hand download of a later
+	// release sits in a folder named after *that* release, and printing the pinned one over
+	// it would be a claim the folder does not support (images.BuildTokenOf).
+	Build string `json:"build"`
 	// Installed, Folder and Accelerator describe what the settings point at now: whether
 	// a program is found there, which folder that is, and which build its own libraries
 	// say it is. A hand download reads the same way, which is why this is asked of the
@@ -65,6 +70,7 @@ func (a *App) GetSDInstall() (SDInstall, error) {
 		if _, err := images.FindProgram(folder, lang); err == nil {
 			status.Installed = true
 			status.Accelerator = images.AcceleratorOf(folder)
+			status.Build = images.BuildTokenOf(folder)
 		}
 	}
 	a.sdMu.Lock()

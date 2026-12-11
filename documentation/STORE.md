@@ -611,6 +611,18 @@ would be answering a question nobody asked. What the card does claim is the buil
 unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
 landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
 
+**Neither reading is filled in when the folder is silent.** The card has a sentence for each
+of the four states the readings can be in — build and backend, build only, backend only,
+neither — because "CPU" used to stand in for a missing backend, which is a claim about the
+processor that a folder whose libraries name nothing does not make.
+
+**The version it prints is read from the folder, not from the table.** `images.BuildTokenOf`
+takes the release token out of the installed folder's own name — this app's
+`<tag>-<accelerator>`, or the wrapper directory an unzipped archive keeps — so a hand download
+of a later release is printed as that release, and a folder whose name says nothing gets a
+sentence that claims only the backend. `Version` still describes the archive the button would
+fetch; the card prints `Build`.
+
 **FLUX 3 is the row that draws from a caption.** Its checkpoint was trained on full scene
 descriptions, so `internal/images` gives it a profile with a caption default (`IMAGES.md`
 §9): the chat model that is already loaded writes that caption on the request of the draw

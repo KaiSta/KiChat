@@ -49,6 +49,28 @@ func TestThePinnedSDBuildsAreComplete(t *testing.T) {
 	}
 }
 
+// TestTheBuildIsReadFromTheFoldersOwnName: the folder is the only thing left by an install
+// that names the build, and both names the project publishes carry it — this app's
+// `<tag>-<accelerator>`, and the wrapper directory an unzipped archive keeps. A name that
+// carries none answers empty rather than borrowing the pinned one.
+func TestTheBuildIsReadFromTheFoldersOwnName(t *testing.T) {
+	cases := map[string]string{
+		"master-1226-8dfbec8-vulkan":                                        "master-1226-8dfbec8",
+		"/home/u/.config/kichat/sd/master-1226-8dfbec8-vulkan":              "master-1226-8dfbec8",
+		"/home/u/sd/sd-master-8dfbec8-bin-Linux-Ubuntu-24.04-x86_64-vulkan": "master-8dfbec8",
+		"sd-master-1377-0a1b2c3-bin-win-vulkan-x64":                         "master-1377-0a1b2c3",
+		"sd":                       "",
+		"manual-build-vulkan":      "",
+		"master-vulkan":            "",
+		"/home/u/Downloads/sd1234": "",
+	}
+	for dir, want := range cases {
+		if got := BuildTokenOf(dir); got != want {
+			t.Errorf("BuildTokenOf(%q) = %q, want %q", dir, got, want)
+		}
+	}
+}
+
 // TestPlatformsWithNoVulkanArchiveAreNamed: macOS publishes a Metal build and no Vulkan
 // one, so a Mac has to be told where to get its own archive rather than offered tens of
 // megabytes that cannot load.

@@ -36,6 +36,19 @@ function fileKey(file: { repo: string; path: string }): string {
 }
 
 /**
+ * Which sentence the installed card may print. The folder is the only source of both
+ * readings, so one it does not give is left out rather than filled in: a folder whose
+ * libraries name no backend used to be printed as "CPU", which is a claim about the
+ * processor that the folder does not make.
+ */
+function engineSentence(engine: { build: string; accelerator: string }): MessageKey {
+  if (engine.build !== '' && engine.accelerator !== '') return 'hub.sdEngine.installed'
+  if (engine.build !== '') return 'hub.sdEngine.installedNoBackend'
+  if (engine.accelerator !== '') return 'hub.sdEngine.installedUnnamed'
+  return 'hub.sdEngine.installedUnread'
+}
+
+/**
  * The picture shelf of the model store (documentation/STORE.md §7.5): curated image sets,
  * each a diffusion model with the VAE and text encoder it needs.
  *
@@ -258,9 +271,9 @@ export function StorePictures({
               <p className="text-[12px] font-medium">{t('hub.sdEngine.title')}</p>
               <p className="faint mt-1 text-[11px]">
                 {engine.installed
-                  ? t('hub.sdEngine.installed', {
-                      version: engine.version,
-                      accelerator: engine.accelerator || 'CPU',
+                  ? t(engineSentence(engine), {
+                      build: engine.build,
+                      accelerator: engine.accelerator,
                     })
                   : t('hub.sdEngine.why')}
               </p>
