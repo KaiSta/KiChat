@@ -204,11 +204,13 @@ func (a *App) RemoveOldSDInstalls() (int64, error) {
 // bound method blocks the window that called it. GetSDInstall reports the progress and
 // the outcome.
 //
-// The kind is changed only where it can draw at once, and the one-shot CLI is that kind:
-// the managed server waits for a Start this call does not press (StartWithApp is opt-in),
-// so naming it would fail the next picture. A local kind already chosen keeps its own — a
-// running sd-server holds a loaded model — and a set with no local model keeps what it had,
-// because there is nothing for either kind to draw.
+// The kind moves to the one-shot CLI wherever it can draw: sd-cli runs the model per
+// picture, so the next request uses the build just unpacked and nothing has to be started.
+// The managed server is not chosen here, because it waits for a Start this call does not
+// press (StartWithApp is opt-in) and naming it would fail the next picture. A set that
+// names no local model keeps its kind — there is nothing for the new program to draw — and
+// a server started before the install keeps its process, stopped from the Images panel's
+// own row.
 func (a *App) InstallSD() error {
 	if err := a.ensure(); err != nil {
 		return err
@@ -265,10 +267,9 @@ func (a *App) installSD(build images.SDRuntimeBuild) {
 
 	a.settingsMu.Lock()
 	a.settings.Images.CLIFolder = folder
-	// Why this switch and not "Use for drawing"'s server choice is in InstallSD's comment.
+	// Why the CLI and not "Use for drawing"'s server choice is in InstallSD's comment.
 	img := &a.settings.Images
-	if !config.IsImageCLI(img.Kind) && !config.IsImageSD(img.Kind) &&
-		(img.CLIModel != "" || img.CLIDiffusionModel != "") {
+	if img.CLIModel != "" || img.CLIDiffusionModel != "" {
 		img.Kind = config.ImageKindCLI
 		img.Enabled = true
 	}
