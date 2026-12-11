@@ -5182,6 +5182,7 @@ Available tools: {{tool_list}}`,
         accelerator: sdInstall.backend,
         staleFolders: sdInstall.staleFolders,
         staleBytes: sdInstall.staleBytes,
+        releasePage: 'https://github.com/leejet/stable-diffusion.cpp/releases/latest',
       }),
     InstallSD: () => {
       if (sdInstall.unsupported) {
@@ -5207,6 +5208,34 @@ Available tools: {{tool_list}}`,
         // The real install writes the unpacked folder into the saved settings (STORE.md
         // §7.5), and the shelf adopts them: the panel's Program folder is where that shows.
         settings.images.cliFolder = '/home/mock/.config/kichat/sd/master-1226-8dfbec8-vulkan'
+      }, 400)
+      return Promise.resolve()
+    },
+    // The same four ticks for the newer release the card reported. The reading below then
+    // stops calling that tag newer, which is what the real comparison does once it is the
+    // build in use.
+    InstallSDLatest: () => {
+      if (sdInstall.unsupported) {
+        return Promise.reject(new Error(sdInstall.unsupported))
+      }
+      sdInstall = { ...sdInstall, busy: true, done: 0, error: '' }
+      let step = 0
+      const timer = setInterval(() => {
+        step += 1
+        if (step < 4) {
+          sdInstall = { ...sdInstall, done: (sdInstall.total * step) / 4 }
+          return
+        }
+        clearInterval(timer)
+        sdInstall = {
+          ...sdInstall,
+          busy: false,
+          done: sdInstall.total,
+          installed: true,
+          build: 'master-1300-0a1b2c3',
+          backend: 'vulkan',
+        }
+        settings.images.cliFolder = '/home/mock/.config/kichat/sd/master-1300-0a1b2c3-vulkan'
       }, 400)
       return Promise.resolve()
     },
@@ -5510,7 +5539,7 @@ Available tools: {{tool_list}}`,
       if (new URLSearchParams(location.search).get('sdcheck') === 'fail') {
         return Promise.resolve({ newer: false, latest: '', error: 'update.releaseQuery: dial tcp: network is unreachable' })
       }
-      if (sdEngineParam === 'newer') {
+      if (sdEngineParam === 'newer' && sdInstall.build !== 'master-1300-0a1b2c3') {
         return Promise.resolve({ newer: true, latest: 'master-1300-0a1b2c3', error: '' })
       }
       return Promise.resolve({ newer: false, latest: 'master-1226-8dfbec8', error: '' })

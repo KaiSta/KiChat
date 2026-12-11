@@ -246,6 +246,10 @@ export function InstallSD() {
   return window['go']['main']['App']['InstallSD']();
 }
 
+export function InstallSDLatest() {
+  return window['go']['main']['App']['InstallSDLatest']();
+}
+
 export function InstallUpscaler() {
   return window['go']['main']['App']['InstallUpscaler']();
 }
