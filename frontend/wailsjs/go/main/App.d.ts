@@ -134,6 +134,8 @@ export function InstallManagedModelBuild(arg1:string):Promise<void>;
 
 export function InstallSD():Promise<void>;
 
+export function InstallSDLatest():Promise<void>;
+
 export function InstallUpscaler():Promise<void>;
 
 export function ListChats(arg1:boolean):Promise<Array<store.Chat>>;

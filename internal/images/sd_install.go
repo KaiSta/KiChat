@@ -88,6 +88,69 @@ var sdRuntimeBuilds = map[string]SDRuntimeBuild{
 	},
 }
 
+// SDReleaseAsset is one file a release lists, in the words the installer needs.
+type SDReleaseAsset struct {
+	Name   string
+	URL    string
+	Size   int64
+	Digest string
+}
+
+// sdReleaseMatches is what a platform's Vulkan archive is called in any release: the two
+// parts of the name that do not change between builds. The pinned table names one whole
+// file, but a later release changes its commit, its Ubuntu suite and sometimes its
+// spelling, so the choice is made on the platform word and the tail alone.
+var sdReleaseMatches = map[string][]string{
+	"linux/amd64":   {"linux", "x86_64-vulkan.zip"},
+	"windows/amd64": {"win", "vulkan-x64.zip"},
+}
+
+// ErrSDNoDigest marks a release file the app will not download. GitHub publishes a sha256
+// for every asset, and that digest is the only proof the bytes are the ones it listed — the
+// same check the pinned table exists for.
+var ErrSDNoDigest = uimsg.Detailf("images.noSDReleaseDigest",
+	"the release lists this file without a digest; download it by hand and choose its folder in Settings")
+
+// SDRuntimeReleaseBuild answers the Vulkan archive of one release for one platform.
+//
+// It is the pinned table's counterpart for a release this app did not pin: the tag, the
+// file, its size and its digest all come from the release's own document, so a newer build
+// is installed with the same verification as the one in the table. A file listed without a
+// digest is refused rather than downloaded unverified, and a platform with no matching file
+// answers ErrSDNoArchive, which is also every platform the pinned table has no row for.
+func SDRuntimeReleaseBuild(tag, goos, goarch string, assets []SDReleaseAsset) (SDRuntimeBuild, error) {
+	parts, ok := sdReleaseMatches[goos+"/"+goarch]
+	if !ok || strings.TrimSpace(tag) == "" {
+		return SDRuntimeBuild{}, fmt.Errorf("%w (%s/%s)", ErrSDNoArchive, goos, goarch)
+	}
+	for _, asset := range assets {
+		name := strings.ToLower(asset.Name)
+		matched := true
+		for _, part := range parts {
+			if !strings.Contains(name, part) {
+				matched = false
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if strings.TrimSpace(asset.Digest) == "" || strings.TrimSpace(asset.URL) == "" {
+			return SDRuntimeBuild{}, fmt.Errorf("%w: %s", ErrSDNoDigest, asset.Name)
+		}
+		return SDRuntimeBuild{
+			Version:     tag,
+			Name:        asset.Name,
+			URL:         asset.URL,
+			Size:        asset.Size,
+			Digest:      asset.Digest,
+			Binary:      SDProgram,
+			Accelerator: AcceleratorVulkan,
+		}, nil
+	}
+	return SDRuntimeBuild{}, fmt.Errorf("%w (%s/%s)", ErrSDNoArchive, goos, goarch)
+}
+
 // ErrSDNoArchive marks a platform with no Vulkan archive to download. The remedy is the
 // release page and a folder, which is what locate.go already describes.
 var ErrSDNoArchive = uimsg.Detailf("images.noSDRuntimeArchive",

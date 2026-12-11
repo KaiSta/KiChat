@@ -34,6 +34,15 @@ const LatestURL = "https://api.github.com/repos/" + Repo + "/releases/latest"
 // userAgent names this app to GitHub, which refuses a request that has none.
 const userAgent = "kichat-update-check"
 
+// Asset is one downloadable file a release lists. Digest is GitHub's own `sha256:…`,
+// which is empty on a file uploaded before that field existed.
+type Asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+}
+
 // Release is the part of a published release this app has any use for.
 type Release struct {
 	Tag string `json:"tag_name"`
@@ -43,6 +52,9 @@ type Release struct {
 	// page. It may be empty; GitHub permits a release with no notes.
 	Body      string `json:"body"`
 	Published string `json:"published_at"`
+	// Assets are the files the release published. They are read for the stable-diffusion.cpp
+	// download, which picks its archive by name and verifies it against the digest here.
+	Assets []Asset `json:"assets"`
 }
 
 // Latest reads the newest published release from endpoint, or from LatestURL when

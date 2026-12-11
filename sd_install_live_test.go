@@ -26,12 +26,18 @@ func TestLiveSDReleaseIsWhatTheCardComparesAgainst(t *testing.T) {
 	if os.Getenv("KICHAT_LIVE") != "1" {
 		t.Skip("set KICHAT_LIVE=1 to ask GitHub for the newest release")
 	}
-	tag, err := defaultSDReleaseLookup(t.Context())
+	release, err := defaultSDReleaseLookup(t.Context())
 	if err != nil {
 		t.Fatalf("the newest release could not be read: %v", err)
 	}
+	tag := release.Tag
 	if !strings.HasPrefix(tag, "master-") {
 		t.Fatalf("tag = %q, want a master-<build>-<sha> tag", tag)
+	}
+	// And the release has to list the file the install would fetch, with the digest it
+	// verifies it against: a document that omits either is a button that cannot work.
+	if _, err := images.SDRuntimeReleaseBuild(tag, "linux", "amd64", sdReleaseAssets(release)); err != nil {
+		t.Errorf("the newest release cannot be installed on linux/amd64: %v", err)
 	}
 	// The comparison has to be able to order the tag it just read, or the card can never say
 	// there is a newer build than the pinned one — the whole point of the line.

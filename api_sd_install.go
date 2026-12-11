@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"time"
 
 	"kichat/internal/config"
@@ -32,6 +33,10 @@ type SDInstall struct {
 	// ReleasePage is where every archive lives. It is handed over rather than written into
 	// the window, so the card can offer a way out on a platform it cannot serve.
 	ReleasePage string `json:"releasePage"`
+	// OlderPinned is true when the folder in use names a later build than the pinned table —
+	// what a newer release installed from this card leaves behind. The table's own build is
+	// then not offered back over it.
+	OlderPinned bool `json:"olderPinned"`
 	// Size and Version describe the archive the button would fetch.
 	Size    int64  `json:"size"`
 	Version string `json:"version"`
@@ -84,6 +89,7 @@ func (a *App) GetSDInstall() (SDInstall, error) {
 			status.Installed = true
 			status.Accelerator = images.AcceleratorOf(folder)
 			status.Build = images.BuildTokenOf(folder)
+			status.OlderPinned = images.ReleaseNewer(build.Version, status.Build)
 		}
 	}
 	a.sdMu.Lock()
@@ -116,13 +122,13 @@ type SDRelease struct {
 // both often enough to be current and cheap enough to forget about.
 const sdReleaseCheckInterval = time.Hour
 
-// CheckSDRelease asks GitHub for the newest release and compares it with the pinned build.
+// CheckSDRelease asks GitHub for the newest release and compares it with the build in use.
 //
-// Nothing is downloaded: the answer is the tag in one JSON document, and the card only says
-// there is a newer one — installing it stays the hand install of IMAGES.md §2. A failed
-// lookup is reported in the reading rather than as an error, because it is a line on a card
-// and not a failure of the call, and a check that was answered once is not repeated for an
-// hour so that opening the store often cannot spend the rate limit.
+// Nothing is downloaded here: the answer is one JSON document, and the document itself is
+// kept so InstallSDLatest installs exactly what the card named. A failed lookup is reported
+// in the reading rather than as an error, because it is a line on a card and not a failure
+// of the call, and a check that was answered once is not repeated for an hour so that
+// opening the store often cannot spend the rate limit.
 func (a *App) CheckSDRelease() (SDRelease, error) {
 	if err := a.ensure(); err != nil {
 		return SDRelease{}, err
@@ -145,28 +151,38 @@ func (a *App) CheckSDRelease() (SDRelease, error) {
 		lookup = defaultSDReleaseLookup
 	}
 	reading := SDRelease{}
-	tag, err := lookup(ctx)
+	release, err := lookup(ctx)
 	if err != nil {
 		reading.Error = err.Error()
 	} else {
-		reading.Latest = tag
-		reading.Newer = images.ReleaseNewer(images.SDVersion, tag)
+		reading.Latest = release.Tag
+		reading.Newer = images.ReleaseNewer(a.sdEngineBuild(), release.Tag)
 	}
 	a.sdMu.Lock()
 	a.sdRelease, a.sdReleaseAt = reading, time.Now()
+	if err == nil {
+		a.sdLatest = release
+	}
 	a.sdMu.Unlock()
 	return reading, nil
+}
+
+// sdEngineBuild is the build the "newer" line is about: the one the settings point at when
+// its folder names it, and the pinned one otherwise. A build this card installed therefore
+// stops reading as older than upstream the moment it is the one in use, which is what keeps
+// the line from asking for a version that is already there.
+func (a *App) sdEngineBuild() string {
+	if token := images.BuildTokenOf(a.Settings().Images.CLIFolder); token != "" {
+		return token
+	}
+	return images.SDVersion
 }
 
 // defaultSDReleaseLookup is the real question, and the seam a test replaces. The request is
 // the one internal/update makes for this app's own releases: same client, same headers, same
 // rate-limit reading — only the repository is another project's.
-func defaultSDReleaseLookup(ctx context.Context) (string, error) {
-	release, err := update.Latest(ctx, images.SDReleaseURL, nil)
-	if err != nil {
-		return "", err
-	}
-	return release.Tag, nil
+func defaultSDReleaseLookup(ctx context.Context) (update.Release, error) {
+	return update.Latest(ctx, images.SDReleaseURL, nil)
 }
 
 // RemoveOldSDInstalls deletes the engine folders the settings no longer point at, and
@@ -236,6 +252,72 @@ func (a *App) InstallSD() error {
 	a.sdMu.Unlock()
 	go a.installSD(build)
 	return nil
+}
+
+// InstallSDLatest installs the release the card said is newer than the build in use.
+//
+// It is a second call rather than a flag on InstallSD because the archive is not in this
+// app's table: the tag, the file, its size and its digest all come from the release document
+// CheckSDRelease already read. The download, the check that the folder really draws through
+// Vulkan, the settings write and the kind choice are the pinned install's own code
+// (installSD), so the two paths cannot drift. A release that lists no digest is refused
+// rather than downloaded unverified.
+func (a *App) InstallSDLatest() error {
+	if err := a.ensure(); err != nil {
+		return err
+	}
+	if a.ctx == nil || a.sdInstaller == nil {
+		return uimsg.Errorf("app.notReady")
+	}
+	a.sdMu.Lock()
+	busy := a.sdBusy
+	release := a.sdLatest
+	a.sdMu.Unlock()
+	if busy {
+		return uimsg.Errorf("download.running")
+	}
+	if strings.TrimSpace(release.Tag) == "" {
+		// Nothing was read yet, or the last reading failed: ask the question the card asks,
+		// once, and use its answer rather than a second request.
+		if _, err := a.CheckSDRelease(); err != nil {
+			return err
+		}
+		a.sdMu.Lock()
+		release = a.sdLatest
+		a.sdMu.Unlock()
+	}
+	if strings.TrimSpace(release.Tag) == "" {
+		return uimsg.Errorf("images.noSDRelease")
+	}
+	build, err := images.SDRuntimeReleaseBuild(release.Tag, goruntime.GOOS, goruntime.GOARCH, sdReleaseAssets(release))
+	if err != nil {
+		return err
+	}
+	a.sdMu.Lock()
+	if a.sdBusy {
+		a.sdMu.Unlock()
+		return uimsg.Errorf("download.running")
+	}
+	a.sdBusy, a.sdErr = true, ""
+	a.sdDone, a.sdTotal = 0, build.Size
+	a.sdMu.Unlock()
+	go a.installSD(build)
+	return nil
+}
+
+// sdReleaseAssets translates one release document into the installer's own shape. The
+// choice of file stays in internal/images, which is also where it is tested.
+func sdReleaseAssets(release update.Release) []images.SDReleaseAsset {
+	assets := make([]images.SDReleaseAsset, 0, len(release.Assets))
+	for _, asset := range release.Assets {
+		assets = append(assets, images.SDReleaseAsset{
+			Name:   asset.Name,
+			URL:    asset.URL,
+			Size:   asset.Size,
+			Digest: asset.Digest,
+		})
+	}
+	return assets
 }
 
 // sdBuildFor answers the pinned archive for one platform, or why there is none. The
@@ -309,6 +391,9 @@ func (a *App) finishSD(err error) {
 		a.sdErr = err.Error()
 	} else {
 		a.sdErr = ""
+		// The build in use just changed, so the cached "upstream is newer" answer is about a
+		// build that no longer draws: the card asks again instead of printing the old line.
+		a.sdRelease, a.sdReleaseAt = SDRelease{}, time.Time{}
 	}
 	a.sdMu.Unlock()
 }

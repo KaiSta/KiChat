@@ -591,7 +591,9 @@ Five rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **FLU
 in three repositories), **SDXL 1.0** (6.94 GB, one file) and **Stable Diffusion 1.5**
 (4.27 GB, one file). Each was resolved against the Hub on 10–11 December 2026. The other
 three rows are readable without a token; both FLUX rows need one, and they are why the
-store has a token field at all.
+store has a token field at all. The field stays while a token is stored, and saving one over
+it replaces what the keyring holds — that is how an expired token is refreshed without first
+removing it.
 
 **The engine is a card above the sets.** A set is weights; the program that draws them is
 stable-diffusion.cpp, and a shelf of models with no program is a shelf that cannot draw. The
@@ -606,21 +608,27 @@ see `ErrSDNoArchive` and a sentence pointing at the release page; the hand insta
 
 The install moves the kind to the one-shot CLI wherever the settings name a local model, and
 switches drawing on with it: `sd-cli` runs that model per picture, so the build just unpacked
-draws on the next request with no server to start. The managed server is deliberately not the
-target — it waits for a Start that the install does not press (`StartWithApp` is opt-in), so
-naming it would fail the next picture. A set with no local model keeps its kind, because a
-switch would stop a working setup to point at nothing, and a server that was already running
-keeps its process, stopped from the Images panel's own row. What the card does claim is the
-build: the
+draws on the next request with no server to start — the same choice `Use for drawing` makes
+for a set. The managed server is deliberately not the target — it waits for a Start that the
+install does not press (`StartWithApp` is opt-in), so naming it would fail the next picture,
+and a setting that already asks for that server at launch keeps it. A set with no local model
+keeps its kind, because a switch would stop a working setup to point at nothing, and a server
+that was already running keeps its process, stopped from the Images panel's own row. What the
+card does claim is the build: the
 unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
 landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
 
-**The card says when upstream is ahead of the pin, and downloads nothing.** One request goes to
-`api.github.com` for the project's newest release (`images.SDReleaseURL`), the tag is compared
-with the pinned build by its own number (`images.ReleaseNewer`), and a later one gets a line
-saying so. The comparison is by build number and not by tag text because upstream prunes old
-tags: a tag that is merely different is not newer, and the card stays quiet rather than say
-something wrong. A lookup that could not be made is its own sentence, so "nothing newer" and
+**The card offers the newer release, and installs it under the release's own checksum.** One
+request goes to `api.github.com` for the project's newest release (`images.SDReleaseURL`), and
+its tag is compared with the build in use by its own number (`images.ReleaseNewer`): the
+folder's own token when it names one, the pinned table's tag otherwise. A later tag gets a
+line and a button, and the button installs that release's Vulkan archive — its name, size and
+digest come from the release document (`images.SDRuntimeReleaseBuild`) and are checked exactly
+as the pinned row's are, so the download runs through the same install code. The comparison is
+by build number and not by tag text because upstream prunes old tags: a tag that is merely
+different is not newer, and the card stays quiet rather than say something wrong. A release
+that lists the file without a digest is refused (`ErrSDNoDigest`) rather than downloaded
+unverified, and a lookup that could not be made is its own sentence, so "nothing newer" and
 "could not ask" never look the same. The reading is cached for an hour, because the card is
 read every time the store opens and GitHub allows 60 unauthenticated requests an hour.
 

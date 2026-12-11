@@ -129,6 +129,9 @@ export function StorePictures({
       const shown = useStore.getState().settings?.images?.cliFolder
       if (status.folder !== '' && status.folder !== shown) {
         useStore.setState({ settings: await App.GetSettings() })
+        // A new folder means a download wrote one, and "upstream is newer" is a question
+        // about the build in use: it is asked again here rather than by each install.
+        setRelease(await App.CheckSDRelease())
       }
     } catch (err) {
       useStore.getState().toast('error', errText(err))
@@ -152,6 +155,18 @@ export function StorePictures({
   const installEngine = async () => {
     try {
       await App.InstallSD()
+      await readEngine()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }
+
+  // The newer build the card reported. The backend keeps the release document, so the press
+  // installs the file that line names; the poll below follows the download, and the new
+  // folder it writes is what asks the release question again (readEngine).
+  const installLatest = async () => {
+    try {
+      await App.InstallSDLatest()
       await readEngine()
     } catch (err) {
       useStore.getState().toast('error', errText(err))
@@ -294,10 +309,24 @@ export function StorePictures({
   // older release, or a CPU build of the same tag, whose name alone would pass for ours.
   // Hiding the button for every working folder left those users with no one-click copy.
   // Pressing it only moves the setting; the folder on disk stays.
+  // `olderPinned` is the case an install of a newer release leaves behind: the table's own
+  // build is then the older one, and offering it would undo the upgrade.
   const installOffered =
     engine !== null &&
+    !engine.olderPinned &&
     engine.unsupported === '' &&
     (!engine.installed || engine.build !== engine.version || engine.accelerator !== 'vulkan')
+
+  // Two offers, one button: the newer release when upstream is ahead, and the pinned build
+  // otherwise. `offeredVersion` is the sentence under it, which names the version it fetches.
+  // A platform with no archive gets neither — the sentence and the release page are its way
+  // out, and a button that could only fail is not offered.
+  const latest =
+    release !== null && release.newer && engine !== null && engine.unsupported === ''
+      ? release.latest
+      : ''
+  const offeredVersion =
+    latest !== '' ? latest : installOffered && engine?.installed ? engine.version : ''
 
   return (
     <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
@@ -344,13 +373,24 @@ export function StorePictures({
                 </button>
               )}
               {engine.error !== '' && <p className="mt-1 text-[11px]">{engine.error}</p>}
-              {installOffered && engine.installed && (
+              {offeredVersion !== '' && (
                 <p className="faint mt-1 text-[11px]">
-                  {t('hub.sdEngine.installOwn', { version: engine.version })}
+                  {t('hub.sdEngine.installOwn', { version: offeredVersion })}
                 </p>
               )}
             </div>
-            {installOffered && (
+            {latest !== '' ? (
+              <button
+                type="button"
+                className="btn btn-sm shrink-0"
+                disabled={engine.busy}
+                onClick={() => void installLatest()}
+              >
+                {engine.busy
+                  ? tDynamic('hub.state.downloading')
+                  : t('hub.sdEngine.installNewer', { latest })}
+              </button>
+            ) : installOffered ? (
               <button
                 type="button"
                 className="btn btn-sm shrink-0"
@@ -359,7 +399,7 @@ export function StorePictures({
               >
                 {engine.busy ? tDynamic('hub.state.downloading') : t('hub.sdEngine.install')}
               </button>
-            )}
+            ) : null}
           </div>
           {engine.staleFolders > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">

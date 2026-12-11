@@ -151,3 +151,39 @@ func TestVerifyingAnUnpackedSDBuildChecksTheProgramAndTheBackend(t *testing.T) {
 		})
 	}
 }
+
+// TestSDRuntimeReleaseBuildPicksThePlatformArchive is the pinned table's counterpart for a
+// release this app did not pin: the file is chosen by the platform's own words rather than
+// by a name that changes with every build, and a file with no digest is refused instead of
+// downloaded unverified.
+func TestSDRuntimeReleaseBuildPicksThePlatformArchive(t *testing.T) {
+	linux := []SDReleaseAsset{
+		{Name: "sd-master-0a1b2c3-bin-Linux-Ubuntu-24.04-x86_64.zip", URL: "u-cpu", Size: 1, Digest: "sha256:aa"},
+		{Name: "sd-master-0a1b2c3-bin-Linux-Ubuntu-26.04-x86_64-vulkan.zip", URL: "u-vk", Size: 2, Digest: "sha256:bb"},
+	}
+	build, err := SDRuntimeReleaseBuild("master-1300-0a1b2c3", "linux", "amd64", linux)
+	if err != nil {
+		t.Fatalf("linux: %v", err)
+	}
+	if build.URL != "u-vk" || build.Digest != "sha256:bb" || build.Accelerator != AcceleratorVulkan {
+		t.Errorf("linux build = %+v, want the Vulkan archive beside the CPU one", build)
+	}
+	if build.Version != "master-1300-0a1b2c3" || build.Binary != SDProgram {
+		t.Errorf("linux build = %+v, want the release's tag and the program inside it", build)
+	}
+
+	win := []SDReleaseAsset{{Name: "sd-master-0a1b2c3-bin-win-vulkan-x64.zip", URL: "u-win", Size: 3, Digest: "sha256:cc"}}
+	if got, err := SDRuntimeReleaseBuild("master-1300-0a1b2c3", "windows", "amd64", win); err != nil || got.URL != "u-win" {
+		t.Errorf("windows = %+v, %v", got, err)
+	}
+
+	undigested := []SDReleaseAsset{{Name: "sd-master-0a1b2c3-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", URL: "u"}}
+	if _, err := SDRuntimeReleaseBuild("master-1300-0a1b2c3", "linux", "amd64", undigested); !errors.Is(err, ErrSDNoDigest) {
+		t.Errorf("err = %v, want ErrSDNoDigest", err)
+	}
+
+	// The platforms the pinned table has no row for answer the same way here.
+	if _, err := SDRuntimeReleaseBuild("master-1300-0a1b2c3", "linux", "arm64", linux); !errors.Is(err, ErrSDNoArchive) {
+		t.Errorf("err = %v, want ErrSDNoArchive", err)
+	}
+}

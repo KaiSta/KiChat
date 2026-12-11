@@ -2320,6 +2320,7 @@ export namespace main {
 	    error: string;
 	    unsupported: string;
 	    releasePage: string;
+	    olderPinned: boolean;
 	    size: number;
 	    version: string;
 	    build: string;
@@ -2341,6 +2342,7 @@ export namespace main {
 	        this.error = source["error"];
 	        this.unsupported = source["unsupported"];
 	        this.releasePage = source["releasePage"];
+	        this.olderPinned = source["olderPinned"];
 	        this.size = source["size"];
 	        this.version = source["version"];
 	        this.build = source["build"];

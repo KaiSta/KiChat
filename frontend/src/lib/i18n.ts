@@ -1467,6 +1467,9 @@ const de = {
     'für diese Plattform gibt es kein Real-ESRGAN-Archiv — installiere das Programm von Hand und wähle seinen Pfad',
   'err.images.noSDRuntimeArchive':
     'für diese Plattform gibt es keinen Vulkan-Build von stable-diffusion.cpp — lade das Archiv für deinen Rechner herunter und wähle seinen Ordner',
+  'err.images.noSDRelease': 'GitHub hat gerade keine Version, die installiert werden könnte',
+  'err.images.noSDReleaseDigest':
+    'die Version führt diese Datei ohne Prüfsumme auf — lade sie von Hand herunter und wähle ihren Ordner in den Einstellungen',
   'err.chat.tooLargeFoldedLimitRequested':
     'Die Anfrage ist zu groß für {{1}} (höchstens {{2}} Token pro Anfrage, angefragt waren {{3}}) — auch mit komprimiertem Verlauf passt sie nicht hinein. Kürze die Nachricht, entferne Anhänge oder wähle ein Modell mit einem höheren Limit.',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -1816,8 +1819,8 @@ const de = {
   'hub.sdEngine.installedUnnamed':
     'Installiert: {{accelerator}} – der Ordner nennt seine Version nicht.',
   'hub.sdEngine.installedUnread': 'Installiert: der Ordner nennt weder Version noch Backend.',
-  'hub.sdEngine.newer':
-    'Upstream hat eine neuere Version veröffentlicht: {{latest}}. Sie wird von Hand installiert, nicht von dieser Karte.',
+  'hub.sdEngine.newer': 'Upstream hat eine neuere Version veröffentlicht: {{latest}}.',
+  'hub.sdEngine.installNewer': '{{latest}} installieren',
   'hub.sdEngine.newerUnknown': 'GitHub konnte nicht nach einer neueren Version gefragt werden.',
   'hub.sdEngine.stale': 'Nicht mehr genutzte Builds: {{count}} · {{size}}',
   'hub.sdEngine.staleRemove': 'Alte Builds entfernen',
@@ -3265,6 +3268,9 @@ const en: Record<keyof typeof de, string> = {
     'there is no Real-ESRGAN archive for this platform — install the program by hand and choose its path',
   'err.images.noSDRuntimeArchive':
     'there is no stable-diffusion.cpp Vulkan build for this platform — download the archive for your machine and choose its folder',
+  'err.images.noSDRelease': 'GitHub has no release to install right now',
+  'err.images.noSDReleaseDigest':
+    'the release lists this file without a checksum — download it by hand and choose its folder in Settings',
   'err.chat.tooLargeFoldedLimitRequested':
     'The request is too large for {{1}} (at most {{2}} tokens per request, {{3}} were requested) — it does not fit even with a compacted history. Shorten the message, remove attachments, or choose a model with a higher limit.',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -3602,8 +3608,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedUnnamed':
     'Installed: {{accelerator}} — the folder does not name its build.',
   'hub.sdEngine.installedUnread': 'Installed: the folder names neither a build nor a backend.',
-  'hub.sdEngine.newer':
-    'Upstream has published a newer release: {{latest}}. It is installed by hand, not by this card.',
+  'hub.sdEngine.newer': 'Upstream has published a newer release: {{latest}}.',
+  'hub.sdEngine.installNewer': 'Install {{latest}}',
   'hub.sdEngine.newerUnknown': 'GitHub could not be asked for a newer release.',
   'hub.sdEngine.stale': 'Old builds no longer used: {{count}} · {{size}}',
   'hub.sdEngine.staleRemove': 'Remove old builds',
@@ -4930,6 +4936,9 @@ const zh: Record<keyof typeof de, string> = {
   'err.images.noUpscalerArchive': '此平台没有 Real-ESRGAN 压缩包 — 请手动安装程序并选择其路径',
   'err.images.noSDRuntimeArchive':
     '此平台没有 stable-diffusion.cpp 的 Vulkan 版本 — 请下载对应你机器的压缩包并选择其文件夹',
+  'err.images.noSDRelease': 'GitHub 当前没有可安装的版本',
+  'err.images.noSDReleaseDigest':
+    '该版本没有为此文件提供校验值 — 请手动下载并在设置中选择其文件夹',
   'err.chat.tooLargeFoldedLimitRequested':
     '请求对 {{1}} 来说过大（每次请求最多 {{2}} 个 token，本次请求为 {{3}}）——即使压缩历史后也放不下。请缩短消息、移除附件，或选择上限更高的模型。',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -5226,7 +5235,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedNoBackend': '已安装：{{build}}——其库文件未标明后端。',
   'hub.sdEngine.installedUnnamed': '已安装：{{accelerator}}——该文件夹没有标明其构建版本。',
   'hub.sdEngine.installedUnread': '已安装：该文件夹既未标明构建版本，也未标明后端。',
-  'hub.sdEngine.newer': '上游已发布更新的版本：{{latest}}。该版本需手动安装，此卡片不会安装。',
+  'hub.sdEngine.newer': '上游已发布更新的版本：{{latest}}。',
+  'hub.sdEngine.installNewer': '安装 {{latest}}',
   'hub.sdEngine.newerUnknown': '无法向 GitHub 查询更新的版本。',
   'hub.sdEngine.stale': '不再使用的旧构建：{{count}} 个 · {{size}}',
   'hub.sdEngine.staleRemove': '移除旧构建',

@@ -17,6 +17,7 @@ import (
 	"kichat/internal/config"
 	"kichat/internal/images"
 	rt "kichat/internal/runtime"
+	"kichat/internal/update"
 )
 
 // sdArchive stands in for the published 46 MB Vulkan zip: the two programs, the backend
@@ -191,6 +192,60 @@ func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
 	}
 }
 
+// TestInstallSDLatestFetchesTheReleaseTheCardNamed is the newer-release button: the tag,
+// the file and the digest come from the release document rather than the pinned table, and
+// the download runs through the pinned install's own code. Once that build is the one in
+// use, the card must stop calling it newer.
+func TestInstallSDLatestFetchesTheReleaseTheCardNamed(t *testing.T) {
+	if goruntime.GOOS != "linux" || goruntime.GOARCH != "amd64" {
+		t.Skip("the fixture names the Linux Vulkan archive")
+	}
+	archive := sdArchive(t, true)
+	srv := newFixtureServer(t, "/archive.zip", archive, nil)
+	a := newSDTestApp(t, archive, srv)
+	sum := sha256.Sum256(archive)
+	const tag = "master-1300-0a1b2c3"
+	release := update.Release{Tag: tag, Assets: []update.Asset{{
+		Name:   "sd-master-0a1b2c3-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+		URL:    srv.srv.URL + "/archive.zip",
+		Size:   int64(len(archive)),
+		Digest: "sha256:" + hex.EncodeToString(sum[:]),
+	}}}
+
+	// The card asked this question when it opened, and the answer is cached for an hour.
+	tasks := 0
+	a.sdReleaseLookup = func(context.Context) (update.Release, error) {
+		tasks++
+		return release, nil
+	}
+	if reading, err := a.CheckSDRelease(); err != nil || !reading.Newer {
+		t.Fatalf("the newer tag was not reported before the install: %+v, %v", reading, err)
+	}
+
+	if err := a.InstallSDLatest(); err != nil {
+		t.Fatalf("InstallSDLatest: %v", err)
+	}
+	status := waitForSDInstall(t, a)
+	if status.Error != "" {
+		t.Fatalf("install failed: %s", status.Error)
+	}
+	want := filepath.Join(a.sdInstaller.Dir, tag+"-"+images.AcceleratorVulkan)
+	if folder := a.Settings().Images.CLIFolder; folder != want {
+		t.Fatalf("CLIFolder = %q, want %q", folder, want)
+	}
+	if !status.OlderPinned {
+		t.Error("the installed build does not read as newer than the pinned table")
+	}
+
+	// The cached answer was about the build that no longer draws, so this must ask again.
+	if reading, err := a.CheckSDRelease(); err != nil || reading.Newer {
+		t.Errorf("the card still calls the installed %s newer: %+v, %v", tag, reading, err)
+	}
+	if tasks != 2 {
+		t.Errorf("the lookup ran %d times, want once before the install and once after", tasks)
+	}
+}
+
 // TestAnArchiveWithoutTheVulkanBackendIsNotRecorded: the digest proves the bytes are the
 // published ones, not that they unpack into a graphics-card build. A folder with no
 // Vulkan library would draw on the processor while the store said the card was set up, so
@@ -293,9 +348,9 @@ func TestCheckSDReleaseComparesAndCaches(t *testing.T) {
 	a := newSettingsTestApp(t, config.Default(), t.TempDir())
 	a.ctx = context.Background()
 	tasks := 0
-	a.sdReleaseLookup = func(context.Context) (string, error) {
+	a.sdReleaseLookup = func(context.Context) (update.Release, error) {
 		tasks++
-		return "master-1300-0a1b2c3", nil
+		return update.Release{Tag: "master-1300-0a1b2c3"}, nil
 	}
 
 	reading, err := a.CheckSDRelease()
@@ -319,8 +374,8 @@ func TestCheckSDReleaseComparesAndCaches(t *testing.T) {
 func TestACheckThatCouldNotBeMadeIsNotCurrent(t *testing.T) {
 	a := newSettingsTestApp(t, config.Default(), t.TempDir())
 	a.ctx = context.Background()
-	a.sdReleaseLookup = func(context.Context) (string, error) {
-		return "", errors.New("update.releaseQuery: no route to host")
+	a.sdReleaseLookup = func(context.Context) (update.Release, error) {
+		return update.Release{}, errors.New("update.releaseQuery: no route to host")
 	}
 
 	reading, err := a.CheckSDRelease()

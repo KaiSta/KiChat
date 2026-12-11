@@ -214,7 +214,10 @@ type App struct {
 	// the same reason sdBuild is.
 	sdRelease       SDRelease
 	sdReleaseAt     time.Time
-	sdReleaseLookup func(context.Context) (string, error)
+	sdReleaseLookup func(context.Context) (update.Release, error)
+	// sdLatest is the release document the last successful reading returned, kept so an
+	// install of a newer build uses exactly what the card was shown instead of asking again.
+	sdLatest update.Release
 
 	serversMu sync.Mutex
 	servers   map[string]*rt.Server
