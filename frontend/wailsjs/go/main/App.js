@@ -370,6 +370,10 @@ export function RemoveOldLlamaBuilds() {
   return window['go']['main']['App']['RemoveOldLlamaBuilds']();
 }
 
+export function RemoveOldSDInstalls() {
+  return window['go']['main']['App']['RemoveOldSDInstalls']();
+}
+
 export function RenameChat(arg1, arg2) {
   return window['go']['main']['App']['RenameChat'](arg1, arg2);
 }

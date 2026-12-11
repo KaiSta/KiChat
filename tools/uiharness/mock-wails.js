@@ -909,7 +909,12 @@ Available tools: {{tool_list}}`,
     installed: false,
     build: '',
     backend: '',
+    // One superseded build, which is what an upgrade leaves behind: the row the card offers
+    // to remove, and the bytes removing it answers with.
+    staleFolders: 0,
+    staleBytes: 0,
     ...(sdReadings[sdEngineParam] ?? {}),
+    ...(sdEngineParam === 'installed' ? { staleFolders: 1, staleBytes: 45942879 } : {}),
   }
   // `&upscalehold=1` is the run that has to be stopped: minutes on a small card, a row with
   // no counter in it, and a Stop that is the only control on offer.
@@ -5173,6 +5178,8 @@ Available tools: {{tool_list}}`,
         installed: sdInstall.installed,
         folder: sdInstall.installed ? '/home/kai/.local/share/kichat/sd/master-1226-8dfbec8-vulkan' : '',
         accelerator: sdInstall.backend,
+        staleFolders: sdInstall.staleFolders,
+        staleBytes: sdInstall.staleBytes,
       }),
     InstallSD: () => {
       if (sdInstall.unsupported) {
@@ -5493,6 +5500,11 @@ Available tools: {{tool_list}}`,
         if (paths.has(settings.images[key])) settings.images[key] = ''
       }
       return Promise.resolve(set.size)
+    },
+    RemoveOldSDInstalls: () => {
+      const freed = sdInstall.staleBytes
+      sdInstall = { ...sdInstall, staleFolders: 0, staleBytes: 0 }
+      return Promise.resolve(freed)
     },
     GetHubStatus: () => Promise.resolve(hubStatus()),
     RedactSecrets: (text) => Promise.resolve(String(text)),

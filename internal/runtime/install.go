@@ -1171,6 +1171,72 @@ func fileMode(mode int64) os.FileMode {
 // land outside it. Every unpacker needs this: an entry named `../../.bashrc` or
 // an absolute path is otherwise written wherever it likes.
 //
+// Stale answers what an install directory holds besides the build in use: how many folders,
+// and how many bytes they take.
+//
+// Install unpacks one folder per build (`<tag>-<variant>`), so every upgrade leaves the
+// previous build behind — 46 MB for the picture engine, hundreds for a llama.cpp build. The
+// folder in use is the one the caller named, and so is any folder a path inside it lands in:
+// a settings field may point at a build's `bin`, and deleting the folder around it would
+// remove the program being run.
+func (i *Installer) Stale(keep string) (int, int64) {
+	folders, bytes := 0, int64(0)
+	for _, path := range i.staleDirs(keep) {
+		folders++
+		bytes += dirSize(path)
+	}
+	return folders, bytes
+}
+
+// Prune deletes those folders and answers what it removed. It stops at the first folder it
+// cannot delete and reports it: a half-freed directory named in an error is better than a
+// number that claims space was given back when it was not.
+func (i *Installer) Prune(keep string) (int, int64, error) {
+	folders, freed := 0, int64(0)
+	for _, path := range i.staleDirs(keep) {
+		size := dirSize(path)
+		if err := os.RemoveAll(path); err != nil {
+			return folders, freed, fmt.Errorf("remove %s: %w", path, err)
+		}
+		folders++
+		freed += size
+	}
+	return folders, freed, nil
+}
+
+// staleDirs lists the build folders under the install directory, by absolute path, without
+// the one the caller is using. Only a direct child is a candidate: nothing else in that
+// directory was written by an install.
+func (i *Installer) staleDirs(keep string) []string {
+	entries, err := os.ReadDir(i.Dir)
+	if err != nil {
+		return nil
+	}
+	// A settings field can hold a relative path, a trailing separator or a symlinked parent,
+	// so both sides are resolved before they are compared; a path that cannot be resolved
+	// keeps its folder rather than being deleted on a guess.
+	keepAbs, err := filepath.Abs(keep)
+	if err != nil || keep == "" {
+		keepAbs = ""
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(i.Dir, entry.Name())
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			continue
+		}
+		if keepAbs != "" && (abs == keepAbs || strings.HasPrefix(keepAbs, abs+string(os.PathSeparator))) {
+			continue
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
 // An entry naming the extraction root itself — `.`, `./`, or an empty name, which all
 // clean to the same thing — answers with root, and the caller skips it. A tar writer
 // emitting the root directory is ordinary (measured: the PrismML fork's archive opens

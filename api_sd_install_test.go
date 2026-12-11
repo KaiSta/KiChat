@@ -132,6 +132,10 @@ func TestInstallSDUnpacksTheVulkanBuildAndPointsTheFolderAtIt(t *testing.T) {
 	if status.Build != images.SDVersion {
 		t.Errorf("build = %q, want the name of the installed folder %q", status.Build, images.SDVersion)
 	}
+	// The folder just written is the one in use, so the card has nothing to offer removing.
+	if status.StaleFolders != 0 || status.StaleBytes != 0 {
+		t.Errorf("stale = %d folders, %d bytes after a fresh install; want nothing", status.StaleFolders, status.StaleBytes)
+	}
 }
 
 // TestAnArchiveWithoutTheVulkanBackendIsNotRecorded: the digest proves the bytes are the
@@ -155,6 +159,77 @@ func TestAnArchiveWithoutTheVulkanBackendIsNotRecorded(t *testing.T) {
 	}
 	if status.Installed {
 		t.Error("the card says installed for a build that was refused")
+	}
+}
+
+// TestRemoveOldSDInstallsFreesOnlyTheUnusedFolders is the row's whole promise: the folders
+// the settings no longer name go, the one they do name stays, the answer is the bytes that
+// came back, and nothing is touched while a download is writing into that directory.
+func TestRemoveOldSDInstallsFreesOnlyTheUnusedFolders(t *testing.T) {
+	root := t.TempDir()
+	a := newSettingsTestApp(t, config.Default(), t.TempDir())
+	a.ctx = context.Background()
+	a.logfFn = func(string, ...any) {}
+	a.sdInstaller = rt.NewInstaller(root)
+	a.sdBuild = images.SDRuntimeBuildFor
+
+	build := func(name string, size int) string {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "sd-cli"), make([]byte, size), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	old := build("master-1226-8dfbec8-vulkan", 40)
+	inUse := build("master-1377-0a1b2c3-vulkan", 10)
+	a.settingsMu.Lock()
+	a.settings.Images.CLIFolder = inUse
+	a.settingsMu.Unlock()
+
+	status, err := a.GetSDInstall()
+	if err != nil {
+		t.Fatalf("GetSDInstall: %v", err)
+	}
+	if status.StaleFolders != 1 || status.StaleBytes != 40 {
+		t.Fatalf("stale = %d folders, %d bytes; want the one superseded build", status.StaleFolders, status.StaleBytes)
+	}
+
+	// A running download owns that directory: its own folder is not stale yet, and deleting
+	// beside it is not a thing the card may do.
+	a.sdMu.Lock()
+	a.sdBusy = true
+	a.sdMu.Unlock()
+	if status, _ := a.GetSDInstall(); status.StaleFolders != 0 || status.StaleBytes != 0 {
+		t.Errorf("stale = %d folders, %d bytes while a download runs; want nothing offered", status.StaleFolders, status.StaleBytes)
+	}
+	if _, err := a.RemoveOldSDInstalls(); err == nil {
+		t.Error("RemoveOldSDInstalls ran while a download was under way")
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("the superseded build was deleted while a download ran: %v", err)
+	}
+	a.sdMu.Lock()
+	a.sdBusy = false
+	a.sdMu.Unlock()
+
+	freed, err := a.RemoveOldSDInstalls()
+	if err != nil {
+		t.Fatalf("RemoveOldSDInstalls: %v", err)
+	}
+	if freed != 40 {
+		t.Errorf("freed = %d bytes, want the size of the folder that went", freed)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the superseded build is still there")
+	}
+	if _, err := os.Stat(filepath.Join(inUse, "sd-cli")); err != nil {
+		t.Errorf("the folder in use was removed: %v", err)
+	}
+	if status, _ := a.GetSDInstall(); status.StaleFolders != 0 || status.StaleBytes != 0 {
+		t.Errorf("stale = %d folders, %d bytes after the prune; want nothing left", status.StaleFolders, status.StaleBytes)
 	}
 }
 

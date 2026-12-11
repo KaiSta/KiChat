@@ -611,6 +611,15 @@ would be answering a question nobody asked. What the card does claim is the buil
 unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
 landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
 
+**A superseded build is removable, and the card says what it takes.** One install is one
+folder (`<dataDir>/sd/<tag>-<accelerator>`), so every upgrade leaves the previous 46 MB
+behind. The card reads that: `Installer.Stale` counts the folders the settings do not point
+at and their bytes, and `RemoveOldSDInstalls` deletes them and answers what came back, which
+the shelf shows as the freed size. Only a folder directly under the engine's own directory is
+a candidate, the one in use is never one of them (nor the folder holding a path the settings
+name), and nothing is offered or removed while a download runs, because the folder being
+written there is not stale yet.
+
 **Neither reading is filled in when the folder is silent.** The card has a sentence for each
 of the four states the readings can be in — build and backend, build only, backend only,
 neither — because "CPU" used to stand in for a missing backend, which is a claim about the

@@ -1814,6 +1814,9 @@ const de = {
   'hub.sdEngine.installedUnnamed':
     'Installiert: {{accelerator}} – der Ordner nennt seine Version nicht.',
   'hub.sdEngine.installedUnread': 'Installiert: der Ordner nennt weder Version noch Backend.',
+  'hub.sdEngine.stale': 'Nicht mehr genutzte Builds: {{count}} · {{size}}',
+  'hub.sdEngine.staleRemove': 'Alte Builds entfernen',
+  'hub.sdEngine.staleFreed': '{{size}} freigegeben',
   'hub.sdEngine.unsupported':
     'Für {{platform}} gibt es keinen Vulkan-Build. Lade das Archiv für deinen Rechner herunter und wähle seinen Ordner in den Einstellungen.',
   'hub.pictureUse': 'Zum Zeichnen verwenden',
@@ -3592,6 +3595,9 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedUnnamed':
     'Installed: {{accelerator}} — the folder does not name its build.',
   'hub.sdEngine.installedUnread': 'Installed: the folder names neither a build nor a backend.',
+  'hub.sdEngine.stale': 'Old builds no longer used: {{count}} · {{size}}',
+  'hub.sdEngine.staleRemove': 'Remove old builds',
+  'hub.sdEngine.staleFreed': 'Freed {{size}}',
   'hub.sdEngine.unsupported':
     'There is no Vulkan build for {{platform}}. Download the archive for your machine and choose its folder in Settings.',
   'hub.pictureUse': 'Use for drawing',
@@ -5208,6 +5214,9 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedNoBackend': '已安装：{{build}}——其库文件未标明后端。',
   'hub.sdEngine.installedUnnamed': '已安装：{{accelerator}}——该文件夹没有标明其构建版本。',
   'hub.sdEngine.installedUnread': '已安装：该文件夹既未标明构建版本，也未标明后端。',
+  'hub.sdEngine.stale': '不再使用的旧构建：{{count}} 个 · {{size}}',
+  'hub.sdEngine.staleRemove': '移除旧构建',
+  'hub.sdEngine.staleFreed': '已释放 {{size}}',
   'hub.sdEngine.unsupported':
     '{{platform}} 没有 Vulkan 版本。请下载对应你机器的压缩包，并在设置中选择其文件夹。',
   'hub.pictureUse': '用于绘图',

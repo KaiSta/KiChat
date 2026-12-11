@@ -41,6 +41,13 @@ type SDInstall struct {
 	Installed   bool   `json:"installed"`
 	Folder      string `json:"folder"`
 	Accelerator string `json:"accelerator"`
+	// StaleFolders and StaleBytes are the builds in the install directory that the settings
+	// no longer point at: every install unpacks its own folder, so an upgrade leaves the
+	// previous 46 MB behind until somebody removes it. Zero while a download runs, because
+	// the folder being written is not a candidate and neither is anything else at that
+	// moment.
+	StaleFolders int   `json:"staleFolders"`
+	StaleBytes   int64 `json:"staleBytes"`
 }
 
 // GetSDInstall reports that state. It does not touch the network: the archive is a table
@@ -78,7 +85,41 @@ func (a *App) GetSDInstall() (SDInstall, error) {
 	status.Done, status.Total = a.sdDone, a.sdTotal
 	status.Error = a.sdErr
 	a.sdMu.Unlock()
+	if a.sdInstaller != nil && !status.Busy {
+		status.StaleFolders, status.StaleBytes = a.sdInstaller.Stale(folder)
+	}
 	return status, nil
+}
+
+// RemoveOldSDInstalls deletes the engine folders the settings no longer point at, and
+// answers the bytes that frees.
+//
+// The installer unpacks one folder per build, so a superseded release stays on disk at 46 MB
+// until somebody removes it — and the store's promise is one click, so removing it cannot be
+// a trip to a file manager. Only a folder directly under the engine's own directory is a
+// candidate, and the one the settings name is never one of them (Installer.Prune), so this
+// cannot be talked into deleting the program that draws.
+func (a *App) RemoveOldSDInstalls() (int64, error) {
+	if err := a.ensure(); err != nil {
+		return 0, err
+	}
+	if a.sdInstaller == nil {
+		return 0, uimsg.Errorf("app.notReady")
+	}
+	a.sdMu.Lock()
+	busy := a.sdBusy
+	a.sdMu.Unlock()
+	if busy {
+		return 0, uimsg.Errorf("download.running")
+	}
+	folders, freed, err := a.sdInstaller.Prune(a.Settings().Images.CLIFolder)
+	if err != nil {
+		return freed, err
+	}
+	if folders > 0 {
+		a.logInfo("stable-diffusion.cpp: %d alte Builds entfernt, %d Bytes", folders, freed)
+	}
+	return freed, nil
 }
 
 // InstallSD fetches the pinned Vulkan archive, checks that what arrived is really the

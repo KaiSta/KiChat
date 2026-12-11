@@ -158,6 +158,24 @@ export function StorePictures({
     }
   }
 
+  // Every install unpacks its own folder, so an upgrade leaves the previous build behind at
+  // 46 MB. The bridge deletes the folders the settings no longer point at and answers the
+  // bytes; the card reads the shelf again so the line goes once nothing is left.
+  const removeStale = async () => {
+    try {
+      const freed = await App.RemoveOldSDInstalls()
+      // No toast for nothing: the reading already said there was a folder, and the line
+      // going is the answer to a press that found it gone (another window, or a status read
+      // a moment ago). formatBytes(0) would print a dash and read like a failure.
+      if (freed > 0) {
+        useStore.getState().toast('info', t('hub.sdEngine.staleFreed', { size: formatBytes(freed) }))
+      }
+      await readEngine()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    }
+  }
+
   const downloads = queue.status?.downloads ?? []
   // The queue row of every part, read once per render: a row and a file name the same file,
   // and the line below draws whichever one this shelf has.
@@ -295,6 +313,24 @@ export function StorePictures({
               </button>
             )}
           </div>
+          {engine.staleFolders > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="faint text-[11px]">
+                {t('hub.sdEngine.stale', {
+                  count: String(engine.staleFolders),
+                  size: formatBytes(engine.staleBytes),
+                })}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={engine.busy}
+                onClick={() => void removeStale()}
+              >
+                {t('hub.sdEngine.staleRemove')}
+              </button>
+            </div>
+          )}
           {engine.busy && (
             <div className="mt-2 flex items-center gap-2">
               <div
