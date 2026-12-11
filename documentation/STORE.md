@@ -661,10 +661,11 @@ absent then, because nothing can be done to it.
 of each part — no sizes, no digests — and every use re-reads the disk: the row's sizes are
 the figures on the disk, a recorded file that is gone leaves the set out (`RecordedPicture`
 returns false), and a set the folder no longer holds is removed from the record by the next
-shelf read (`hub.ForgetPicture`). When the Hub *can* answer, a recorded file that is still
-on disk joins the set an uninstall deletes (`hub.WithRecordedFiles`), because a publisher
-who renamed a file must not orphan the copy that was installed. The record cannot add a set
-to the shelf that is not on the disk: `PictureInstalled` is always the disk's answer.
+shelf read (`hub.ForgetPicture`). When the Hub *can* answer, a shelf read rewrites the record with the tree's names but keeps
+a part whose file is still on disk, and an uninstall merges the two
+(`hub.WithRecordedFiles`), because a publisher who renamed a file must not orphan the copy
+that was installed. The record cannot add a set to the shelf that is not on the disk:
+`PictureInstalled` is always the disk's answer.
 
 **Placement is simpler than §4's, on purpose.** The set's bytes against the free device
 memory: `fits`, `cpu`, or `unchecked`. No `VRAMMargin`, no `KVReserve`, no

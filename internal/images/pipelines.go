@@ -210,6 +210,17 @@ var pipelines = []Pipeline{
 	},
 }
 
+// PipelineIDs lists every id the table can resolve, without the empty one. The settings fold
+// and the settings select each have to know them all, and an id neither knows is a choice
+// that silently becomes automatic — the failure this list exists to make testable.
+func PipelineIDs() []string {
+	out := make([]string, 0, len(pipelines))
+	for _, p := range pipelines {
+		out = append(out, p.ID)
+	}
+	return out
+}
+
 // PipelineFor resolves the pipeline for a configuration: an explicit id wins, then the
 // tensor layout in the diffusion model's own header, then its file name, and anything
 // unrecognised is the generic pipeline rather than an error — a model nobody has a profile

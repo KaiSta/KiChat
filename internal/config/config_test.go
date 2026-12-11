@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kichat/internal/images"
 	"kichat/internal/llm"
 	"kichat/internal/secret"
 	"kichat/internal/store"
@@ -1633,6 +1634,20 @@ func TestNormaliseFoldsAnUnknownCaptionSwitch(t *testing.T) {
 
 // TestNormaliseFoldsAnUnknownPipeline is the same rule again: the file name is inferred
 // when the value means nothing, which is the behaviour a typo would have had anyway.
+// TestEveryPipelineIdSurvivesTheFold pins the list rather than the four ids somebody
+// remembered: the settings select offers the images table's rows, and the fold that runs on
+// every load has to keep every one of them. An id it does not know becomes "infer", so the
+// panel would draw with a different profile the next time the settings were read.
+func TestEveryPipelineIdSurvivesTheFold(t *testing.T) {
+	for _, id := range images.PipelineIDs() {
+		s := ImageSettings{Pipeline: id}
+		NormaliseImageClamps(&s)
+		if s.Pipeline != id {
+			t.Errorf("pipeline %q folded to %q", id, s.Pipeline)
+		}
+	}
+}
+
 func TestNormaliseFoldsAnUnknownPipeline(t *testing.T) {
 	cases := []struct {
 		name string
