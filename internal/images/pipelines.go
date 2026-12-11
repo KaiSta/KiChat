@@ -12,6 +12,8 @@ const (
 	PipelineGeneric        = "generic"
 	PipelineFlux3Klein     = "flux3-klein"
 	PipelineFlux3KleinBase = "flux3-klein-base"
+	PipelineFlux1Schnell   = "flux1-schnell"
+	PipelineQwenImage      = "qwen-image"
 )
 
 // Text encoder arrangements a pipeline names: EncoderLLM is a language model passed as
@@ -56,7 +58,7 @@ const (
 // It exists so a FLUX 3 draw is right the moment the diffusion file is chosen, instead of
 // asking a model to know that a distilled 16-step checkpoint wants CFG 1.0 and no negative
 // prompt. The facts here are the ones stable-diffusion.cpp documents for these files (its
-// docs/flux3.md), not this app's taste.
+// docs/flux3.md, docs/flux.md and docs/qwen_image.md), not this app's taste.
 type Pipeline struct {
 	ID   string
 	Name string
@@ -107,9 +109,10 @@ var genericPipeline = Pipeline{
 	SupportsHires:    true,
 }
 
-// flux3Pipelines is ordered: the first match wins, so `-base` is tested before its own name
-// would otherwise match the distilled entry.
-var flux3Pipelines = []Pipeline{
+// pipelines is ordered: the first match wins, so a narrower layout is tested before one that
+// would describe it too. `-base` has to come before the distilled FLUX 3 entry, and every
+// FLUX 3 layout before FLUX 1, whose files carry `single_blocks.` as well.
+var pipelines = []Pipeline{
 	{
 		ID:               PipelineFlux3KleinBase,
 		Name:             "FLUX 3 Image Klein Base",
@@ -152,6 +155,56 @@ var flux3Pipelines = []Pipeline{
 		Tensors:       []string{"content_mode_blocks.", "txt_mode_blocks.", "ref_time_in."},
 		Markers:       []string{"klein"},
 	},
+	{
+		ID:   PipelineFlux1Schnell,
+		Name: "FLUX.1 schnell",
+		// FLUX 1 takes `--clip_l` and `--t5xxl` together, an arrangement this app has no
+		// Encoder value for — Settings names the two files itself. The VAE is the part
+		// Health can name, and FLUX 1 has no single checkpoint: it refuses to draw without
+		// one, exactly as FLUX 3 does.
+		Encoder:     EncoderAny,
+		RequiresVAE: true,
+		// Distilled to four steps at CFG 1.0; stable-diffusion.cpp's docs/flux.md passes
+		// `--cfg-scale 1.0 --sampling-method euler --steps 4` for the schnell checkpoint.
+		Steps:   4,
+		CFG:     1.0,
+		Sampler: "euler",
+		// Guidance-distilled at CFG 1.0: a negative prompt is sent, recorded and ignored.
+		SupportsNegative: false,
+		// No second pass has been measured on this checkpoint, so it stays refused rather
+		// than assumed to behave like another family's.
+		SupportsHires: false,
+		// The Flux dual-stream layout, minus the tensor only the *dev* checkpoint adds:
+		// `guidance_in.` is the whole difference between the two headers — 776 tensors
+		// without it, 780 with (measured 2026-12-11 on leejet/FLUX.1-{schnell,dev}-gguf).
+		// Dev stays generic: it wants `--guidance`, which this app does not send, so giving
+		// it schnell's four steps would be the wrong half of a recipe.
+		Tensors:    []string{"double_blocks.", "single_blocks."},
+		NotTensors: []string{"guidance_in."},
+		Markers:    []string{"flux1-schnell"},
+	},
+	{
+		ID:          PipelineQwenImage,
+		Name:        "Qwen-Image",
+		Encoder:     EncoderLLM,
+		RequiresVAE: true,
+		// `--cfg-scale 2.5 --sampling-method euler` from docs/qwen_image.md. Its example
+		// passes no `--steps` at all, so no step count is claimed here and the build's own
+		// default applies — the alternative would be a number nobody printed.
+		CFG:     2.5,
+		Sampler: "euler",
+		// True CFG at 2.5, so a negative prompt is meaningful.
+		SupportsNegative: true,
+		// The app's own second-pass measurement is on this family's pipeline — a qwen-image
+		// 2.1 at 480² → 960², denoise 0.4, Lanczos (IMAGES.md §9.5, where the upscaler
+		// choice came from).
+		SupportsHires: true,
+		// The transformer's own block names, and the timestep embedder that separates them
+		// from FLUX's `time_in.` and `double_blocks.` (measured 2026-12-11 on
+		// QuantStack/Qwen-Image-GGUF: 1933 tensors).
+		Tensors: []string{"transformer_blocks.", "time_text_embed.timestep_embedder."},
+		Markers: []string{"qwen", "image"},
+	},
 }
 
 // PipelineFor resolves the pipeline for a configuration: an explicit id wins, then the
@@ -169,15 +222,13 @@ var flux3Pipelines = []Pipeline{
 // Source says which one was made, so a wrong one is visible in the panel instead of
 // mysterious.
 func PipelineFor(id, diffusionModel string) Pipeline {
-	switch strings.TrimSpace(id) {
-	case PipelineGeneric:
-		return withSource(genericPipeline, SourceChosen)
-	case PipelineFlux3Klein:
-		return withSource(flux3Pipelines[1], SourceChosen)
-	case PipelineFlux3KleinBase:
-		return withSource(flux3Pipelines[0], SourceChosen)
-	case PipelineAuto:
-	default:
+	if chosen := strings.TrimSpace(id); chosen != PipelineAuto {
+		if chosen == PipelineGeneric {
+			return withSource(genericPipeline, SourceChosen)
+		}
+		if p, ok := pipelineByID(chosen); ok {
+			return withSource(p, SourceChosen)
+		}
 		// A hand-edited value, folded the way the settings fold it: the generic
 		// pipeline is what this app did before profiles existed.
 		return genericPipeline
@@ -190,6 +241,17 @@ func PipelineFor(id, diffusionModel string) Pipeline {
 		return p
 	}
 	return genericPipeline
+}
+
+// pipelineByID finds one table row by its stable id, so an explicit choice and an inferred
+// one come from the same place: a second copy of a profile is a second thing to forget.
+func pipelineByID(id string) (Pipeline, bool) {
+	for _, p := range pipelines {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Pipeline{}, false
 }
 
 // pipelineFromWeights identifies the model from the tensor table in its own header. The
@@ -205,7 +267,7 @@ func pipelineFromWeights(path string) (Pipeline, bool) {
 	if err != nil || len(header.Tensors) == 0 {
 		return Pipeline{}, false
 	}
-	for _, p := range flux3Pipelines {
+	for _, p := range pipelines {
 		if p.matchesTensors(header.Tensors) {
 			return withSource(p, SourceWeights), true
 		}
@@ -220,7 +282,7 @@ func pipelineFromName(path string) (Pipeline, bool) {
 	if name == "" || name == "." {
 		return Pipeline{}, false
 	}
-	for _, p := range flux3Pipelines {
+	for _, p := range pipelines {
 		if p.matches(name) {
 			return withSource(p, SourceName), true
 		}
