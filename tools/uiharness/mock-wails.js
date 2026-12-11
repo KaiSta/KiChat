@@ -930,19 +930,23 @@ Available tools: {{tool_list}}`,
         ? 'flux3-klein-base'
         : /klein/.test(diffusionModel)
           ? (/-base\./.test(diffusionModel) ? 'flux3-klein-base' : 'flux3-klein')
-          : 'generic')
+          : /qwen/.test(diffusionModel) && /image/.test(diffusionModel)
+            ? 'qwen-image'
+            : 'generic')
   // Where that came from, the way images.Pipeline.Source reports it: a choice, the weights
   // themselves, or — only when the weights cannot be read — the name.
   const pipelineSource = pipelineId
     ? 'chosen'
     : fileParam === 'renamed' || fileParam === 'renamed-base'
       ? 'weights'
-      : /klein/.test(diffusionModel)
+      : resolvedPipelineId !== 'generic'
         ? 'name'
         : ''
   const pipelineNames = {
     'flux3-klein': 'FLUX 3 Image Klein',
     'flux3-klein-base': 'FLUX 3 Image Klein Base',
+    'flux1-schnell': 'FLUX.1 schnell',
+    'qwen-image': 'Qwen-Image',
     generic: 'Generic',
   }
   const effectiveCaptioning = captioning || (resolvedPipelineId === 'flux3-klein' || resolvedPipelineId === 'flux3-klein-base' ? 'auto' : '')

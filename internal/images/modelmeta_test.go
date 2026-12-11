@@ -123,7 +123,8 @@ func writeTestFile(t *testing.T, path string, data []byte) {
 }
 
 // The tensor names the published files carry, measured with the readers in this file against
-// the files named in IMAGES.md §9.5: the distilled checkpoint has two more, ref_time_in.
+// the files named in IMAGES.md §9.5: the distilled FLUX 3 checkpoint has two more, ref_time_in,
+// and FLUX.1-dev four more than schnell, guidance_in.
 var (
 	flux3KleinTensors = []string{
 		"content_mode_blocks.image.0.attn_out.weight",
@@ -146,6 +147,21 @@ var (
 		"single_blocks.0.mlp_in.weight",
 		"txt_in.weight",
 		"time_in.in_layer.weight",
+	}
+	// flux1DevTensors is schnell's layout with the four tensors the dev checkpoint adds: the
+	// distilled guidance input, which is the only thing that tells the two apart.
+	flux1DevTensors = append(append([]string{}, flux1Tensors...),
+		"guidance_in.in_layer.weight",
+		"guidance_in.out_layer.weight",
+		"guidance_in.in_layer.bias",
+		"guidance_in.out_layer.bias",
+	)
+	qwenImageTensors = []string{
+		"transformer_blocks.0.attn.add_q_proj.weight",
+		"transformer_blocks.0.attn.to_q.weight",
+		"time_text_embed.timestep_embedder.linear_1.weight",
+		"txt_in.weight",
+		"img_in.weight",
 	}
 )
 

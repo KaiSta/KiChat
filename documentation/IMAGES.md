@@ -1893,6 +1893,8 @@ chosen. It is a table, not a set of branches: `Pipeline` carries `Steps`, `CFG`,
 | --- | --- | --- | --- | --- |
 | `flux3-klein` | 16 / 1.0 / euler | dropped *(measured inert)* | kept *(measured)* | on |
 | `flux3-klein-base` | 20 / 3.5 / euler | kept | dropped *(unmeasured)* | on |
+| `flux1-schnell` | 4 / 1.0 / euler | dropped *(guidance-free)* | dropped *(unmeasured)* | off |
+| `qwen-image` | — / 2.5 / euler | kept *(true CFG)* | kept *(measured on this family)* | off |
 | `generic` (and every unrecognised file) | the build's own | kept | kept | off |
 
 The numbers are stable-diffusion.cpp's own (`docs/flux3.md`: 16 / 1.0 for the distilled
@@ -1907,6 +1909,34 @@ profiles because a second pass had never been drawn here; the distilled one has 
 drawn, so it is `true`. Base keeps the refusal, because no Base checkpoint exists on this
 machine and "like the other checkpoint" is exactly the assumption this field exists to
 refuse.
+
+**The FLUX 1 and Qwen-Image rows are their own guides, and no more than they print.**
+FLUX.1-schnell is `docs/flux.md`'s own line — `--cfg-scale 1.0 --sampling-method euler
+--steps 4` — so the row says 4 / 1.0 / euler, and a negative prompt is dropped there for the
+same reason as on the distilled FLUX 3: guidance-distilled at CFG 1.0, the prompt is sent and
+ignored. Its second pass is refused because nobody has drawn one on that checkpoint. `--clip_l`
+and `--t5xxl` belong together, an arrangement no `Encoder` value describes, so the row leaves
+that field empty and the VAE is the part Health can name.
+
+Qwen-Image is `docs/qwen_image.md`: `--cfg-scale 2.5 --sampling-method euler`, with `--llm` and
+`--vae`. The guide's example passes no `--steps`, so the row leaves `Steps` at zero and the
+build's own default draws — a step count nobody printed would be this app's taste wearing a
+citation. At 2.5 the model uses real classifier-free guidance, so a negative prompt is kept,
+and so is the second pass: the measurement that chose `Lanczos` was an interpolated-latent
+second pass on this very pipeline (`qwen-image 2.1`, 480² → 960² at denoise 0.4, above). That
+was the 2.1 checkpoint and not the shelf's 1.0 one, which is the strength of the claim: the
+*pipeline* has been drawn one, so the pass is not refused.
+
+**FLUX.1-dev deliberately has no row.** Dev and schnell differ in one tensor (`guidance_in.*`)
+and in their recipe: dev wants `--guidance 3.5`, a flag this app does not send, so it stays
+generic rather than acquiring schnell's four steps with none of the rest.
+
+Both rows the store installs resolve this way without being told: the **Qwen-Image** row
+lands `Qwen_Image-Q4_K_M.gguf`, whose header is the transformer layout above, and the
+**FLUX.1-schnell** row lands `flux1-schnell-q4_k.gguf`, which has no `guidance_in.*` — so a
+freshly installed picture draws at 2.5 / euler and 4 / 1.0 / euler instead of the build's
+defaults. Neither profile was drawn on this machine yet: the numbers are the guides' and the
+identification is measured, which is the same split the FLUX 3 row started from.
 
 **Resolution.** `ImageSettings.Pipeline` is empty by default: the profile is read from the
 diffusion model's own header — the tensor layout, which a rename, a re-quantisation and a
@@ -1950,6 +1980,20 @@ So `Pipeline.Tensors` lists prefixes that must appear and `Pipeline.NotTensors` 
 must not: base requires the FLUX 3 pair **and** the absence of `ref_time_in.`, so the
 distilled layout cannot be mistaken for it whatever order the table is read in.
 
+The FLUX 1 and Qwen-Image rows were measured the same way on 2026-12-11, by a ranged read of
+the first 8 MiB of each published GGUF and the shipped reader over it:
+
+| File | Tensors | What names it |
+| --- | --- | --- |
+| `QuantStack/Qwen-Image-GGUF` → `Qwen_Image-Q4_K_M.gguf` | 1933 | `transformer_blocks.*` and `time_text_embed.timestep_embedder.*`; no `double_blocks.*` |
+| `leejet/FLUX.1-schnell-gguf` → `flux1-schnell-q4_k.gguf` | 776 | `double_blocks.*` and `single_blocks.*`, and **no** `guidance_in.*` |
+| `leejet/FLUX.1-dev-gguf` → `flux1-dev-q4_k.gguf` | 780 | the same two, plus `guidance_in.*` |
+
+Schnell and dev are otherwise identical, so `guidance_in.` is the whole separation: the
+FLUX.1 row requires the two block families and the absence of that one, and dev's layout
+therefore matches nothing and stays generic. The order of the table carries the rest — a FLUX 3
+layout also has `single_blocks.*`, so its two rows are tested before FLUX 1's.
+
 **The header outranks the name in both directions.** A file named `…klein…` whose tensors are
 FLUX 1 draws generically — no 16 steps, no caption — and a file called `weights.gguf` with
 Klein's tensors draws as Klein. The name is the fallback only when nothing could be read (a
@@ -1966,7 +2010,9 @@ is resolved on each settings change and on several paths inside one draw.
 
 **The weak spot is the base variant**, which is identified by *absence* — a FLUX 3 layout
 without `ref_time_in.` resolves to Base, including a hypothetical future FLUX 3 checkpoint
-that has the same shape. A fine-tune that strips those two tensors would be drawn at 20 /
+that has the same shape. FLUX.1-schnell rests on the same shape of claim (`no guidance_in.`),
+with one difference in its favour: a dev conversion that dropped those tensors would not load
+at all, so the layout it is read from is the one it needs to draw. A fine-tune that strips those two tensors would be drawn at 20 /
 3.5 instead of 16 / 1.0, and the panel would say it came from the weights. No published file
 that was measured has that shape.
 

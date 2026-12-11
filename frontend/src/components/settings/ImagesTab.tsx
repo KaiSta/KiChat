@@ -891,6 +891,8 @@ export function ImagesTab({
           <option value="">{t('settings.images.pipelineAuto')}</option>
           <option value="flux3-klein">{t('settings.images.pipelineFlux3')}</option>
           <option value="flux3-klein-base">{t('settings.images.pipelineFlux3Base')}</option>
+          <option value="flux1-schnell">{t('settings.images.pipelineFlux1')}</option>
+          <option value="qwen-image">{t('settings.images.pipelineQwen')}</option>
           <option value="generic">{t('settings.images.pipelineGeneric')}</option>
         </select>
         <span className="faint flex-1 text-[11px]">
