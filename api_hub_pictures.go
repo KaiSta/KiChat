@@ -248,11 +248,11 @@ func (a *App) ApplyHubImageSet(id string) (config.Settings, error) {
 // keeping its `--llm` would hand stable-diffusion.cpp a checkpoint and a text encoder, and
 // `-m` beside `--diffusion-model` is exactly the contradiction the backend refuses.
 //
-// The kind becomes the managed server, because the set is a folder of local files the app
-// can run itself and a server loads them once instead of per picture. It does not start
-// anything: a multi-gigabyte model is the user's memory to spend, and the Images panel's
-// own Start button is where that decision lives. The pipeline is cleared to "infer", so a
-// profile chosen for the previous model cannot be carried over to this one.
+// The kind becomes the one-shot CLI, like the engine card's install: sd-cli runs the model
+// when a picture is asked for, so "Use for drawing" ends in a draw that works instead of one
+// that waits for a Start. The managed server stays a choice the Images panel offers, where a
+// loaded model can be started and stopped on purpose. The pipeline is cleared to "infer", so
+// a profile chosen for the previous model cannot be carried over to this one.
 func applyPictureSet(settings *config.Settings, paths map[string]string) {
 	settings.Images.CLIModel = paths[hub.PictureRoleCheckpoint]
 	settings.Images.CLIDiffusionModel = paths[hub.PictureRoleDiffusion]
@@ -261,7 +261,7 @@ func applyPictureSet(settings *config.Settings, paths map[string]string) {
 	settings.Images.CLIClipL = paths[hub.PictureRoleClipL]
 	settings.Images.CLIClipG = paths[hub.PictureRoleClipG]
 	settings.Images.CLIT5XXL = paths[hub.PictureRoleT5XXL]
-	settings.Images.Kind = config.ImageKindSD
+	settings.Images.Kind = config.ImageKindCLI
 	settings.Images.Pipeline = ""
 	settings.Images.Enabled = true
 }

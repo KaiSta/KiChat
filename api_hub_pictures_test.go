@@ -390,8 +390,9 @@ func TestTheShelfRowsSayHowTheirModelsDraw(t *testing.T) {
 }
 
 // TestApplyHubImageSetWritesTheWholeModelGroup is the feature in one test: the four parts
-// of a set become the four settings fields their roles name, the kind becomes the managed
-// server, and everything that is not a property of the model is left alone.
+// of a set become the four settings fields their roles name, the kind becomes the one-shot
+// CLI — which draws at once, with no server to start — and everything that is not a property
+// of the model is left alone.
 //
 // It also pins the replacement: a checkpoint, a CLIP encoder and a pipeline chosen for the
 // previous model must not survive, because `-m` beside `--diffusion-model` is the
@@ -413,8 +414,8 @@ func TestApplyHubImageSetWritesTheWholeModelGroup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyHubImageSet: %v", err)
 	}
-	if got.Images.Kind != config.ImageKindSD {
-		t.Errorf("kind = %q, want %q", got.Images.Kind, config.ImageKindSD)
+	if got.Images.Kind != config.ImageKindCLI {
+		t.Errorf("kind = %q, want %q", got.Images.Kind, config.ImageKindCLI)
 	}
 	if !got.Images.Enabled {
 		t.Error("image generation stayed off after a set was applied")
