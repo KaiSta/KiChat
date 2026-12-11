@@ -1796,7 +1796,7 @@ const de = {
 
   // --- the picture shelf (documentation/STORE.md §7.5) ----------------------
 
-  'hub.tabModels': 'Modelle',
+  'hub.tabModels': 'Text',
   'hub.tabPictures': 'Bilder',
   'hub.picturesSubtitle':
     'Ein Bildmodell einrichten: die Dateien laden und als Zeichen-Konfiguration übernehmen.',
@@ -3580,7 +3580,7 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.inkling': 'a 26B mixture, 3.4B active: vision and a 1M window',
   'hub.why.memory': 'memory into quantisation and context rather than size',
 
-  'hub.tabModels': 'Models',
+  'hub.tabModels': 'Text',
   'hub.tabPictures': 'Pictures',
   'hub.picturesSubtitle':
     'Set up picture generation: download a model set and make it the draw configuration.',
@@ -5206,7 +5206,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.inkling': '26B 混合专家，激活 3.4B：读图与 1M 上下文',
   'hub.why.memory': '把显存用在量化和上下文上，而不是更大的模型',
 
-  'hub.tabModels': '模型',
+  'hub.tabModels': '文本',
   'hub.tabPictures': '图像',
   'hub.picturesSubtitle': '设置图像生成：下载模型文件并设为绘图配置。',
   'hub.picturesHeading': '图像模型',
