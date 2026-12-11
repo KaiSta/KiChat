@@ -141,7 +141,7 @@ func TestInstallSDUnpacksTheVulkanBuildAndPointsTheFolderAtIt(t *testing.T) {
 // TestInstallSDChoosesAKindOnlyWhereItCanDraw is the other half of the button: the build
 // that arrived is the one that draws, without a second trip to Settings → Images. The switch
 // is the one-shot CLI and not the managed server, because an unstarted server fails the next
-// picture, and a kind that is already local is kept — a running server holds a loaded model.
+// picture — so a set that had chosen the server is moved too.
 func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
 	model := filepath.Join(t.TempDir(), "model.gguf")
 	cases := []struct {
@@ -152,7 +152,7 @@ func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
 		wantEnabled bool
 	}{
 		{"another backend, a local model named", "", model, config.ImageKindCLI, true},
-		{"a local kind already chosen", config.ImageKindSD, model, config.ImageKindSD, false},
+		{"the managed server was chosen", config.ImageKindSD, model, config.ImageKindCLI, true},
 		{"no local model to draw", "", "", "", false},
 	}
 	for _, tc := range cases {

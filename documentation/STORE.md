@@ -604,15 +604,14 @@ a Metal archive and no Vulkan one, and arm64 Linux and Windows have neither, so 
 see `ErrSDNoArchive` and a sentence pointing at the release page; the hand install of
 `IMAGES.md` §2 still works, and a folder set that way reads as installed on the same card.
 
-The install changes the kind only where it can draw at once. A set that names a local model
-but points at another backend becomes the one-shot CLI, and drawing is switched on with it,
-so the build just unpacked draws on the next request with no server to start. The managed
-server is deliberately not the target: it waits for a Start that the install does not press
-(`StartWithApp` is opt-in), so naming it there would fail the next picture. A local kind
-already chosen is left alone — a running sd-server holds a loaded model, and the CLI's
-per-picture load is no improvement to hand it — and a set with no local model keeps its
-kind, because a switch would stop a working setup to point at nothing. What the card does
-claim is the build: the
+The install moves the kind to the one-shot CLI wherever the settings name a local model, and
+switches drawing on with it: `sd-cli` runs that model per picture, so the build just unpacked
+draws on the next request with no server to start. The managed server is deliberately not the
+target — it waits for a Start that the install does not press (`StartWithApp` is opt-in), so
+naming it would fail the next picture. A set with no local model keeps its kind, because a
+switch would stop a working setup to point at nothing, and a server that was already running
+keeps its process, stopped from the Images panel's own row. What the card does claim is the
+build: the
 unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
 landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
 
