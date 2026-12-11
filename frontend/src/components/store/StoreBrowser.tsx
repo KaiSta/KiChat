@@ -448,6 +448,12 @@ export function StoreBrowser({
             </>
           )}
           <span className="faint">{t('hub.tokenHint')}</span>
+          {/* How to get one, on the field itself: the page that hands a token out is not
+              guessable from here, and a user who needs one is exactly a user who does not
+              know that. A `title` like every other hint in this window — no new tooltip. */}
+          <span className="badge shrink-0 cursor-help" title={t('hub.tokenHelp')}>
+            ?
+          </span>
         </div>
       </header>
 
