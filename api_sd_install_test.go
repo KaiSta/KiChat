@@ -138,6 +138,56 @@ func TestInstallSDUnpacksTheVulkanBuildAndPointsTheFolderAtIt(t *testing.T) {
 	}
 }
 
+// TestInstallSDChoosesAKindOnlyWhereItCanDraw is the other half of the button: the build
+// that arrived is the one that draws, without a second trip to Settings → Images. The switch
+// is the one-shot CLI and not the managed server, because an unstarted server fails the next
+// picture, and a kind that is already local is kept — a running server holds a loaded model.
+func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
+	model := filepath.Join(t.TempDir(), "model.gguf")
+	cases := []struct {
+		name        string
+		kind        string
+		model       string
+		wantKind    string
+		wantEnabled bool
+	}{
+		{"another backend, a local model named", "", model, config.ImageKindCLI, true},
+		{"a local kind already chosen", config.ImageKindSD, model, config.ImageKindSD, false},
+		{"no local model to draw", "", "", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := sdArchive(t, true)
+			srv := newFixtureServer(t, "/archive.zip", archive, nil)
+			a := newSDTestApp(t, archive, srv)
+			a.settingsMu.Lock()
+			a.settings.Images.Kind = tc.kind
+			a.settings.Images.CLIDiffusionModel = tc.model
+			a.settingsMu.Unlock()
+
+			if err := a.InstallSD(); err != nil {
+				t.Fatalf("InstallSD: %v", err)
+			}
+			if status := waitForSDInstall(t, a); status.Error != "" {
+				t.Fatalf("install failed: %s", status.Error)
+			}
+			got := a.Settings().Images
+			if got.Kind != tc.wantKind {
+				t.Errorf("kind = %q, want %q", got.Kind, tc.wantKind)
+			}
+			if got.Enabled != tc.wantEnabled {
+				t.Errorf("enabled = %v, want %v", got.Enabled, tc.wantEnabled)
+			}
+			if got.CLIFolder == "" {
+				t.Error("the installed folder was not written")
+			}
+			if got.CLIDiffusionModel != tc.model {
+				t.Errorf("the local model was changed: %q", got.CLIDiffusionModel)
+			}
+		})
+	}
+}
+
 // TestAnArchiveWithoutTheVulkanBackendIsNotRecorded: the digest proves the bytes are the
 // published ones, not that they unpack into a graphics-card build. A folder with no
 // Vulkan library would draw on the processor while the store said the card was set up, so
