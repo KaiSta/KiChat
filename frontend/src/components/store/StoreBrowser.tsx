@@ -413,39 +413,38 @@ export function StoreBrowser({
         {/* The token the store sends with every request (documentation/STORE.md §8).
             Nothing public needs one; a gated repository does, and that is the whole
             reason this field is here rather than buried in Settings. */}
+        {/* The field stays while a token is stored, because a token expires and the only
+            way to put a new one in its place was to remove it first. Saving one over the
+            old is the refresh: SetHFToken replaces what the keyring holds, and the flag
+            below is read again so a gated row follows it at once. */}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-          {tokenSet ? (
-            <>
-              <span className="faint">{t('hub.tokenSet')}</span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={tokenBusy}
-                onClick={() => void clearToken()}
-              >
-                {t('hub.tokenClear')}
-              </button>
-            </>
-          ) : (
-            <>
-              <input
-                className="input max-w-[16rem]"
-                type="password"
-                autoComplete="off"
-                aria-label={t('hub.tokenLabel')}
-                placeholder={t('hub.tokenLabel')}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={tokenBusy || token.trim() === ''}
-                onClick={() => void saveToken()}
-              >
-                {t('hub.tokenSave')}
-              </button>
-            </>
+          {tokenSet && <span className="faint">{t('hub.tokenSet')}</span>}
+          <input
+            className="input max-w-[16rem]"
+            type="password"
+            autoComplete="off"
+            aria-label={t('hub.tokenLabel')}
+            placeholder={t('hub.tokenLabel')}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={tokenBusy || token.trim() === ''}
+            onClick={() => void saveToken()}
+          >
+            {t('hub.tokenSave')}
+          </button>
+          {tokenSet && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={tokenBusy}
+              onClick={() => void clearToken()}
+            >
+              {t('hub.tokenClear')}
+            </button>
           )}
           <span className="faint">{t('hub.tokenHint')}</span>
           {/* How to get one, on the field itself: the page that hands a token out is not
