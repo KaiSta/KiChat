@@ -201,7 +201,12 @@ export function StorePictures({
   const applySet = async (set: hub.PictureSet) => {
     setRowBusy(set.id)
     try {
-      await App.ApplyHubImageSet(set.id)
+      // The backend writes the whole model group and answers what it stored. Adopting that
+      // answer is what makes Settings → Images show this model: the window holds one copy
+      // of the settings, loaded at start, and the panel draws its draft from that copy.
+      // Without it the button worked and the panel looked like it had not.
+      const stored = await App.ApplyHubImageSet(set.id)
+      useStore.setState({ settings: stored })
       useStore.getState().toast('info', t('hub.pictureApplied', { name: set.name }))
       setSets(await read())
     } catch (err) {
@@ -222,6 +227,10 @@ export function StorePictures({
     setRowBusy(set.id)
     try {
       await App.HubUninstallPicture(set.id)
+      // The uninstall blanks the fields that named one of those files, so this window's
+      // copy is now wrong in the other direction. It answers bytes rather than settings,
+      // so they are read again before the panel can be opened on them.
+      useStore.setState({ settings: await App.GetSettings() })
       useStore.getState().toast('info', t('hub.uninstalled', { name: set.name }))
       setSets(await read())
     } catch (err) {
