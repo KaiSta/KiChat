@@ -2325,6 +2325,8 @@ export namespace main {
 	    installed: boolean;
 	    folder: string;
 	    accelerator: string;
+	    staleFolders: number;
+	    staleBytes: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new SDInstall(source);
@@ -2343,6 +2345,8 @@ export namespace main {
 	        this.installed = source["installed"];
 	        this.folder = source["folder"];
 	        this.accelerator = source["accelerator"];
+	        this.staleFolders = source["staleFolders"];
+	        this.staleBytes = source["staleBytes"];
 	    }
 	}
 	export class SearchStatus {

@@ -196,6 +196,8 @@ export function RemoveLlamaBuild(arg1:string):Promise<void>;
 
 export function RemoveOldLlamaBuilds():Promise<number>;
 
+export function RemoveOldSDInstalls():Promise<number>;
+
 export function RenameChat(arg1:string,arg2:string):Promise<void>;
 
 export function ResolveToolApproval(arg1:string,arg2:string):Promise<boolean>;
