@@ -497,6 +497,25 @@ func TestCLIHealthNamesWhatIsMissing(t *testing.T) {
 		}
 	})
 
+	t.Run("a FLUX.1 set needs its VAE", func(t *testing.T) {
+		// FLUX 1's `--clip_l`/`--t5xxl` pair has no Encoder value, so this is the profile
+		// that skipped every part check while those checks were gated on the encoder: a
+		// missing `--vae` then failed at the draw instead of in the panel.
+		binary := fakeCLI(t, cliRecorder)
+		diffusion := filepath.Join(dir, "flux1-schnell-q4_k.gguf")
+		if err := os.WriteFile(diffusion, []byte("weights"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		client := NewCLI("images", "sd-cli", binary,
+			ModelFiles{DiffusionModel: diffusion},
+			Options{Pipeline: PipelineFor(PipelineFlux1Schnell, "")})
+		client.Lang = german
+		err := client.Health(t.Context())
+		if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "VAE") {
+			t.Errorf("err = %v, want the missing VAE named", err)
+		}
+	})
+
 	t.Run("a working setup", func(t *testing.T) {
 		binary := fakeCLI(t, cliRecorder)
 		model := filepath.Join(dir, "fox.gguf")

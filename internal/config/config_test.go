@@ -1643,6 +1643,8 @@ func TestNormaliseFoldsAnUnknownPipeline(t *testing.T) {
 		{"generic survives", ImagePipelineGeneric, ImagePipelineGeneric},
 		{"klein survives", ImagePipelineFlux3Klein, ImagePipelineFlux3Klein},
 		{"klein base survives", ImagePipelineFlux3KleinBase, ImagePipelineFlux3KleinBase},
+		{"flux.1 schnell survives", ImagePipelineFlux1Schnell, ImagePipelineFlux1Schnell},
+		{"qwen-image survives", ImagePipelineQwenImage, ImagePipelineQwenImage},
 		{"a typo infers", "flux3", ""},
 		{"surrounding space is trimmed", "  generic  ", ImagePipelineGeneric},
 	}

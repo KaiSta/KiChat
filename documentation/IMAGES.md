@@ -2010,11 +2010,13 @@ is resolved on each settings change and on several paths inside one draw.
 
 **The weak spot is the base variant**, which is identified by *absence* — a FLUX 3 layout
 without `ref_time_in.` resolves to Base, including a hypothetical future FLUX 3 checkpoint
-that has the same shape. FLUX.1-schnell rests on the same shape of claim (`no guidance_in.`),
-with one difference in its favour: a dev conversion that dropped those tensors would not load
-at all, so the layout it is read from is the one it needs to draw. A fine-tune that strips those two tensors would be drawn at 20 /
-3.5 instead of 16 / 1.0, and the panel would say it came from the weights. No published file
-that was measured has that shape.
+that has the same shape. A fine-tune that strips those two tensors would be drawn at
+20 / 3.5 instead of 16 / 1.0, and the panel would say it came from the weights. No published
+file that was measured has that shape.
+
+FLUX.1-schnell rests on the same shape of claim (no `guidance_in.`), with one difference in
+its favour: a dev conversion that dropped those tensors would not load at all, so the layout
+is read from a model that needs it.
 
 **What it may change.** Only zeros are filled: a step count the model asked for or the user
 fixed wins, exactly as `pinInt`'s rule. What a profile cannot use is removed rather than

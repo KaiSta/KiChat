@@ -113,16 +113,16 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 		} else if hub.PictureInstalled(root, pic) {
 			// The files are all there, and the Hub is answering: write down what they are
 			// while the names can still be had. This record is what an uninstall reads on a
-			// machine with no connection.
-			if err := hub.RememberPicture(root, pic); err != nil {
-				return nil, err
-			}
+			// machine with no connection. The error is dropped on purpose: this is a listing,
+			// the record is a copy of the disk that the next read writes again, and a folder
+			// this app cannot write to would otherwise empty the shelf over bookkeeping. The
+			// row is correct without it; only the offline Uninstall is not.
+			_ = hub.RememberPicture(root, pic)
 		} else if _, ok := hub.RecordedPicture(root, set); !ok {
 			// Nothing of this set is on the disk any more, so the record must not claim it
-			// was: the folder is the authority, and the record follows it.
-			if err := hub.ForgetPicture(root, set.ID); err != nil {
-				return nil, err
-			}
+			// was: the folder is the authority, and the record follows it. Dropped for the
+			// same reason as the write above.
+			_ = hub.ForgetPicture(root, set.ID)
 		}
 		row := HubPictureSet{
 			ID:          pic.ID,

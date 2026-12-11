@@ -148,6 +148,20 @@ func sameOrigin(a, b *url.URL) bool {
 	return a.Scheme == b.Scheme && strings.EqualFold(a.Host, b.Host)
 }
 
+// sameOriginAs is sameOrigin for two addresses read from strings. It exists for the URLs
+// this client does not build: a cursor in a `Link` header is the server's choice.
+func sameOriginAs(rawURL, base string) bool {
+	a, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	b, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return false
+	}
+	return sameOrigin(a, b)
+}
+
 // Gated reports whether a repository's files need its licence accepted, or a token,
 // before they can be fetched.
 //
@@ -366,6 +380,14 @@ func (c *Client) Tree(ctx context.Context, repo, revision string) ([]File, error
 		next, err = absolute(follow, c.baseURL)
 		if err != nil {
 			return nil, err
+		}
+		// A cursor is a position in the Hub's own listing, so a next page anywhere else is
+		// not one — and `send` puts the user's token on every request this client makes.
+		// The redirect rule drops that header on a foreign origin; a page here is refused
+		// rather than fetched without it, because a listing that pages elsewhere is not the
+		// Hub answering and half of it is not a listing.
+		if !sameOriginAs(next, c.baseURL) {
+			return nil, fmt.Errorf("hub: %s: the next page of the listing is on another host", repo)
 		}
 	}
 	return files, nil
