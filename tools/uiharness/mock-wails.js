@@ -3897,6 +3897,24 @@ Available tools: {{tool_list}}`,
         { role: 't5xxl', repo: 'comfyanonymous/flux_text_encoders', path: 't5xxl_fp8_e4m3fn.safetensors', name: 't5xxl_fp8_e4m3fn.safetensors', size: 4893934904, digest: `sha256:${'9'.repeat(64)}`, targetDir: pictureDir },
       ],
     },
+    // The newest family: a transformer, its own autoencoder and a language model as the text
+    // encoder. The VAE sits behind the same licence gate as the checkpoint, and the caption
+    // that FLUX 3 is drawn from is written by the chat model, so no upsampler is a part here.
+    {
+      id: 'flux3-klein',
+      name: 'FLUX 3 Image Klein',
+      size: 10768333468,
+      placement: 'unchecked',
+      why: 'hub.pictureWhy.flux3',
+      profile: { name: 'FLUX 3 Image Klein', steps: 16, cfg: 1, sampler: 'euler' },
+      installed: false,
+      needsAccess: true,
+      files: [
+        { role: 'diffusion', repo: 'leejet/flux-3-image-klein-GGUF', path: 'flux3-image-klein-Q8_0.gguf', name: 'flux3-image-klein-Q8_0.gguf', size: 6151716032, digest: `sha256:${'d'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'vae', repo: 'black-forest-labs/flux-3-image-klein', path: 'ae.safetensors', name: 'ae.safetensors', size: 336211292, digest: `sha256:${'e'.repeat(64)}`, targetDir: pictureDir },
+        { role: 'llm', repo: 'Qwen/Qwen3-VL-4B-Instruct-GGUF', path: 'Qwen3VL-4B-Instruct-Q8_0.gguf', name: 'Qwen3VL-4B-Instruct-Q8_0.gguf', size: 4280406144, digest: `sha256:${'f'.repeat(64)}`, targetDir: pictureDir },
+      ],
+    },
   ]
 
         // The curated shelf, keyed by the tier floor a row belongs to

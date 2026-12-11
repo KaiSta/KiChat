@@ -140,6 +140,32 @@ var pictureSets = []PictureSet{
 		Since: "unreleased",
 	},
 	{
+		// The newest family, in the shape sd.cpp's guide names: a 6.15 GB Q8_0 transformer, the
+		// 4.28 GB Qwen3-VL 4B it reads text through (`--llm`) and the 0.34 GB autoencoder BFL
+		// ships beside the checkpoint — 10.77 GB installed. Files, sizes and the transformer's
+		// own header were read on 11 December 2026: 359 tensors with `ref_time_in.*`, so the
+		// distilled profile comes from the weights and not from the file name (IMAGES.md §9.5).
+		//
+		// Q8_0 on both is the closest either publisher offers to the bf16 files the guide
+		// draws, and the transformer is 5.6 B, so a smaller quant saves little of what this row
+		// costs. A Q4 transformer would be the other defensible row; this one is the accurate
+		// draw.
+		//
+		// The checkpoint is drawn from a caption, and the chat model that is already loaded
+		// writes it: no prompt upsampler is installed, because BFL's is 18.8 GB — larger than
+		// these three files together (IMAGES.md §9).
+		ID:   "flux3-klein",
+		Name: "FLUX 3 Image Klein",
+		Parts: []PicturePart{
+			{Role: PictureRoleDiffusion, Repo: "leejet/flux-3-image-klein-GGUF", Pattern: "flux3-image-klein-Q8_0.gguf"},
+			{Role: PictureRoleVAE, Repo: "black-forest-labs/flux-3-image-klein", Pattern: "ae.safetensors"},
+			{Role: PictureRoleLLM, Repo: "Qwen/Qwen3-VL-4B-Instruct-GGUF", Pattern: "Qwen3VL-4B-Instruct-Q8_0.gguf"},
+		},
+		Gated: true,
+		Why:   "hub.pictureWhy.flux3",
+		Since: "unreleased",
+	},
+	{
 		// The all-in-one shape: one 6.94 GB safetensors file with its UNet, both CLIP
 		// encoders and its VAE, passed as `-m`. No second download, no pairing to get
 		// wrong, and the row a first-time user should reach for.

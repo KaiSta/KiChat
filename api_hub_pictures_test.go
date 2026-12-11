@@ -175,7 +175,7 @@ func TestHubPictureSetsDropsTheRowItCannotResolve(t *testing.T) {
 			t.Errorf("%s resolved nothing: %+v", row.ID, row)
 		}
 	}
-	// The gated row and the three public ones survived one publisher's outage.
+	// The two gated rows and the two public ones survived one publisher's outage.
 	if len(sets) > 0 && sets[len(sets)-1].ID == "sd15" {
 		t.Error("the dropped row kept its place in the list")
 	}
@@ -232,46 +232,56 @@ func TestHubPictureSetsListsEveryRowWithItsParts(t *testing.T) {
 	}
 }
 
-// TestHubPictureSetsMarksTheOneGatedRow: FLUX's VAE is behind a licence gate, so the row
-// resolves from its public tree and the download needs a token. The view disables Install
-// for exactly that row (hub.needsToken), so a click that must 401 is not offered.
-func TestHubPictureSetsMarksTheOneGatedRow(t *testing.T) {
+// TestHubPictureSetsMarksTheGatedRows: each FLUX autoencoder is behind a licence gate, so
+// both rows resolve from their public trees and their downloads need a token. The view
+// disables Install for exactly those rows (hub.needsToken), so a click that must 401 is not
+// offered.
+//
+// Two rows, not one: FLUX 3 ships its autoencoder in the checkpoint's own gated repository,
+// so the gate is the price of the newest family as well as of FLUX.1 — and a row whose gate
+// is forgotten offers a download that answers 401 with no explanation.
+func TestHubPictureSetsMarksTheGatedRows(t *testing.T) {
 	a := pictureApp(t)
 
 	sets, err := a.HubPictureSets(0)
 	if err != nil {
 		t.Fatalf("HubPictureSets: %v", err)
 	}
-	found := false
+	// Each gated row and the repository its autoencoder sits in: the gate is that one file.
+	want := map[string]string{
+		"flux-schnell": "black-forest-labs/FLUX.1-schnell",
+		"flux3-klein":  "black-forest-labs/flux-3-image-klein",
+	}
+	found := map[string]bool{}
 	for _, row := range sets {
-		if row.ID != "flux-schnell" {
+		gate, gated := want[row.ID]
+		if !gated {
 			if row.NeedsAccess {
 				t.Errorf("%s needs a token, and its files are public", row.ID)
 			}
 			continue
 		}
-		found = true
+		found[row.ID] = true
 		if !row.NeedsAccess {
-			t.Error("the FLUX row does not ask for a token, so the view offers a download that cannot work")
-		}
-		if len(row.Files) != 4 {
-			t.Errorf("files = %d, want the transformer, the VAE and two encoders", len(row.Files))
+			t.Errorf("%s does not ask for a token, so the view offers a download that cannot work", row.ID)
 		}
 		if row.Size <= 0 {
-			t.Errorf("the gated row did not resolve: size=%d", row.Size)
+			t.Errorf("%s: the gated row did not resolve: size=%d", row.ID, row.Size)
 		}
-		var vae HubPictureFile
+		var autoencoder HubPictureFile
 		for _, file := range row.Files {
 			if file.Role == hub.PictureRoleVAE {
-				vae = file
+				autoencoder = file
 			}
 		}
-		if vae.Repo != "black-forest-labs/FLUX.1-schnell" || vae.Name != "ae.safetensors" {
-			t.Errorf("vae = %s/%s, want the gated autoencoder", vae.Repo, vae.Name)
+		if autoencoder.Repo != gate || autoencoder.Name != "ae.safetensors" {
+			t.Errorf("%s: vae = %s/%s, want the gated autoencoder", row.ID, autoencoder.Repo, autoencoder.Name)
 		}
 	}
-	if !found {
-		t.Fatal("the table has no flux-schnell row")
+	for id := range want {
+		if !found[id] {
+			t.Errorf("the table has no %s row", id)
+		}
 	}
 }
 
@@ -348,6 +358,14 @@ func TestTheShelfRowsSayHowTheirModelsDraw(t *testing.T) {
 		Role: hub.PictureRoleCheckpoint, Repo: "stabilityai/stable-diffusion-xl-base-1.0", Path: "sd_xl_base_1.0.safetensors",
 	}); sdxl.Name != "" {
 		t.Errorf("a checkpoint resolved a profile: %+v", sdxl)
+	}
+	// FLUX 3's row lands a name that would also match the family's Base profile if the
+	// variant were guessed from a word: the distilled one is what the pattern installs, and
+	// 20 steps at CFG 3.5 would be the wrong half of its recipe.
+	if flux3 := pictureProfile(a.hubPictureDir(), hub.PictureFile{
+		Role: hub.PictureRoleDiffusion, Repo: "leejet/flux-3-image-klein-GGUF", Path: "flux3-image-klein-Q8_0.gguf",
+	}); flux3.Name != "FLUX 3 Image Klein" || flux3.Steps != 16 || flux3.CFG != 1.0 || flux3.Sampler != "euler" {
+		t.Errorf("flux3 profile = %+v, want FLUX 3 Image Klein at 16 steps, CFG 1.0, euler", flux3)
 	}
 
 	sets, err := a.HubPictureSets(0)

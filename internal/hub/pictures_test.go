@@ -251,39 +251,53 @@ func TestPicturePlacement(t *testing.T) {
 	}
 }
 
-// TestTheFluxRowNamesTheGatedVAE pins the one row whose download needs a token: the
-// autoencoder that answers 401 anonymously is the file behind the gate, and it is named
-// exactly. A `*vae*` pattern here would also match the repository's `vae/` folder entry and
-// its 0.17 GB sibling, and the licence a user accepted would buy the wrong file.
-func TestTheFluxRowNamesTheGatedVAE(t *testing.T) {
-	set, ok := PictureSetByID("flux-schnell")
-	if !ok {
-		t.Fatal("the table lost its flux-schnell row")
+// TestTheFluxRowsNameTheirGatedVAE pins the rows whose download needs a token: each FLUX
+// set's autoencoder answers 401 anonymously, and it is named exactly. A `*vae*` pattern here
+// would also match the repository's `vae/` folder entry and its 0.17 GB sibling, and the
+// licence a user accepted would buy the wrong file.
+//
+// The encoders are pinned beside it because a row that lost one draws nothing: FLUX 1 reads
+// a CLIP and a T5 together, FLUX 3 one language model.
+func TestTheFluxRowsNameTheirGatedVAE(t *testing.T) {
+	want := map[string]struct {
+		vae      string
+		encoders []string
+	}{
+		"flux-schnell": {"black-forest-labs/FLUX.1-schnell", []string{PictureRoleClipL, PictureRoleT5XXL}},
+		"flux3-klein":  {"black-forest-labs/flux-3-image-klein", []string{PictureRoleLLM}},
 	}
-	if !set.Gated {
-		t.Error("the FLUX row is not marked gated, so the store offers a download that answers 401")
-	}
-	parts := map[string]PicturePart{}
-	for _, part := range set.Parts {
-		parts[part.Role] = part
-	}
-	vae, ok := parts[PictureRoleVAE]
-	if !ok {
-		t.Fatal("the set has no VAE")
-	}
-	if vae.Repo != "black-forest-labs/FLUX.1-schnell" || vae.Pattern != "ae.safetensors" {
-		t.Errorf("vae = %s %q, want the gated autoencoder by its exact name", vae.Repo, vae.Pattern)
-	}
-	// A Flux pipeline reads two encoders, and both came from the same repository as the
-	// transformers above: naming them is what makes the set draw at all.
-	for _, role := range []string{PictureRoleClipL, PictureRoleT5XXL} {
-		if _, ok := parts[role]; !ok {
-			t.Errorf("the set has no %s encoder", role)
+	for id, gate := range want {
+		set, ok := PictureSetByID(id)
+		if !ok {
+			t.Fatalf("the table lost its %s row", id)
+		}
+		if !set.Gated {
+			t.Errorf("%s is not marked gated, so the store offers a download that answers 401", id)
+		}
+		parts := map[string]PicturePart{}
+		for _, part := range set.Parts {
+			parts[part.Role] = part
+		}
+		vae, ok := parts[PictureRoleVAE]
+		if !ok {
+			t.Fatalf("%s has no VAE", id)
+		}
+		if vae.Repo != gate.vae || vae.Pattern != "ae.safetensors" {
+			t.Errorf("%s: vae = %s %q, want the gated autoencoder by its exact name", id, vae.Repo, vae.Pattern)
+		}
+		for _, role := range gate.encoders {
+			if _, ok := parts[role]; !ok {
+				t.Errorf("%s has no %s", id, role)
+			}
 		}
 	}
-	// Gated is a fact about the files, not a default: every other row is public.
+	// Gated is a fact about the files, not a default: those two rows are the only ones behind
+	// a licence.
 	for _, other := range PictureSets() {
-		if other.ID != set.ID && other.Gated {
+		if _, gated := want[other.ID]; gated {
+			continue
+		}
+		if other.Gated {
 			t.Errorf("%s is marked gated, and none of its files are behind a licence", other.ID)
 		}
 	}
