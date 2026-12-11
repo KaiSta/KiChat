@@ -1808,7 +1808,12 @@ const de = {
   'hub.sdEngine.why':
     'Zeichnet auf der Karte über Vulkan. Einmal installieren, danach zeichnen die Modelle damit.',
   'hub.sdEngine.install': 'Installieren',
-  'hub.sdEngine.installed': 'Installiert: {{version}} ({{accelerator}})',
+  'hub.sdEngine.installed': 'Installiert: {{build}} ({{accelerator}})',
+  'hub.sdEngine.installedNoBackend':
+    'Installiert: {{build}} – die Bibliotheken nennen kein Backend.',
+  'hub.sdEngine.installedUnnamed':
+    'Installiert: {{accelerator}} – der Ordner nennt seine Version nicht.',
+  'hub.sdEngine.installedUnread': 'Installiert: der Ordner nennt weder Version noch Backend.',
   'hub.sdEngine.unsupported':
     'Für {{platform}} gibt es keinen Vulkan-Build. Lade das Archiv für deinen Rechner herunter und wähle seinen Ordner in den Einstellungen.',
   'hub.pictureUse': 'Zum Zeichnen verwenden',
@@ -3581,7 +3586,12 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.why':
     'Draws on the card through Vulkan. Install it once; the models below then draw with it.',
   'hub.sdEngine.install': 'Install',
-  'hub.sdEngine.installed': 'Installed: {{version}} ({{accelerator}})',
+  'hub.sdEngine.installed': 'Installed: {{build}} ({{accelerator}})',
+  'hub.sdEngine.installedNoBackend':
+    'Installed: {{build}} — its libraries name no backend.',
+  'hub.sdEngine.installedUnnamed':
+    'Installed: {{accelerator}} — the folder does not name its build.',
+  'hub.sdEngine.installedUnread': 'Installed: the folder names neither a build nor a backend.',
   'hub.sdEngine.unsupported':
     'There is no Vulkan build for {{platform}}. Download the archive for your machine and choose its folder in Settings.',
   'hub.pictureUse': 'Use for drawing',
@@ -5194,7 +5204,10 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.title': '显卡引擎',
   'hub.sdEngine.why': '通过 Vulkan 在显卡上作画。安装一次，下面的模型即可使用。',
   'hub.sdEngine.install': '安装',
-  'hub.sdEngine.installed': '已安装：{{version}}（{{accelerator}}）',
+  'hub.sdEngine.installed': '已安装：{{build}}（{{accelerator}}）',
+  'hub.sdEngine.installedNoBackend': '已安装：{{build}}——其库文件未标明后端。',
+  'hub.sdEngine.installedUnnamed': '已安装：{{accelerator}}——该文件夹没有标明其构建版本。',
+  'hub.sdEngine.installedUnread': '已安装：该文件夹既未标明构建版本，也未标明后端。',
   'hub.sdEngine.unsupported':
     '{{platform}} 没有 Vulkan 版本。请下载对应你机器的压缩包，并在设置中选择其文件夹。',
   'hub.pictureUse': '用于绘图',

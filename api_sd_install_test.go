@@ -128,6 +128,10 @@ func TestInstallSDUnpacksTheVulkanBuildAndPointsTheFolderAtIt(t *testing.T) {
 	if want := images.SDVersion; status.Version != want {
 		t.Errorf("version = %q, want %q", status.Version, want)
 	}
+	// The card prints this one, and it comes from the folder this app named.
+	if status.Build != images.SDVersion {
+		t.Errorf("build = %q, want the name of the installed folder %q", status.Build, images.SDVersion)
+	}
 }
 
 // TestAnArchiveWithoutTheVulkanBackendIsNotRecorded: the digest proves the bytes are the
@@ -214,5 +218,35 @@ func TestTheEngineCardReadsWhatTheSettingsPointAt(t *testing.T) {
 	// The path the card prints must be the one the draw would run.
 	if program, err := images.FindProgram(status.Folder, "en"); err != nil || !strings.HasSuffix(program, "sd-cli") {
 		t.Errorf("program = %q, %v; want an sd-cli under the recorded folder", program, err)
+	}
+	// This folder's name says nothing about a build, so the card may say nothing either:
+	// the pinned version is the archive this app would fetch, not the one that is here.
+	if status.Build != "" {
+		t.Errorf("build = %q for a folder named %q, want no claim", status.Build, filepath.Base(dir))
+	}
+
+	// A later release, unzipped by hand: its wrapper directory names it, and that is what
+	// the card prints — the pinned version would be a version this folder does not hold.
+	later := filepath.Join(t.TempDir(), "sd-master-1377-0a1b2c3-bin-Linux-Ubuntu-24.04-x86_64-vulkan")
+	if err := os.MkdirAll(later, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sd-cli", "libggml-vulkan.so"} {
+		if err := os.WriteFile(filepath.Join(later, name), []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.settingsMu.Lock()
+	a.settings.Images.CLIFolder = later
+	a.settingsMu.Unlock()
+	status, err = a.GetSDInstall()
+	if err != nil {
+		t.Fatalf("GetSDInstall: %v", err)
+	}
+	if !status.Installed || status.Build != "master-1377-0a1b2c3" {
+		t.Fatalf("status = %+v, want the later build read from its folder", status)
+	}
+	if status.Build == status.Version {
+		t.Errorf("build = %q is still the pinned version over a hand install", status.Build)
 	}
 }
