@@ -128,7 +128,14 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 			}
 			recorded.Placement = hub.PicturePlacement(recorded.Size, freeVRAM)
 			pic = recorded
-		} else if hub.PictureInstalled(root, pic) {
+		}
+		// One walk of the disk answers both the row's button and what the record should
+		// say. The record is written or cleared only when the Hub answered: with no
+		// connection its entries are the only thing that keeps a set visible.
+		installed := hub.PictureInstalled(root, pic)
+		switch {
+		case err != nil:
+		case installed:
 			// The files are all there, and the Hub is answering: write down what they are
 			// while the names can still be had. This record is what an uninstall reads on a
 			// machine with no connection. The error is dropped on purpose: this is a listing,
@@ -136,11 +143,13 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 			// this app cannot write to would otherwise empty the shelf over bookkeeping. The
 			// row is correct without it; only the offline Uninstall is not.
 			_ = hub.RememberPicture(root, pic)
-		} else if _, ok := hub.RecordedPicture(root, set); !ok {
-			// Nothing of this set is on the disk any more, so the record must not claim it
-			// was: the folder is the authority, and the record follows it. Dropped for the
-			// same reason as the write above.
-			_ = hub.ForgetPicture(root, set.ID)
+		default:
+			if _, ok := hub.RecordedPicture(root, set); !ok {
+				// Nothing of this set is on the disk any more, so the record must not claim
+				// it was: the folder is the authority, and the record follows it. Dropped for
+				// the same reason as the write above.
+				_ = hub.ForgetPicture(root, set.ID)
+			}
 		}
 		row := HubPictureSet{
 			ID:          pic.ID,
@@ -148,7 +157,7 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 			Size:        pic.Size,
 			Placement:   string(pic.Placement),
 			Why:         pic.Why,
-			Installed:   hub.PictureInstalled(root, pic),
+			Installed:   installed,
 			NeedsAccess: pic.Gated,
 			Files:       make([]HubPictureFile, 0, len(pic.Files)),
 		}

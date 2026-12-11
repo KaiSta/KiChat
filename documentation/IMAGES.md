@@ -2022,8 +2022,9 @@ is read from a model that needs it.
 fixed wins, exactly as `pinInt`'s rule. What a profile cannot use is removed rather than
 refused, because those switches are global and a user who set one for another model would
 otherwise be unable to draw at all; the tool result and the recipe both record that it did not
-happen. Today that is the negative prompt on the distilled checkpoint and the second pass on
-Base — the distilled profile's second pass is *kept*, now that it has been drawn. A redraw
+happen. Today that is the negative prompt on the two distilled checkpoints, and the second
+pass on Base and on schnell — the distilled FLUX 3 profile's second pass is *kept*, now that
+it has been drawn. A redraw
 goes through the same adjustment, so a stored recipe cannot draw a second pass under a model
 that has none.
 

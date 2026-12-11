@@ -343,10 +343,6 @@ func UninstallPicture(root string, pic Picture) (int64, error) {
 // opens the folder sees the models rather than the app's bookkeeping.
 const pictureRecordFile = ".picture-sets.json"
 
-// pictureRecordVersion is the record's format. The file outlives the build that wrote it,
-// so a record of a format this build does not know is ignored instead of half-read.
-const pictureRecordVersion = 1
-
 // PictureRecord is what this machine installed, as the picture folder remembers it.
 //
 // It exists for the one case the Hub cannot answer: the file names come from its tree and
@@ -358,8 +354,7 @@ const pictureRecordVersion = 1
 // It is a copy of the folder, not a ledger. An install is still read from the disk
 // (PictureInstalled): the record never adds a set to the shelf that is not there.
 type PictureRecord struct {
-	Version int                `json:"version"`
-	Sets    []PictureRecordSet `json:"sets"`
+	Sets []PictureRecordSet `json:"sets"`
 }
 
 // PictureRecordSet is one installed set: the id the row is named by, and the parts an
@@ -418,9 +413,13 @@ func RecordedPicture(root string, set PictureSet) (Picture, bool) {
 // RememberPicture writes what one installed set consists of into the record in root.
 //
 // It is called while the Hub can still say what the files are — when the shelf reads the set
-// as installed — because that is the only moment the names are known. A set already in the
-// record is replaced, and a record that did not change is not written again: the shelf
-// reads this on every visit.
+// as installed — because that is the only moment the names are known. A record that did not
+// change is not written again: the shelf reads this on every visit.
+//
+// The parts an earlier install wrote are kept while their files are still on disk. A
+// publisher who renamed a file would otherwise drop the copy this machine installed out of
+// the record, and the next Uninstall would leave that file behind — the one case the record
+// exists for.
 func RememberPicture(root string, pic Picture) error {
 	if len(pic.Files) == 0 {
 		return nil
@@ -434,13 +433,40 @@ func RememberPicture(root string, pic Picture) error {
 		entry.Files = append(entry.Files, PictureRecordFile{Role: file.Role, Repo: file.Repo, Path: file.Path})
 	}
 	for i := range rec.Sets {
-		if rec.Sets[i].ID == pic.ID {
-			rec.Sets[i] = entry
-			return writePictureRecord(root, rec)
+		if rec.Sets[i].ID != pic.ID {
+			continue
 		}
+		for _, old := range rec.Sets[i].Files {
+			if recordedFileNamed(entry, old) || !recordedFileLives(root, old) {
+				continue
+			}
+			entry.Files = append(entry.Files, old)
+		}
+		rec.Sets[i] = entry
+		return writePictureRecord(root, rec)
 	}
 	rec.Sets = append(rec.Sets, entry)
 	return writePictureRecord(root, rec)
+}
+
+// recordedFileNamed reports whether the entry already names the same repository path.
+func recordedFileNamed(entry PictureRecordSet, file PictureRecordFile) bool {
+	for _, have := range entry.Files {
+		if have.Repo == file.Repo && have.Path == file.Path {
+			return true
+		}
+	}
+	return false
+}
+
+// recordedFileLives reports whether a part the record names is still on disk under root.
+func recordedFileLives(root string, file PictureRecordFile) bool {
+	target, err := PicturePath(root, PictureFile{Role: file.Role, Repo: file.Repo, Path: file.Path})
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(target)
+	return err == nil && !info.IsDir()
 }
 
 // ForgetPicture removes one set from the record.
@@ -501,7 +527,7 @@ func WithRecordedFiles(pic, recorded Picture) Picture {
 // Failing over a stale marker would turn it into a broken store. A record that cannot be
 // opened for any other reason is an error, because that one will not heal by itself.
 func readPictureRecord(root string) (PictureRecord, error) {
-	empty := PictureRecord{Version: pictureRecordVersion, Sets: []PictureRecordSet{}}
+	empty := PictureRecord{Sets: []PictureRecordSet{}}
 	body, err := os.ReadFile(filepath.Join(root, pictureRecordFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return empty, nil
@@ -510,7 +536,7 @@ func readPictureRecord(root string) (PictureRecord, error) {
 		return PictureRecord{}, err
 	}
 	var rec PictureRecord
-	if err := json.Unmarshal(body, &rec); err != nil || rec.Version != pictureRecordVersion {
+	if err := json.Unmarshal(body, &rec); err != nil {
 		return empty, nil
 	}
 	if rec.Sets == nil {

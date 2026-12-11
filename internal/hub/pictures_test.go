@@ -373,6 +373,67 @@ func TestRememberPictureKeepsTheOtherSets(t *testing.T) {
 	}
 }
 
+// TestAnOlderRecordStillReads: the record outlives the build that wrote it, and the file an
+// earlier build left still names its sets. JSON ignores the version key that used to be
+// there, which is why dropping the field needs no migration.
+func TestAnOlderRecordStillReads(t *testing.T) {
+	root := t.TempDir()
+	body := `{"version":1,"sets":[{"id":"old","files":[{"role":"checkpoint","repo":"org/repo","path":"model.safetensors"}]}]}`
+	if err := os.WriteFile(filepath.Join(root, pictureRecordFile), []byte(body), 0o644); err != nil {
+		t.Fatalf("write the old record: %v", err)
+	}
+	writeFile(t, root, PictureFile{Role: PictureRoleCheckpoint, Repo: "org/repo", Path: "model.safetensors"})
+	if _, ok := RecordedPicture(root, PictureSet{ID: "old"}); !ok {
+		t.Error("a record written before the version field was dropped no longer reads")
+	}
+}
+
+// TestRememberPictureKeepsARenamedFile pins why the record merges rather than replaces. The
+// Hub now names a new file for the set and the install's copy is still on disk, so an
+// uninstall has to remove both; a part whose file is gone is dropped instead, because the
+// folder is the authority on what is there.
+func TestRememberPictureKeepsARenamedFile(t *testing.T) {
+	root := t.TempDir()
+	set := PictureSet{ID: "renamed", Name: "Renamed"}
+	old := PictureFile{Role: PictureRoleDiffusion, Repo: "org/repo", Path: "old.gguf", Name: "old.gguf"}
+	current := PictureFile{Role: PictureRoleDiffusion, Repo: "org/repo", Path: "new.gguf", Name: "new.gguf"}
+
+	writeFile(t, root, old)
+	if err := RememberPicture(root, Picture{PictureSet: set, Files: []PictureFile{old}}); err != nil {
+		t.Fatalf("RememberPicture(old): %v", err)
+	}
+	writeFile(t, root, current)
+	if err := RememberPicture(root, Picture{PictureSet: set, Files: []PictureFile{current}}); err != nil {
+		t.Fatalf("RememberPicture(new): %v", err)
+	}
+	got, ok := RecordedPicture(root, set)
+	if !ok {
+		t.Fatal("the set is not in the record")
+	}
+	if len(got.Files) != 2 {
+		t.Fatalf("files = %d, want the new name and the copy still on disk: %+v", len(got.Files), got.Files)
+	}
+
+	// The old copy is deleted by hand, so the next write drops it.
+	oldTarget, err := PicturePath(root, old)
+	if err != nil {
+		t.Fatalf("PicturePath: %v", err)
+	}
+	if err := os.Remove(oldTarget); err != nil {
+		t.Fatalf("remove the old part: %v", err)
+	}
+	if err := RememberPicture(root, Picture{PictureSet: set, Files: []PictureFile{current}}); err != nil {
+		t.Fatalf("RememberPicture after the delete: %v", err)
+	}
+	got, ok = RecordedPicture(root, set)
+	if !ok {
+		t.Fatal("the set is gone from the record after one part left the disk")
+	}
+	if len(got.Files) != 1 || got.Files[0].Path != current.Path {
+		t.Errorf("files = %+v, want only the part that is still there", got.Files)
+	}
+}
+
 // TestWithRecordedFilesKeepsBothVersions pins the case a publisher's rename creates: the Hub
 // names a file that is not here, the folder holds the one that was installed, and the set to
 // delete is both — otherwise the old multi-gigabyte file is orphaned forever.
