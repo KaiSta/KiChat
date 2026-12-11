@@ -1,0 +1,177 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	goruntime "runtime"
+
+	"kichat/internal/config"
+	"kichat/internal/images"
+	rt "kichat/internal/runtime"
+	"kichat/internal/uimsg"
+)
+
+// SDInstall is the state of the one download that turns a graphics card into a picture
+// backend: the pinned stable-diffusion.cpp Vulkan archive.
+//
+// It crosses the bridge, so every field carries a json tag for the reason UpscalerInstall
+// does: an untagged field arrives in the window under its Go name, and this would be the
+// one status on the screen spelled in capitals.
+type SDInstall struct {
+	Busy  bool   `json:"busy"`
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+	Error string `json:"error"`
+	// Unsupported is this machine's platform when there is no archive for it, empty when
+	// there is one. The sentence that explains it is the window's.
+	Unsupported string `json:"unsupported"`
+	// Size and Version describe the archive the button would fetch.
+	Size    int64  `json:"size"`
+	Version string `json:"version"`
+	// Installed, Folder and Accelerator describe what the settings point at now: whether
+	// a program is found there, which folder that is, and which build its own libraries
+	// say it is. A hand download reads the same way, which is why this is asked of the
+	// setting rather than of this app's install directory.
+	Installed   bool   `json:"installed"`
+	Folder      string `json:"folder"`
+	Accelerator string `json:"accelerator"`
+}
+
+// GetSDInstall reports that state. It does not touch the network: the archive is a table
+// row, and a download's progress is what the installer has already reported.
+func (a *App) GetSDInstall() (SDInstall, error) {
+	if err := a.ensure(); err != nil {
+		return SDInstall{}, err
+	}
+	status := SDInstall{}
+	build, err := a.sdBuildFor(goruntime.GOOS, goruntime.GOARCH)
+	switch {
+	case err == nil:
+		status.Size, status.Version = build.Size, build.Version
+	case errors.Is(err, images.ErrSDNoArchive):
+		status.Unsupported = goruntime.GOOS + "/" + goruntime.GOARCH
+	default:
+		// A table that cannot answer is a broken build, not a state to render: the card
+		// has no button for it and a sentence would only hide it.
+		return SDInstall{}, err
+	}
+	lang := config.ModelLanguage(a.Settings().Language)
+	folder := a.Settings().Images.CLIFolder
+	status.Folder = folder
+	if folder != "" {
+		// The same call the draw makes, so "installed" here cannot mean something the
+		// draw would refuse.
+		if _, err := images.FindProgram(folder, lang); err == nil {
+			status.Installed = true
+			status.Accelerator = images.AcceleratorOf(folder)
+		}
+	}
+	a.sdMu.Lock()
+	status.Busy = a.sdBusy
+	status.Done, status.Total = a.sdDone, a.sdTotal
+	status.Error = a.sdErr
+	a.sdMu.Unlock()
+	return status, nil
+}
+
+// InstallSD fetches the pinned Vulkan archive, checks that what arrived is really the
+// build it claims, and points the picture settings at its folder.
+//
+// It returns as soon as the download is under way: the archive is 33 to 46 MB, and a
+// bound method blocks the window that called it. GetSDInstall reports the progress and
+// the outcome.
+//
+// The kind is not changed here. What the folder is used for — one draw at a time, or a
+// server kept loaded — is a decision the Images panel and "Use for drawing" already
+// carry, and a download that switched the backend under a user drawing through a WebUI
+// server would be answering a question nobody asked.
+func (a *App) InstallSD() error {
+	if err := a.ensure(); err != nil {
+		return err
+	}
+	if a.ctx == nil || a.sdInstaller == nil {
+		return uimsg.Errorf("app.notReady")
+	}
+	build, err := a.sdBuildFor(goruntime.GOOS, goruntime.GOARCH)
+	if err != nil {
+		return err
+	}
+	a.sdMu.Lock()
+	if a.sdBusy {
+		a.sdMu.Unlock()
+		return uimsg.Errorf("download.running")
+	}
+	a.sdBusy, a.sdErr = true, ""
+	a.sdDone, a.sdTotal = 0, build.Size
+	a.sdMu.Unlock()
+	go a.installSD(build)
+	return nil
+}
+
+// sdBuildFor answers the pinned archive for one platform, or why there is none. The
+// table is a field of the app so a test can serve a fixture instead of 46 MB from GitHub.
+func (a *App) sdBuildFor(goos, goarch string) (images.SDRuntimeBuild, error) {
+	if a.sdBuild == nil {
+		return images.SDRuntimeBuild{}, uimsg.Errorf("app.notReady")
+	}
+	return a.sdBuild(goos, goarch)
+}
+
+// installSD is the download itself, on its own goroutine.
+func (a *App) installSD(build images.SDRuntimeBuild) {
+	asset := rt.Asset{
+		Tag:     build.Version,
+		Name:    build.Name,
+		URL:     build.URL,
+		Size:    build.Size,
+		Digest:  build.Digest,
+		Variant: build.Accelerator,
+		Binary:  build.Binary,
+	}
+	if _, err := a.sdInstaller.Install(a.ctx, asset); err != nil {
+		a.finishSD(err)
+		return
+	}
+	folder := filepath.Join(a.sdInstaller.Dir, asset.Dir())
+	folder, err := images.VerifySDRuntimeInstall(folder, goruntime.GOOS, config.ModelLanguage(a.Settings().Language))
+	if err != nil {
+		a.finishSD(err)
+		return
+	}
+
+	a.settingsMu.Lock()
+	a.settings.Images.CLIFolder = folder
+	updated := a.settings.Clone()
+	a.settingsMu.Unlock()
+	if err := a.sanitize(updated).Save(a.store); err != nil {
+		a.finishSD(fmt.Errorf("Installation speichern: %w", err))
+		return
+	}
+	// The tool service resolves the program when it is built, so without this the panel
+	// and the next draw would keep using the folder from before the download.
+	a.rebuildServices(updated)
+	a.logInfo("stable-diffusion.cpp %s installiert: %s", build.Version, folder)
+	a.finishSD(nil)
+}
+
+// recordSDProgress is the installer's progress callback. The installer also names the step
+// it is on, which nothing here reports: the card draws a bar and the bytes, and a word for
+// "unpacking" would be one more string to translate for a second of a 46 MB download.
+func (a *App) recordSDProgress(p rt.Progress) {
+	a.sdMu.Lock()
+	a.sdDone, a.sdTotal = p.Done, p.Total
+	a.sdMu.Unlock()
+}
+
+// finishSD ends the download, successfully or not.
+func (a *App) finishSD(err error) {
+	a.sdMu.Lock()
+	a.sdBusy = false
+	if err != nil {
+		a.sdErr = err.Error()
+	} else {
+		a.sdErr = ""
+	}
+	a.sdMu.Unlock()
+}

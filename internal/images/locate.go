@@ -13,12 +13,13 @@ import (
 // This file is how the app is *given* stable-diffusion.cpp, and how it says which
 // build of it the user has.
 //
-// KiChat does not download it. The project publishes its archives on GitHub
-// (`leejet/stable-diffusion.cpp`) and every one of them carries both `sd-cli` and
-// `sd-server`, so the one step a user performs is: download the archive for their
-// machine and unpack it. What this app adds is not a downloader but the two things
-// that step leaves undone — knowing *which* archive to take, and telling the app
-// where it landed without making anybody type a path.
+// The project publishes its archives on GitHub (`leejet/stable-diffusion.cpp`) and every
+// one of them carries both `sd-cli` and `sd-server`. One archive is now downloaded here —
+// the Vulkan build, from the store, because a picture on a graphics card is the case a
+// user should not have to assemble by hand (sd_install.go) — and every other build still
+// arrives the way it always did: download the archive for the machine and unpack it. What
+// this file adds to both is the same two things: knowing *which* archive to take, and
+// telling the app where it landed without making anybody type a path.
 //
 // The published names were read off the project's own releases (tag
 // `master-961-60423ab`): `sd-master-60423ab-bin-Linux-Ubuntu-24.04-x86_64.zip` and

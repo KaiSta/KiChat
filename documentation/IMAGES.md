@@ -407,8 +407,14 @@ interface, so there is exactly one place the vendor's list can be wrong, and eac
 archive to look for — with `{tag}` where the release's own build token goes, because the
 filename carries it and cannot be written down in advance.
 
-So the user's step is: download the archive for their machine and unpack it. KiChat's part is
-the two things that step leaves undone.
+So the user's step is: download the archive for their machine and unpack it. **One of them is
+now done for the user**: the store fetches the pinned **Vulkan** build on Linux x86-64 and
+Windows x86-64, verifies its published sha256, unpacks it, and writes its folder into
+`CLIFolder` (`internal/images/sd_install.go`, `api_sd_install.go`, `STORE.md` §7.5). That is
+the graphics-card case and the one a user should not have to assemble by hand; every other
+build — macOS's Metal one, a CUDA or ROCm build for the vendor that needs it — still arrives
+by the hand install below, and the folder it lands in reads the same way. For the hand install,
+KiChat's part is the two things that step leaves undone.
 
 - **Which archive to take.** The panel lists this platform's published builds, shows the
   filename pattern of the chosen one, notes the CUDA runtime it wants beside it, and opens the

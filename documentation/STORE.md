@@ -593,6 +593,24 @@ in three repositories), **SDXL 1.0** (6.94 GB, one file) and **Stable Diffusion 
 three rows are readable without a token; both FLUX rows need one, and they are why the
 store has a token field at all.
 
+**The engine is a card above the sets.** A set is weights; the program that draws them is
+stable-diffusion.cpp, and a shelf of models with no program is a shelf that cannot draw. The
+first card therefore fetches the **Vulkan** build of it — 46 MB on Linux x86-64 and 33 MB on
+Windows x86-64, pinned to `master-1226-8dfbec8` with the release's own sha256 for each
+archive (`internal/images/sd_install.go`) — and writes its folder into `CLIFolder`, the field
+both the CLI kind and the managed server read. Vulkan is the build that draws on an AMD or an
+NVIDIA card without a vendor runtime, which is the case the card exists for. macOS publishes
+a Metal archive and no Vulkan one, and arm64 Linux and Windows have neither, so those machines
+see `ErrSDNoArchive` and a sentence pointing at the release page; the hand install of
+`IMAGES.md` §2 still works, and a folder set that way reads as installed on the same card.
+
+The install does **not** change the kind. Whether the folder runs one draw at a time or as a
+server kept loaded is the Images panel's decision, and `Use for drawing` already selects the
+server; a download that switched the backend under a user drawing through a WebUI server
+would be answering a question nobody asked. What the card does claim is the build: the
+unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
+landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
+
 **FLUX 3 is the row that draws from a caption.** Its checkpoint was trained on full scene
 descriptions, so `internal/images` gives it a profile with a caption default (`IMAGES.md`
 §9): the chat model that is already loaded writes that caption on the request of the draw

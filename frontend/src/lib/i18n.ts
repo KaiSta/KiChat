@@ -1465,6 +1465,8 @@ const de = {
   'err.images.drawInProgress': 'es wird bereits ein Bild gezeichnet — warte, bis es fertig ist',
   'err.images.noUpscalerArchive':
     'für diese Plattform gibt es kein Real-ESRGAN-Archiv — installiere das Programm von Hand und wähle seinen Pfad',
+  'err.images.noSDRuntimeArchive':
+    'für diese Plattform gibt es keinen Vulkan-Build von stable-diffusion.cpp — lade das Archiv für deinen Rechner herunter und wähle seinen Ordner',
   'err.chat.tooLargeFoldedLimitRequested':
     'Die Anfrage ist zu groß für {{1}} (höchstens {{2}} Token pro Anfrage, angefragt waren {{3}}) — auch mit komprimiertem Verlauf passt sie nicht hinein. Kürze die Nachricht, entferne Anhänge oder wähle ein Modell mit einem höheren Limit.',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -1800,6 +1802,13 @@ const de = {
   'hub.picturesHint':
     'Die Dateien landen unter {{dir}}. „Zum Zeichnen verwenden“ trägt sie in Einstellungen → Bilder ein; das Programm sd-server wählst du dort einmal.',
   'hub.pictureEmpty': 'Der Store hat gerade kein Bildmodell, das er prüfen konnte.',
+  'hub.sdEngine.title': 'Engine für die Grafikkarte',
+  'hub.sdEngine.why':
+    'Zeichnet auf der Karte über Vulkan. Einmal installieren, danach zeichnen die Modelle damit.',
+  'hub.sdEngine.install': 'Installieren',
+  'hub.sdEngine.installed': 'Installiert: {{version}} ({{accelerator}})',
+  'hub.sdEngine.unsupported':
+    'Für {{platform}} gibt es keinen Vulkan-Build. Lade das Archiv für deinen Rechner herunter und wähle seinen Ordner in den Einstellungen.',
   'hub.pictureUse': 'Zum Zeichnen verwenden',
   'hub.pictureApplied': '{{name}} ist eingerichtet. Starte den Server in Einstellungen → Bilder.',
   'hub.pictureStoreButton': 'Bildmodell im Store holen',
@@ -3239,6 +3248,8 @@ const en: Record<keyof typeof de, string> = {
   'err.images.drawInProgress': 'a picture is already being drawn — wait for it to finish',
   'err.images.noUpscalerArchive':
     'there is no Real-ESRGAN archive for this platform — install the program by hand and choose its path',
+  'err.images.noSDRuntimeArchive':
+    'there is no stable-diffusion.cpp Vulkan build for this platform — download the archive for your machine and choose its folder',
   'err.chat.tooLargeFoldedLimitRequested':
     'The request is too large for {{1}} (at most {{2}} tokens per request, {{3}} were requested) — it does not fit even with a compacted history. Shorten the message, remove attachments, or choose a model with a higher limit.',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -3562,6 +3573,13 @@ const en: Record<keyof typeof de, string> = {
   'hub.picturesHint':
     'The files land under {{dir}}. “Use for drawing” writes them into Settings → Images; the sd-server program is picked there, once.',
   'hub.pictureEmpty': 'The store has no picture model it could check just now.',
+  'hub.sdEngine.title': 'Engine for your graphics card',
+  'hub.sdEngine.why':
+    'Draws on the card through Vulkan. Install it once; the models below then draw with it.',
+  'hub.sdEngine.install': 'Install',
+  'hub.sdEngine.installed': 'Installed: {{version}} ({{accelerator}})',
+  'hub.sdEngine.unsupported':
+    'There is no Vulkan build for {{platform}}. Download the archive for your machine and choose its folder in Settings.',
   'hub.pictureUse': 'Use for drawing',
   'hub.pictureApplied': '{{name}} is set up. Start the server in Settings → Images.',
   'hub.pictureStoreButton': 'Get a picture model in the store',
@@ -4880,6 +4898,8 @@ const zh: Record<keyof typeof de, string> = {
   'err.images.cancelled': '绘图已停止',
   'err.images.drawInProgress': '已经在绘制一张图片 — 请等它完成',
   'err.images.noUpscalerArchive': '此平台没有 Real-ESRGAN 压缩包 — 请手动安装程序并选择其路径',
+  'err.images.noSDRuntimeArchive':
+    '此平台没有 stable-diffusion.cpp 的 Vulkan 版本 — 请下载对应你机器的压缩包并选择其文件夹',
   'err.chat.tooLargeFoldedLimitRequested':
     '请求对 {{1}} 来说过大（每次请求最多 {{2}} 个 token，本次请求为 {{3}}）——即使压缩历史后也放不下。请缩短消息、移除附件，或选择上限更高的模型。',
   'err.chat.tooLargeFoldFailedLimitRequested':
@@ -5165,6 +5185,12 @@ const zh: Record<keyof typeof de, string> = {
   'hub.picturesHint':
     '文件会保存到 {{dir}}。点“用于绘图”会把这些路径写入 设置 → 图像；sd-server 程序只需在那里选择一次。',
   'hub.pictureEmpty': '商店目前没有可检查的图像模型。',
+  'hub.sdEngine.title': '显卡引擎',
+  'hub.sdEngine.why': '通过 Vulkan 在显卡上作画。安装一次，下面的模型即可使用。',
+  'hub.sdEngine.install': '安装',
+  'hub.sdEngine.installed': '已安装：{{version}}（{{accelerator}}）',
+  'hub.sdEngine.unsupported':
+    '{{platform}} 没有 Vulkan 版本。请下载对应你机器的压缩包，并在设置中选择其文件夹。',
   'hub.pictureUse': '用于绘图',
   'hub.pictureApplied': '{{name}} 已设置。请在 设置 → 图像 中启动服务器。',
   'hub.pictureStoreButton': '在商店获取图像模型',

@@ -2313,6 +2313,36 @@ export namespace main {
 		}
 	}
 	
+	export class SDInstall {
+	    busy: boolean;
+	    done: number;
+	    total: number;
+	    error: string;
+	    unsupported: string;
+	    size: number;
+	    version: string;
+	    installed: boolean;
+	    folder: string;
+	    accelerator: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SDInstall(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.busy = source["busy"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.error = source["error"];
+	        this.unsupported = source["unsupported"];
+	        this.size = source["size"];
+	        this.version = source["version"];
+	        this.installed = source["installed"];
+	        this.folder = source["folder"];
+	        this.accelerator = source["accelerator"];
+	    }
+	}
 	export class SearchStatus {
 	    providers: Record<string, boolean>;
 	    order: string[];
