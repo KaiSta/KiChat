@@ -15,7 +15,7 @@ export function StoreView() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <StoreBrowser onInstalled={queue.refresh} />
+      <StoreBrowser onInstalled={queue.refresh} queue={queue} />
       <StoreQueue queue={queue} />
     </div>
   )

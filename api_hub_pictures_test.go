@@ -322,6 +322,55 @@ func TestHubPictureSetsReadsInstalledOnlyWhenEveryPartIsThere(t *testing.T) {
 	}
 }
 
+// TestTheShelfRowsSayHowTheirModelsDraw pins the profile line on the shelf: a set's row
+// says the numbers its model draws with, so a user does not have to open Settings to learn
+// that Qwen-Image runs at CFG 2.5.
+//
+// The fake Hub names every file after its pattern (`Q4_K_M.gguf`), which carries no marker,
+// so the Qwen numbers are read through pictureProfile — the call the row makes — with the
+// file name the real repository serves. The wiring from a resolved row is pinned on the
+// FLUX row, whose pattern is its real file name.
+func TestTheShelfRowsSayHowTheirModelsDraw(t *testing.T) {
+	a := pictureApp(t)
+
+	qwen := pictureProfile(a.hubPictureDir(), hub.PictureFile{
+		Role: hub.PictureRoleDiffusion, Repo: "QuantStack/Qwen-Image-GGUF", Path: "Qwen_Image-Q4_K_M.gguf",
+	})
+	if qwen.Name != "Qwen-Image" || qwen.CFG != 2.5 || qwen.Sampler != "euler" {
+		t.Errorf("qwen profile = %+v, want Qwen-Image at CFG 2.5 with euler", qwen)
+	}
+	// Its guide prints no `--steps`, so the row must not claim one.
+	if qwen.Steps != 0 {
+		t.Errorf("qwen steps = %d, want 0: no guide prints a step count for it", qwen.Steps)
+	}
+	// A checkpoint has no pipeline to read, so nothing is claimed for it.
+	if sdxl := pictureProfile(a.hubPictureDir(), hub.PictureFile{
+		Role: hub.PictureRoleCheckpoint, Repo: "stabilityai/stable-diffusion-xl-base-1.0", Path: "sd_xl_base_1.0.safetensors",
+	}); sdxl.Name != "" {
+		t.Errorf("a checkpoint resolved a profile: %+v", sdxl)
+	}
+
+	sets, err := a.HubPictureSets(0)
+	if err != nil {
+		t.Fatalf("HubPictureSets: %v", err)
+	}
+	if len(sets) == 0 {
+		t.Fatal("no row resolved, so nothing was checked")
+	}
+	foundFlux := false
+	for _, row := range sets {
+		if row.ID == "flux-schnell" {
+			foundFlux = true
+			if row.Profile.Name != "FLUX.1 schnell" || row.Profile.Steps != 4 || row.Profile.CFG != 1.0 || row.Profile.Sampler != "euler" {
+				t.Errorf("flux profile = %+v, want FLUX.1 schnell at 4 steps, CFG 1.0, euler", row.Profile)
+			}
+		}
+	}
+	if !foundFlux {
+		t.Fatal("the table has no flux-schnell row")
+	}
+}
+
 // TestApplyHubImageSetWritesTheWholeModelGroup is the feature in one test: the four parts
 // of a set become the four settings fields their roles name, the kind becomes the managed
 // server, and everything that is not a property of the model is left alone.

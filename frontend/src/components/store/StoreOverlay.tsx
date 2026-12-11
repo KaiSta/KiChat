@@ -47,7 +47,7 @@ export function StoreOverlay({ onClose }: { onClose: () => void }) {
         }}
       >
         <div className="flex min-h-0 flex-1">
-          <StoreBrowser onInstalled={queue.refresh} autoFocus onClose={onClose} />
+          <StoreBrowser onInstalled={queue.refresh} queue={queue} autoFocus onClose={onClose} />
           <StoreQueue queue={queue} />
         </div>
       </div>
