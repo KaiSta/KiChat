@@ -209,8 +209,9 @@ func (a *App) RemoveOldSDInstalls() (int64, error) {
 // The managed server is not chosen here, because it waits for a Start this call does not
 // press (StartWithApp is opt-in) and naming it would fail the next picture. A set that
 // names no local model keeps its kind — there is nothing for the new program to draw — and
-// a server started before the install keeps its process, stopped from the Images panel's
-// own row.
+// so does a managed server the user asked KiChat to start at launch, because that server
+// starts itself. A server started before the install keeps its process, stopped from the
+// Images panel's own row.
 func (a *App) InstallSD() error {
 	if err := a.ensure(); err != nil {
 		return err
@@ -267,9 +268,11 @@ func (a *App) installSD(build images.SDRuntimeBuild) {
 
 	a.settingsMu.Lock()
 	a.settings.Images.CLIFolder = folder
-	// Why the CLI and not "Use for drawing"'s server choice is in InstallSD's comment.
+	// Why the CLI and not "Use for drawing"'s server choice is in InstallSD's comment, and
+	// so is the one kind it does not move: a server the user starts at launch.
 	img := &a.settings.Images
-	if img.CLIModel != "" || img.CLIDiffusionModel != "" {
+	local := img.CLIModel != "" || img.CLIDiffusionModel != ""
+	if local && !(config.IsImageSD(img.Kind) && img.StartWithApp) {
 		img.Kind = config.ImageKindCLI
 		img.Enabled = true
 	}

@@ -148,12 +148,14 @@ func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
 		name        string
 		kind        string
 		model       string
+		withApp     bool
 		wantKind    string
 		wantEnabled bool
 	}{
-		{"another backend, a local model named", "", model, config.ImageKindCLI, true},
-		{"the managed server was chosen", config.ImageKindSD, model, config.ImageKindCLI, true},
-		{"no local model to draw", "", "", "", false},
+		{"another backend, a local model named", "", model, false, config.ImageKindCLI, true},
+		{"the managed server was chosen", config.ImageKindSD, model, false, config.ImageKindCLI, true},
+		{"the server starts with the app", config.ImageKindSD, model, true, config.ImageKindSD, false},
+		{"no local model to draw", "", "", false, "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,6 +165,7 @@ func TestInstallSDChoosesAKindOnlyWhereItCanDraw(t *testing.T) {
 			a.settingsMu.Lock()
 			a.settings.Images.Kind = tc.kind
 			a.settings.Images.CLIDiffusionModel = tc.model
+			a.settings.Images.StartWithApp = tc.withApp
 			a.settingsMu.Unlock()
 
 			if err := a.InstallSD(); err != nil {
