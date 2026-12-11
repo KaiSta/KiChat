@@ -3,6 +3,7 @@ package images
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"kichat/internal/uimsg"
@@ -38,8 +39,16 @@ const (
 	// draw and the server the sdserver kind keeps loaded.
 	SDProgram = "sd-cli"
 
+	// sdRepo is the project itself: one name, because two addresses are built from it.
+	sdRepo = "leejet/stable-diffusion.cpp"
+
 	// sdRelease is where every archive below is downloaded from.
-	sdRelease = "https://github.com/leejet/stable-diffusion.cpp/releases/download/" + SDVersion + "/"
+	sdRelease = "https://github.com/" + sdRepo + "/releases/download/" + SDVersion + "/"
+
+	// SDReleaseURL is the one document a newer-release check reads: GitHub's newest
+	// published release of the project. It is a question, not a download — the answer is a
+	// tag of a few bytes.
+	SDReleaseURL = "https://api.github.com/repos/" + sdRepo + "/releases/latest"
 )
 
 // SDRuntimeBuild is one downloadable stable-diffusion.cpp archive.
@@ -91,6 +100,39 @@ func SDRuntimeBuildFor(goos, goarch string) (SDRuntimeBuild, error) {
 		return SDRuntimeBuild{}, fmt.Errorf("%w (%s/%s)", ErrSDNoArchive, goos, goarch)
 	}
 	return build, nil
+}
+
+// ReleaseNewer reports whether latest names a later build than pinned.
+//
+// A tag is `master-<build>-<sha>` and only the number orders two of them: upstream also
+// prunes old tags, so "different" is not "newer" and a check that said so would call a
+// pruned build newer than the one that replaced it. Only the first two fields are read, so
+// a suffix upstream may append does not change the order. A tag without a number at its
+// front is not an answer and gives false: the card then says nothing rather than something
+// wrong.
+func ReleaseNewer(pinned, latest string) bool {
+	p, ok := releaseNumber(pinned)
+	if !ok {
+		return false
+	}
+	l, ok := releaseNumber(latest)
+	if !ok {
+		return false
+	}
+	return l > p
+}
+
+// releaseNumber reads the build number out of a `master-<build>-…` tag.
+func releaseNumber(tag string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(tag), "-")
+	if len(parts) < 3 || parts[0] != "master" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, false
+	}
+	return n, true
 }
 
 // BuildTokenOf reads the release token out of a folder's own name, or answers empty when

@@ -233,6 +233,52 @@ func TestRemoveOldSDInstallsFreesOnlyTheUnusedFolders(t *testing.T) {
 	}
 }
 
+// TestCheckSDReleaseComparesAndCaches is the card's only network question: the newest tag is
+// ordered against the pin, and a second look inside the hour reuses the first answer instead
+// of spending another request out of GitHub's unauthenticated budget.
+func TestCheckSDReleaseComparesAndCaches(t *testing.T) {
+	a := newSettingsTestApp(t, config.Default(), t.TempDir())
+	a.ctx = context.Background()
+	tasks := 0
+	a.sdReleaseLookup = func(context.Context) (string, error) {
+		tasks++
+		return "master-1300-0a1b2c3", nil
+	}
+
+	reading, err := a.CheckSDRelease()
+	if err != nil {
+		t.Fatalf("CheckSDRelease: %v", err)
+	}
+	if !reading.Newer || reading.Latest != "master-1300-0a1b2c3" || reading.Error != "" {
+		t.Fatalf("reading = %+v, want the later release named as newer", reading)
+	}
+	if tasks != 1 {
+		t.Fatalf("the lookup ran %d times, want once", tasks)
+	}
+
+	if again, err := a.CheckSDRelease(); err != nil || !again.Newer || tasks != 1 {
+		t.Fatalf("second check = %+v, %v, %d lookups; want the cached answer and no request", again, err, tasks)
+	}
+}
+
+// TestACheckThatCouldNotBeMadeIsNotCurrent: the two quiet states are different. A failed
+// lookup says so in the reading, and the card prints that rather than nothing newer.
+func TestACheckThatCouldNotBeMadeIsNotCurrent(t *testing.T) {
+	a := newSettingsTestApp(t, config.Default(), t.TempDir())
+	a.ctx = context.Background()
+	a.sdReleaseLookup = func(context.Context) (string, error) {
+		return "", errors.New("update.releaseQuery: no route to host")
+	}
+
+	reading, err := a.CheckSDRelease()
+	if err != nil {
+		t.Fatalf("CheckSDRelease: %v", err)
+	}
+	if reading.Newer || reading.Latest != "" || reading.Error == "" {
+		t.Fatalf("reading = %+v, want an answer that says it could not ask", reading)
+	}
+}
+
 // TestTheEngineCardSaysWhenThereIsNoArchive: the button cannot work everywhere, and the
 // card says so before it is pressed. A Mac is the case that matters: upstream publishes a
 // Metal build and no Vulkan one.

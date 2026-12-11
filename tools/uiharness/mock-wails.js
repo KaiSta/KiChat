@@ -896,6 +896,8 @@ Available tools: {{tool_list}}`,
   const sdEngineParam = search.get('sdengine') ?? ''
   const sdReadings = {
     installed: { installed: true, build: 'master-1226-8dfbec8', backend: 'vulkan' },
+    // `?sdengine=newer` is the same install, with upstream having published a later build.
+    newer: { installed: true, build: 'master-1226-8dfbec8', backend: 'vulkan' },
     nobackend: { installed: true, build: 'master-1226-8dfbec8', backend: '' },
     hand: { installed: true, build: '', backend: 'vulkan' },
     unread: { installed: true, build: '', backend: '' },
@@ -5500,6 +5502,18 @@ Available tools: {{tool_list}}`,
         if (paths.has(settings.images[key])) settings.images[key] = ''
       }
       return Promise.resolve(set.size)
+    },
+    // The newer-release reading: `?sdengine=newer` is a project that published a build
+    // after the pinned one, and `?sdcheck=fail` is a lookup that could not be made — the
+    // two states the card tells apart from "nothing newer".
+    CheckSDRelease: () => {
+      if (new URLSearchParams(location.search).get('sdcheck') === 'fail') {
+        return Promise.resolve({ newer: false, latest: '', error: 'update.releaseQuery: dial tcp: network is unreachable' })
+      }
+      if (sdEngineParam === 'newer') {
+        return Promise.resolve({ newer: true, latest: 'master-1300-0a1b2c3', error: '' })
+      }
+      return Promise.resolve({ newer: false, latest: 'master-1226-8dfbec8', error: '' })
     },
     RemoveOldSDInstalls: () => {
       const freed = sdInstall.staleBytes

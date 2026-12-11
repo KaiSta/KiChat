@@ -158,6 +158,20 @@ export function StorePictures({
     }
   }
 
+  // Whether upstream has a newer build than the pinned one: one request the first time this
+  // shelf is opened, which the backend then reuses for an hour. Nothing is downloaded either
+  // way, and the card only says the release exists — installing it is the hand install.
+  const [release, setRelease] = useState<Awaited<ReturnType<typeof App.CheckSDRelease>> | null>(null)
+  useEffect(() => {
+    void (async () => {
+      try {
+        setRelease(await App.CheckSDRelease())
+      } catch (err) {
+        useStore.getState().toast('error', errText(err))
+      }
+    })()
+  }, [])
+
   // Every install unpacks its own folder, so an upgrade leaves the previous build behind at
   // 46 MB. The bridge deletes the folders the settings no longer point at and answers the
   // bytes; the card reads the shelf again so the line goes once nothing is left.
@@ -295,6 +309,14 @@ export function StorePictures({
                     })
                   : t('hub.sdEngine.why')}
               </p>
+              {release?.newer === true && (
+                <p className="faint mt-1 text-[11px]">
+                  {t('hub.sdEngine.newer', { latest: release.latest })}
+                </p>
+              )}
+              {release !== null && release.error !== '' && (
+                <p className="faint mt-1 text-[11px]">{t('hub.sdEngine.newerUnknown')}</p>
+              )}
               {engine.unsupported !== '' && (
                 <p className="faint mt-1 text-[11px]">
                   {t('hub.sdEngine.unsupported', { platform: engine.unsupported })}

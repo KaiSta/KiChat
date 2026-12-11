@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	goruntime "runtime"
+	"time"
 
 	"kichat/internal/config"
 	"kichat/internal/images"
 	rt "kichat/internal/runtime"
 	"kichat/internal/uimsg"
+	"kichat/internal/update"
 )
 
 // SDInstall is the state of the one download that turns a graphics card into a picture
@@ -89,6 +92,78 @@ func (a *App) GetSDInstall() (SDInstall, error) {
 		status.StaleFolders, status.StaleBytes = a.sdInstaller.Stale(folder)
 	}
 	return status, nil
+}
+
+// SDRelease is the answer to "has upstream released a newer stable-diffusion.cpp than the one
+// this app pins?", as the engine card reads it.
+//
+// Error is kept apart from Newer=false for the reason AppUpdate keeps it: "nothing newer" and
+// "could not ask" are different statements, and only one of them is a claim about upstream.
+// There is no Checked field, unlike AppUpdate, because the card prints nothing for "current":
+// the two states it renders are "newer" and "could not ask", and a reading that says neither
+// is the quiet one.
+type SDRelease struct {
+	Newer  bool   `json:"newer"`
+	Latest string `json:"latest"`
+	Error  string `json:"error"`
+}
+
+// sdReleaseCheckInterval is how long one reading is reused. A release here is a master build
+// every few weeks, and GitHub's unauthenticated budget is 60 requests an hour, so an hour is
+// both often enough to be current and cheap enough to forget about.
+const sdReleaseCheckInterval = time.Hour
+
+// CheckSDRelease asks GitHub for the newest release and compares it with the pinned build.
+//
+// Nothing is downloaded: the answer is the tag in one JSON document, and the card only says
+// there is a newer one — installing it stays the hand install of IMAGES.md §2. A failed
+// lookup is reported in the reading rather than as an error, because it is a line on a card
+// and not a failure of the call, and a check that was answered once is not repeated for an
+// hour so that opening the store often cannot spend the rate limit.
+func (a *App) CheckSDRelease() (SDRelease, error) {
+	if err := a.ensure(); err != nil {
+		return SDRelease{}, err
+	}
+	a.sdMu.Lock()
+	cached, at := a.sdRelease, a.sdReleaseAt
+	a.sdMu.Unlock()
+	if time.Since(at) < sdReleaseCheckInterval {
+		return cached, nil
+	}
+
+	parent := a.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, appUpdateTimeout)
+	defer cancel()
+	lookup := a.sdReleaseLookup
+	if lookup == nil {
+		lookup = defaultSDReleaseLookup
+	}
+	reading := SDRelease{}
+	tag, err := lookup(ctx)
+	if err != nil {
+		reading.Error = err.Error()
+	} else {
+		reading.Latest = tag
+		reading.Newer = images.ReleaseNewer(images.SDVersion, tag)
+	}
+	a.sdMu.Lock()
+	a.sdRelease, a.sdReleaseAt = reading, time.Now()
+	a.sdMu.Unlock()
+	return reading, nil
+}
+
+// defaultSDReleaseLookup is the real question, and the seam a test replaces. The request is
+// the one internal/update makes for this app's own releases: same client, same headers, same
+// rate-limit reading — only the repository is another project's.
+func defaultSDReleaseLookup(ctx context.Context) (string, error) {
+	release, err := update.Latest(ctx, images.SDReleaseURL, nil)
+	if err != nil {
+		return "", err
+	}
+	return release.Tag, nil
 }
 
 // RemoveOldSDInstalls deletes the engine folders the settings no longer point at, and

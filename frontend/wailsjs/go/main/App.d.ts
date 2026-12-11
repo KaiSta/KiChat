@@ -26,6 +26,8 @@ export function CheckAppUpdate():Promise<main.AppUpdate>;
 
 export function CheckLlamaRuntimeUpdate():Promise<main.RuntimeUpdate>;
 
+export function CheckSDRelease():Promise<main.SDRelease>;
+
 export function ClearChat(arg1:string):Promise<void>;
 
 export function ClearHiddenModels(arg1:string):Promise<main.ModelCheckStatus>;

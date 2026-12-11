@@ -30,6 +30,10 @@ export function CheckLlamaRuntimeUpdate() {
   return window['go']['main']['App']['CheckLlamaRuntimeUpdate']();
 }
 
+export function CheckSDRelease() {
+  return window['go']['main']['App']['CheckSDRelease']();
+}
+
 export function ClearChat(arg1) {
   return window['go']['main']['App']['ClearChat'](arg1);
 }
