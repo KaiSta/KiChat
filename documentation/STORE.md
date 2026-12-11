@@ -635,7 +635,10 @@ download, because the shelf and the queue share one client — so it also buys t
 limit an account gets. The client drops the header on any redirect to another origin, so it
 cannot reach a file host, and an empty save removes it. Until one is saved, a gated row's
 Install is disabled and says why (`hub.needsToken`); with one saved the download uses the
-account that token belongs to.
+account that token belongs to. A `?` beside the field carries the way to get one — an account
+on huggingface.co, then Settings → Access Tokens and a read token — because the page that
+hands a token out is not guessable from the store, and a user who needs one is exactly a user
+who has never done it. It is a `title`, the same as every other hint in this window.
 
 **The folder is its own.** Parts install to `<dataDir>/image-models/<org>/<repo>/<path>` —
 beside the chat models and never inside them. `hub.InstalledModels` lists the models folder

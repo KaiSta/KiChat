@@ -1727,6 +1727,8 @@ const de = {
   'hub.tokenLabel': 'Hugging-Face-Token',
   'hub.tokenHint':
     'Nur gesperrte Repositories brauchen eines. Der Token liegt verschlüsselt auf diesem Rechner und geht nur an huggingface.co.',
+  'hub.tokenHelp':
+    'So bekommst du ein Token: auf huggingface.co ein Konto anlegen, dann Settings → Access Tokens öffnen, dort ein „New token“ vom Typ „Read“ erstellen und seinen Wert hier einfügen. Bei einem gesperrten Repository dort einmal die Lizenz annehmen.',
   'hub.tokenSave': 'Token speichern',
   'hub.tokenClear': 'Token entfernen',
   'hub.tokenSet': 'Ein Token ist gespeichert.',
@@ -3500,6 +3502,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.tokenLabel': 'Hugging Face token',
   'hub.tokenHint':
     'Only gated repositories need one. It is stored encrypted on this computer and sent only to huggingface.co.',
+  'hub.tokenHelp':
+    'How to get a token: create an account on huggingface.co, open Settings → Access Tokens, create a “New token” of type “Read”, and paste its value here. For a gated repository, accept its licence there once.',
   'hub.tokenSave': 'Save token',
   'hub.tokenClear': 'Remove token',
   'hub.tokenSet': 'A token is saved.',
@@ -5113,6 +5117,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.needsToken': '该仓库需要权限。请在商店保存 Hugging Face 令牌后再下载。',
   'hub.tokenLabel': 'Hugging Face 令牌',
   'hub.tokenHint': '只有需要权限的仓库才需要令牌。它加密保存在这台电脑上，只发送到 huggingface.co。',
+  'hub.tokenHelp':
+    '如何获取令牌：在 huggingface.co 注册账号，打开 Settings → Access Tokens，创建一个 Read 类型的新令牌，并把它的值粘贴到这里。对于受限仓库，请先在那里同意其许可。',
   'hub.tokenSave': '保存令牌',
   'hub.tokenClear': '移除令牌',
   'hub.tokenSet': '已保存令牌。',
