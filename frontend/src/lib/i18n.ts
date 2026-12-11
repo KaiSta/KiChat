@@ -1820,6 +1820,7 @@ const de = {
   'hub.pictureWhy.qwen': 'Text im Bild; die VAE liegt im selben Repository, der Encoder kommt dazu',
   'hub.pictureWhy.sdxl': 'Eine Datei mit allem: UNet, Text-Encoder und VAE',
   'hub.pictureWhy.classic': 'Die kleinste Wahl: zeichnet auch ohne Grafikkarte',
+  'hub.pictureWhy.flux3': 'Die neueste Familie: FLUX 3 zeichnet aus einer Bildbeschreibung, die das Chat-Modell schreibt',
   'hub.pictureWhy.flux':
     'Schnell und schreibt lesbaren Text; die VAE hängt hinter der Lizenzsperre von Hugging Face',
   'err.hub.pictureIncomplete': 'Für {{1}} fehlen Dateien. Lade das Modell im Store erneut.',
@@ -3581,6 +3582,7 @@ const en: Record<keyof typeof de, string> = {
   'hub.pictureWhy.qwen': 'text inside the picture; its VAE ships in the same repository, its encoder is a second one',
   'hub.pictureWhy.sdxl': 'one file that holds everything: UNet, text encoders and VAE',
   'hub.pictureWhy.classic': 'the smallest choice: it draws without a graphics card',
+  'hub.pictureWhy.flux3': 'the newest family: FLUX 3 draws from a caption, and the chat model writes it',
   'hub.pictureWhy.flux':
     'fast, and writes legible text; its VAE sits behind the Hugging Face licence gate',
   'err.hub.pictureIncomplete': 'Files are missing for {{1}}. Download the model again in the store.',
@@ -5183,6 +5185,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.pictureWhy.flux': '速度快，能写出清晰的文字；VAE 位于 Hugging Face 的许可限制之后',
   'hub.pictureWhy.sdxl': '一个文件包含全部：UNet、文本编码器和 VAE',
   'hub.pictureWhy.classic': '最小的选择：没有显卡也能绘制',
+  'hub.pictureWhy.flux3': '最新一代：FLUX 3 按画面描述作画，描述由聊天模型撰写',
   'err.hub.pictureIncomplete': '缺少 {{1}} 的文件。请在商店重新下载该模型。',
   'err.hub.pictureUnknown': '商店中没有这个图像模型。',
 }

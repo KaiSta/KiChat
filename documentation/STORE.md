@@ -560,7 +560,7 @@ only bites a hand-installed binary.
 
 **In the tree, not released yet** (`internal/hub/pictures.go`, `api_hub_pictures.go`, the
 store's Pictures tab). Nothing has shipped with it: the tree's `VERSION` is what it was
-before this change, and a release is what names the number. The four rows therefore carry
+before this change, and a release is what names the number. The five rows therefore carry
 `Since: "unreleased"`, which the release commit replaces with its own version.
 
 The same store also sets up picture generation, and the shape is forced by
@@ -586,14 +586,28 @@ A set names exactly one of `checkpoint` and `diffusion`: both is the contradicti
 `modelContradiction` already refuses, and neither is a set that cannot draw. That is what
 `pictures_test.go` checks first.
 
-Four rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **FLUX.1-schnell**
-(12.36 GB, four files in three repositories), **SDXL 1.0** (6.94 GB, one file) and
-**Stable Diffusion 1.5** (4.27 GB, one file). Each was resolved against the Hub on
-10–11 December 2026. Three of them are readable without a token; FLUX is the row that needs
-one, and it is why the store has a token field at all.
+Five rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **FLUX.1-schnell**
+(12.36 GB, four files in three repositories), **FLUX 3 Image Klein** (10.77 GB, three files
+in three repositories), **SDXL 1.0** (6.94 GB, one file) and **Stable Diffusion 1.5**
+(4.27 GB, one file). Each was resolved against the Hub on 10–11 December 2026. The other
+three rows are readable without a token; both FLUX rows need one, and they are why the
+store has a token field at all.
+
+**FLUX 3 is the row that draws from a caption.** Its checkpoint was trained on full scene
+descriptions, so `internal/images` gives it a profile with a caption default (`IMAGES.md`
+§9): the chat model that is already loaded writes that caption on the request of the draw
+tool, and the picture is drawn from it. The row therefore installs **no prompt upsampler** —
+BFL's own is 18.8 GB, a second model larger than this whole set, and it is the one part of
+BFL's recipe this app replaces rather than ships. A failed caption does not fail the draw:
+the request is drawn as typed and the result says so.
+
+The Q8_0 builds are deliberate: they are the closest either publisher offers to the bf16
+files the `sd.cpp` guide draws, and the transformer is 5.6 B, so a smaller quant saves little
+of what this row costs.
 
 **The token is the gate's half of the store.** `black-forest-labs/FLUX.1-schnell` puts its
 `ae.safetensors` behind a licence and answers `401` anonymously (measured 11 December 2026),
+as does `black-forest-labs/flux-3-image-klein` for its own `ae.safetensors` on the same day,
 while its **file list is public** — which is why the row still resolves and still shows its
 parts, and why the token is needed by the download and by nothing else. A token saved in the
 store (`SetHFToken`, the store's own field) is a secret: it lives in `internal/secret` under

@@ -1931,12 +1931,17 @@ was the 2.1 checkpoint and not the shelf's 1.0 one, which is the strength of the
 and in their recipe: dev wants `--guidance 3.5`, a flag this app does not send, so it stays
 generic rather than acquiring schnell's four steps with none of the rest.
 
-Both rows the store installs resolve this way without being told: the **Qwen-Image** row
+Every row the store installs resolves this way without being told: the **Qwen-Image** row
 lands `Qwen_Image-Q4_K_M.gguf`, whose header is the transformer layout above, and the
 **FLUX.1-schnell** row lands `flux1-schnell-q4_k.gguf`, which has no `guidance_in.*` — so a
 freshly installed picture draws at 2.5 / euler and 4 / 1.0 / euler instead of the build's
-defaults. Neither profile was drawn on this machine yet: the numbers are the guides' and the
-identification is measured, which is the same split the FLUX 3 row started from.
+defaults. The **FLUX 3 Image Klein** row does the same with `flux3-image-klein-Q8_0.gguf`
+from `leejet/flux-3-image-klein-GGUF`: its header carries 359 tensors with `ref_time_in.*`
+present (measured 11 December 2026, the same ranged read as the table below), so the shelf's
+file is the distilled layout and a fresh install draws at 16 steps / CFG 1.0 / euler rather
+than Base's 20 / 3.5. The Klein numbers were drawn here — the 512² at 16 steps and CFG 1.0
+above — while the Qwen-Image and FLUX.1 numbers are still the guides'; the identification is
+measured for all three.
 
 **Resolution.** `ImageSettings.Pipeline` is empty by default: the profile is read from the
 diffusion model's own header — the tensor layout, which a rename, a re-quantisation and a
