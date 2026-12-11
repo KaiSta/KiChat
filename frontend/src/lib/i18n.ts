@@ -1802,7 +1802,7 @@ const de = {
     'Ein Bildmodell einrichten: die Dateien laden und als Zeichen-Konfiguration übernehmen.',
   'hub.picturesHeading': 'Bildmodelle',
   'hub.picturesHint':
-    'Die Dateien landen unter {{dir}}. „Zum Zeichnen verwenden“ trägt sie in Einstellungen → Bilder ein; das Programm sd-server wählst du dort einmal.',
+    'Die Dateien landen unter {{dir}}. „Zum Zeichnen verwenden“ trägt sie in Einstellungen → Bilder ein und wählt das lokale Programm, das damit zeichnet.',
   'hub.pictureEmpty': 'Der Store hat gerade kein Bildmodell, das er prüfen konnte.',
   'hub.sdEngine.title': 'Engine für die Grafikkarte',
   'hub.sdEngine.why':
@@ -1825,7 +1825,7 @@ const de = {
   'hub.sdEngine.unsupported':
     'Für {{platform}} gibt es keinen Vulkan-Build. Lade das Archiv für deinen Rechner herunter und wähle seinen Ordner in den Einstellungen.',
   'hub.pictureUse': 'Zum Zeichnen verwenden',
-  'hub.pictureApplied': '{{name}} ist eingerichtet. Starte den Server in Einstellungen → Bilder.',
+  'hub.pictureApplied': '{{name}} ist eingerichtet. Das nächste Bild zeichnet damit.',
   'hub.pictureStoreButton': 'Bildmodell im Store holen',
   'hub.pictureStoreHint':
     'Der Store lädt Modell, VAE und Text-Encoder zusammen und trägt die Pfade hier ein.',
@@ -3588,7 +3588,7 @@ const en: Record<keyof typeof de, string> = {
     'Set up picture generation: download a model set and make it the draw configuration.',
   'hub.picturesHeading': 'Picture models',
   'hub.picturesHint':
-    'The files land under {{dir}}. “Use for drawing” writes them into Settings → Images; the sd-server program is picked there, once.',
+    'The files land under {{dir}}. “Use for drawing” writes them into Settings → Images and picks the local program that draws with them.',
   'hub.pictureEmpty': 'The store has no picture model it could check just now.',
   'hub.sdEngine.title': 'Engine for your graphics card',
   'hub.sdEngine.why':
@@ -3611,7 +3611,7 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.unsupported':
     'There is no Vulkan build for {{platform}}. Download the archive for your machine and choose its folder in Settings.',
   'hub.pictureUse': 'Use for drawing',
-  'hub.pictureApplied': '{{name}} is set up. Start the server in Settings → Images.',
+  'hub.pictureApplied': '{{name}} is set up. The next picture draws with it.',
   'hub.pictureStoreButton': 'Get a picture model in the store',
   'hub.pictureStoreHint':
     'The store downloads the model, its VAE and its text encoder together, and fills these paths in.',
@@ -5215,7 +5215,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.picturesSubtitle': '设置图像生成：下载模型文件并设为绘图配置。',
   'hub.picturesHeading': '图像模型',
   'hub.picturesHint':
-    '文件会保存到 {{dir}}。点“用于绘图”会把这些路径写入 设置 → 图像；sd-server 程序只需在那里选择一次。',
+    '文件会保存到 {{dir}}。点“用于绘图”会把这些路径写入 设置 → 图像，并选用本地程序绘制。',
   'hub.pictureEmpty': '商店目前没有可检查的图像模型。',
   'hub.sdEngine.title': '显卡引擎',
   'hub.sdEngine.why': '通过 Vulkan 在显卡上作画。安装一次，下面的模型即可使用。',
@@ -5234,7 +5234,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.unsupported':
     '{{platform}} 没有 Vulkan 版本。请下载对应你机器的压缩包，并在设置中选择其文件夹。',
   'hub.pictureUse': '用于绘图',
-  'hub.pictureApplied': '{{name}} 已设置。请在 设置 → 图像 中启动服务器。',
+  'hub.pictureApplied': '{{name}} 已设置。下一张图片即可用它绘制。',
   'hub.pictureStoreButton': '在商店获取图像模型',
   'hub.pictureStoreHint': '商店会一起下载模型、VAE 和文本编码器，并填入这些路径。',
   'hub.picturePlacement.fits': '可放入空闲显存',
