@@ -659,6 +659,15 @@ continues from the bytes on disk — the queue's rules, not the shelf's. The she
 disks again when its own parts stop moving, so a finished set turns into `Use for drawing`
 even while the rest of the queue is still busy with a chat model.
 
+**The panel shows the press at once.** `ApplyHubImageSet` answers the settings it stored, and
+the shelf adopts that answer into the window's copy (`useStore.setState`), which is what
+Settings → Images builds its draft from. The engine card's reading does the same on a
+condition rather than from the press: the download outlives the click, so the copy is taken
+again whenever the status names a folder the window does not have, which is the moment the
+install has written it. An uninstall reads the settings again because it answers bytes. The
+window holds one copy of the settings, loaded at start: a press that saved on the Go side and
+left that copy alone worked, and looked exactly like a button that did nothing.
+
 **The row says how it will draw.** `HubPictureSets` resolves an installed row's diffusion
 part through `images.PipelineFor`, the same call the Images panel makes for the configured
 model, so the shelf prints the CFG and sampler the draw will use (`IMAGES.md` §9.5 has the

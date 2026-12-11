@@ -5444,13 +5444,35 @@ Available tools: {{tool_list}}`,
       if (new URLSearchParams(location.search).get('pictures') === 'broken') {
         return Promise.reject(new Error('err.hub.pictureIncomplete: Qwen-Image'))
       }
+      // The backend replaces the whole model group, selects the managed server and answers
+      // the stored settings, which the shelf adopts so the Images panel shows them. The
+      // mock does the same, or the button would look like it changed nothing.
+      const field = {
+        checkpoint: 'cliModel',
+        diffusion: 'cliDiffusionModel',
+        vae: 'cliVae',
+        llm: 'cliLlm',
+        clip_l: 'cliClipL',
+        clip_g: 'cliClipG',
+        t5xxl: 'cliT5xxl',
+      }
+      const images = { ...settings.images, kind: 'sdserver', pipeline: '', enabled: true }
+      for (const role of Object.values(field)) images[role] = ''
+      for (const f of set.files) images[field[f.role]] = `${f.targetDir}/${f.repo}/${f.path}`
+      settings.images = images
       console.log('[harness] picture set applied:', id, set.files.map((f) => `${f.role}=${f.name}`).join(' '))
-      return Promise.resolve({ images: { kind: 'sdserver', enabled: true } })
+      return Promise.resolve(copy(settings))
     },
     HubUninstallPicture: (id) => {
       const set = hubPictureSets.find((s) => s.id === id)
       if (!set) return Promise.reject(new Error(`err.hub.pictureUnknown: ${id}`))
       hubPictureSets = hubPictureSets.filter((s) => s.id !== id)
+      // The backend blanks every image setting that held one of those files, which is what
+      // the panel reads next; the copy this window holds has to follow.
+      const paths = new Set(set.files.map((f) => `${f.targetDir}/${f.repo}/${f.path}`))
+      for (const key of Object.keys(settings.images)) {
+        if (paths.has(settings.images[key])) settings.images[key] = ''
+      }
       return Promise.resolve(set.size)
     },
     GetHubStatus: () => Promise.resolve(hubStatus()),
