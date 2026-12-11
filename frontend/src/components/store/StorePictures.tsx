@@ -289,6 +289,16 @@ export function StorePictures({
   // folder, and the sentence says where the bytes will be.
   const dir = sets.length > 0 && sets[0].files.length > 0 ? sets[0].files[0].targetDir : ''
 
+  // Whether the card offers KiChat's own download: nothing installed, or a folder that is
+  // not the pinned Vulkan build of this version — a hand unzip, a build from source, an
+  // older release, or a CPU build of the same tag, whose name alone would pass for ours.
+  // Hiding the button for every working folder left those users with no one-click copy.
+  // Pressing it only moves the setting; the folder on disk stays.
+  const installOffered =
+    engine !== null &&
+    engine.unsupported === '' &&
+    (!engine.installed || engine.build !== engine.version || engine.accelerator !== 'vulkan')
+
   return (
     <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
       <h2 className="text-[13px] font-semibold">{t('hub.picturesHeading')}</h2>
@@ -323,8 +333,13 @@ export function StorePictures({
                 </p>
               )}
               {engine.error !== '' && <p className="mt-1 text-[11px]">{engine.error}</p>}
+              {installOffered && engine.installed && (
+                <p className="faint mt-1 text-[11px]">
+                  {t('hub.sdEngine.installOwn', { version: engine.version })}
+                </p>
+              )}
             </div>
-            {!engine.installed && engine.unsupported === '' && (
+            {installOffered && (
               <button
                 type="button"
                 className="btn btn-sm shrink-0"
