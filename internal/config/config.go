@@ -520,6 +520,8 @@ const (
 	ImagePipelineGeneric        = images.PipelineGeneric
 	ImagePipelineFlux3Klein     = images.PipelineFlux3Klein
 	ImagePipelineFlux3KleinBase = images.PipelineFlux3KleinBase
+	ImagePipelineFlux1Schnell   = images.PipelineFlux1Schnell
+	ImagePipelineQwenImage      = images.PipelineQwenImage
 )
 
 // Image backend kinds, as stored in ImageSettings.Kind.
@@ -770,12 +772,15 @@ func NormaliseImageClamps(s *ImageSettings) bool {
 		changed = true
 	}
 
-	// The pipeline has four spellings and one of them is the empty string, so an unknown
+	// The pipeline has six spellings and one of them is the empty string, so an unknown
 	// value folds to it: the file name is then inferred, which is the behaviour a user
-	// with a typo would have had anyway.
+	// with a typo would have had anyway. Every id the table in `internal/images` can
+	// resolve has to be here, or choosing it in Settings would last only until the next
+	// load — the value would fold back to infer and the profile would change silently.
 	pipeline := strings.TrimSpace(s.Pipeline)
 	switch pipeline {
-	case ImagePipelineGeneric, ImagePipelineFlux3Klein, ImagePipelineFlux3KleinBase:
+	case ImagePipelineGeneric, ImagePipelineFlux3Klein, ImagePipelineFlux3KleinBase,
+		ImagePipelineFlux1Schnell, ImagePipelineQwenImage:
 	default:
 		pipeline = ImagePipelineAuto
 	}

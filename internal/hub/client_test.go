@@ -228,3 +228,29 @@ func TestAMissingRepositoryIsAnHTTPErrorThatNamesTheStatus(t *testing.T) {
 		t.Errorf("detail = %q, want the server's sentence", httpErr.Detail)
 	}
 }
+
+// TestAForeignCursorIsRefused pins the one address a token could leave the Hub through.
+// `send` puts `Authorization` on every request the client makes, and a cursor arrives as a
+// URL the server chose, so a next page on another host would carry the user's token there.
+// The redirect rule drops the header on a foreign origin; here the page is refused instead.
+func TestAForeignCursorIsRefused(t *testing.T) {
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("the token was sent to another host")
+		}
+		fmt.Fprint(w, `[{"type":"file","path":"elsewhere.gguf","size":10}]`)
+	}))
+	defer elsewhere.Close()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", fmt.Sprintf(`<%s/api/models/org/repo/tree/main?cursor=next>; rel="next"`, elsewhere.URL))
+		fmt.Fprint(w, `[{"type":"file","path":"model.gguf","size":10}]`)
+	}))
+	defer srv.Close()
+
+	files, err := NewClient(WithBaseURL(srv.URL), WithToken("hf_secret")).
+		Tree(context.Background(), "org/repo", "main")
+	if err == nil || !strings.Contains(err.Error(), "another host") {
+		t.Fatalf("files = %v, err = %v, want the foreign cursor refused", files, err)
+	}
+}

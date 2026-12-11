@@ -559,7 +559,12 @@ func (c *CLI) Health(ctx context.Context) error {
 	// The pipeline names the parts it needs, so the failure names the part rather than the
 	// option: a user who filled in `--diffusion-model` and stopped gets "a text encoder"
 	// instead of a draw that fails after the model has loaded.
-	if p := c.opts.Pipeline; p.Encoder != EncoderAny {
+	//
+	// A profile counts as naming its parts when it names an encoder arrangement *or* a VAE.
+	// FLUX 1 is the case that made the difference: its `--clip_l`/`--t5xxl` pair has no
+	// Encoder value, so gating these checks on the encoder alone skipped its VAE too, and a
+	// missing `--vae` then reached the draw instead of the settings panel.
+	if p := c.opts.Pipeline; p.Encoder != EncoderAny || p.RequiresVAE {
 		if strings.TrimSpace(c.files.DiffusionModel) == "" && strings.TrimSpace(c.files.Model) == "" {
 			return fmt.Errorf("%w: %s", ErrUnavailable, fmt.Sprintf(text(c.lang(),
 				"%s braucht ein Diffusionsmodell (--diffusion-model)",

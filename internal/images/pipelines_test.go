@@ -56,6 +56,9 @@ func TestThePipelineComesFromTheTensorsNotTheFileName(t *testing.T) {
 		// half of a dev recipe, so an unrecognised FLUX 1 layout stays generic.
 		{"flux.1 dev named klein", "flux-3-image-klein.gguf", flux1DevTensors, PipelineGeneric, SourceWeights},
 		{"a qwen checkpoint named klein", "flux-3-image-klein-Q4_K_M.gguf", qwenImageTensors, PipelineQwenImage, SourceWeights},
+		// A diffusers SD3 transformer shares the two block prefixes with Qwen-Image and
+		// must not draw at 2.5 with an `--llm` it does not have.
+		{"an SD3 transformer", "sd3-medium.safetensors", sd3Tensors, PipelineGeneric, SourceWeights},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

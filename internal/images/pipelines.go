@@ -201,8 +201,11 @@ var pipelines = []Pipeline{
 		SupportsHires: true,
 		// The transformer's own block names, and the timestep embedder that separates them
 		// from FLUX's `time_in.` and `double_blocks.` (measured 2026-12-11 on
-		// QuantStack/Qwen-Image-GGUF: 1933 tensors).
-		Tensors: []string{"transformer_blocks.", "time_text_embed.timestep_embedder."},
+		// QuantStack/Qwen-Image-GGUF: 1933 tensors). `txt_norm.` is the third one because
+		// the first two are generic diffusers naming: a diffusers SD3 transformer, which
+		// sd.cpp also loads, carries both and would otherwise be drawn as Qwen-Image at
+		// CFG 2.5 and told to find an `--llm`.
+		Tensors: []string{"transformer_blocks.", "time_text_embed.timestep_embedder.", "txt_norm."},
 		Markers: []string{"qwen", "image"},
 	},
 }

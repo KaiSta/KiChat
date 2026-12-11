@@ -629,13 +629,13 @@ draw would fail on a path that no longer exists. It compares whole paths against
 files, so uninstalling one set cannot unconfigure another, and every other control is left
 alone: an Uninstall is not a settings reset.
 
-**Install and apply need the Hub; an Uninstall does not.** The file names come from its tree
-and the table does not store them, so the download and the action that writes the settings
-both need a connection. The delete does not: when the shelf read the set as installed, it
-wrote down what its parts are in `<pictureRoot>/.picture-sets.json`
-(`hub.RememberPicture`), and that record is what an uninstall goes by when the Hub cannot be
-reached. With no connection the shelf itself is drawn from the record as well, so the
-installed sets stay visible and Uninstall stays reachable; a set that is not installed is
+**Install needs the Hub; the apply and the Uninstall do not.** The file names come from its
+tree and the table does not store them, so the download needs a connection. Writing the
+settings and deleting the files do not: when the shelf read the set as installed, it wrote
+down what its parts are in `<pictureRoot>/.picture-sets.json` (`hub.RememberPicture`), and
+`pictureByID` falls back to that record when the Hub cannot be reached, so both the apply
+and the uninstall work from the disk. With no connection the shelf itself is drawn from the record as well, so the
+installed sets stay visible and both buttons stay reachable; a set that is not installed is
 absent then, because nothing can be done to it.
 
 **The record keeps names, and the folder wins.** It holds the role and the repository path

@@ -160,8 +160,18 @@ var (
 		"transformer_blocks.0.attn.add_q_proj.weight",
 		"transformer_blocks.0.attn.to_q.weight",
 		"time_text_embed.timestep_embedder.linear_1.weight",
+		"txt_norm.weight",
 		"txt_in.weight",
 		"img_in.weight",
+	}
+	// sd3Tensors is a diffusers SD3 transformer: the same two block and embedder prefixes
+	// Qwen-Image uses, and no `txt_norm.`. It is what the third Qwen prefix keeps apart.
+	sd3Tensors = []string{
+		"transformer_blocks.0.attn.add_q_proj.weight",
+		"transformer_blocks.0.attn.to_q.weight",
+		"time_text_embed.timestep_embedder.linear_1.weight",
+		"txt_in.weight",
+		"pos_embed.proj.weight",
 	}
 )
 
