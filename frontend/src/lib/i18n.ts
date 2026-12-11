@@ -1808,6 +1808,8 @@ const de = {
   'hub.sdEngine.why':
     'Zeichnet auf der Karte über Vulkan. Einmal installieren, danach zeichnen die Modelle damit.',
   'hub.sdEngine.install': 'Installieren',
+  'hub.sdEngine.installOwn':
+    'Lädt KiChats eigene Kopie von {{version}} (Vulkan) und lässt Einstellungen → Bilder darauf zeigen. Dein Ordner bleibt auf der Platte.',
   'hub.sdEngine.installed': 'Installiert: {{build}} ({{accelerator}})',
   'hub.sdEngine.installedNoBackend':
     'Installiert: {{build}} – die Bibliotheken nennen kein Backend.',
@@ -3592,6 +3594,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.why':
     'Draws on the card through Vulkan. Install it once; the models below then draw with it.',
   'hub.sdEngine.install': 'Install',
+  'hub.sdEngine.installOwn':
+    'Installs KiChat’s own {{version}} (Vulkan) and points Settings → Images at it. Your folder stays on disk.',
   'hub.sdEngine.installed': 'Installed: {{build}} ({{accelerator}})',
   'hub.sdEngine.installedNoBackend':
     'Installed: {{build}} — its libraries name no backend.',
@@ -5216,6 +5220,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.title': '显卡引擎',
   'hub.sdEngine.why': '通过 Vulkan 在显卡上作画。安装一次，下面的模型即可使用。',
   'hub.sdEngine.install': '安装',
+  'hub.sdEngine.installOwn':
+    '安装 KiChat 自己的 {{version}}（Vulkan）副本，并让 设置 → 图像 使用它。你的文件夹会保留在磁盘上。',
   'hub.sdEngine.installed': '已安装：{{build}}（{{accelerator}}）',
   'hub.sdEngine.installedNoBackend': '已安装：{{build}}——其库文件未标明后端。',
   'hub.sdEngine.installedUnnamed': '已安装：{{accelerator}}——该文件夹没有标明其构建版本。',
