@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,35 @@ import (
 	"kichat/internal/images"
 	rt "kichat/internal/runtime"
 )
+
+// TestLiveSDReleaseIsWhatTheCardComparesAgainst asks the endpoint the engine card asks: one
+// unauthenticated request to GitHub for the project's newest release, and a tag the
+// comparison can order. A renamed repository or a changed answer would leave the card silent
+// forever, which is what this catches.
+//
+// Cost: one request out of GitHub's anonymous hourly budget, no key and no download.
+//
+//	KICHAT_LIVE=1 go test ./ -run TestLiveSDRelease -v
+func TestLiveSDReleaseIsWhatTheCardComparesAgainst(t *testing.T) {
+	if os.Getenv("KICHAT_LIVE") != "1" {
+		t.Skip("set KICHAT_LIVE=1 to ask GitHub for the newest release")
+	}
+	tag, err := defaultSDReleaseLookup(t.Context())
+	if err != nil {
+		t.Fatalf("the newest release could not be read: %v", err)
+	}
+	if !strings.HasPrefix(tag, "master-") {
+		t.Fatalf("tag = %q, want a master-<build>-<sha> tag", tag)
+	}
+	// The comparison has to be able to order the tag it just read, or the card can never say
+	// there is a newer build than the pinned one — the whole point of the line.
+	if !images.ReleaseNewer("master-1-0000000", tag) {
+		t.Errorf("ReleaseNewer(master-1-0000000, %q) = false, want a tag the order can read", tag)
+	}
+	if images.ReleaseNewer(tag, tag) {
+		t.Errorf("ReleaseNewer(%q, %q) = true, want a tag to be no newer than itself", tag, tag)
+	}
+}
 
 // TestLiveSDInstallFetchesThePinnedVulkanArchive drives the bound method the picture
 // shelf's card calls, against the real release: the archive is fetched from GitHub,

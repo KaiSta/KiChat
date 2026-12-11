@@ -2349,6 +2349,22 @@ export namespace main {
 	        this.staleBytes = source["staleBytes"];
 	    }
 	}
+	export class SDRelease {
+	    newer: boolean;
+	    latest: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SDRelease(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.newer = source["newer"];
+	        this.latest = source["latest"];
+	        this.error = source["error"];
+	    }
+	}
 	export class SearchStatus {
 	    providers: Record<string, boolean>;
 	    order: string[];

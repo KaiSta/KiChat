@@ -49,6 +49,31 @@ func TestThePinnedSDBuildsAreComplete(t *testing.T) {
 	}
 }
 
+// TestANewerReleaseIsOrderedByItsBuildNumber: upstream tags are `master-<build>-<sha>`, and
+// only the build number orders two of them. A pruned tag of an older build is different and
+// not newer, and a tag of another shape is no answer at all.
+func TestANewerReleaseIsOrderedByItsBuildNumber(t *testing.T) {
+	cases := []struct {
+		latest string
+		want   bool
+	}{
+		{latest: "master-1300-0a1b2c3", want: true},
+		{latest: "master-1227-8dfbec8", want: true},
+		{latest: "master-1226-8dfbec8", want: false},
+		{latest: "master-1000-60423ab", want: false},
+		{latest: "master-1225-8dfbec8-dirty", want: false},
+		// Only the number orders two tags: a suffix after the sha does not hide a later build.
+		{latest: "master-1300-0a1b2c3-rc1", want: true},
+		{latest: "v1.2.3", want: false},
+		{latest: "", want: false},
+	}
+	for _, tc := range cases {
+		if got := ReleaseNewer(SDVersion, tc.latest); got != tc.want {
+			t.Errorf("ReleaseNewer(%q, %q) = %v, want %v", SDVersion, tc.latest, got, tc.want)
+		}
+	}
+}
+
 // TestTheBuildIsReadFromTheFoldersOwnName: the folder is the only thing left by an install
 // that names the build, and both names the project publishes carry it — this app's
 // `<tag>-<accelerator>`, and the wrapper directory an unzipped archive keeps. A name that

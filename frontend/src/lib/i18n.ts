@@ -1814,6 +1814,9 @@ const de = {
   'hub.sdEngine.installedUnnamed':
     'Installiert: {{accelerator}} – der Ordner nennt seine Version nicht.',
   'hub.sdEngine.installedUnread': 'Installiert: der Ordner nennt weder Version noch Backend.',
+  'hub.sdEngine.newer':
+    'Upstream hat eine neuere Version veröffentlicht: {{latest}}. Sie wird von Hand installiert, nicht von dieser Karte.',
+  'hub.sdEngine.newerUnknown': 'GitHub konnte nicht nach einer neueren Version gefragt werden.',
   'hub.sdEngine.stale': 'Nicht mehr genutzte Builds: {{count}} · {{size}}',
   'hub.sdEngine.staleRemove': 'Alte Builds entfernen',
   'hub.sdEngine.staleFreed': '{{size}} freigegeben',
@@ -3595,6 +3598,9 @@ const en: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedUnnamed':
     'Installed: {{accelerator}} — the folder does not name its build.',
   'hub.sdEngine.installedUnread': 'Installed: the folder names neither a build nor a backend.',
+  'hub.sdEngine.newer':
+    'Upstream has published a newer release: {{latest}}. It is installed by hand, not by this card.',
+  'hub.sdEngine.newerUnknown': 'GitHub could not be asked for a newer release.',
   'hub.sdEngine.stale': 'Old builds no longer used: {{count}} · {{size}}',
   'hub.sdEngine.staleRemove': 'Remove old builds',
   'hub.sdEngine.staleFreed': 'Freed {{size}}',
@@ -5214,6 +5220,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.sdEngine.installedNoBackend': '已安装：{{build}}——其库文件未标明后端。',
   'hub.sdEngine.installedUnnamed': '已安装：{{accelerator}}——该文件夹没有标明其构建版本。',
   'hub.sdEngine.installedUnread': '已安装：该文件夹既未标明构建版本，也未标明后端。',
+  'hub.sdEngine.newer': '上游已发布更新的版本：{{latest}}。该版本需手动安装，此卡片不会安装。',
+  'hub.sdEngine.newerUnknown': '无法向 GitHub 查询更新的版本。',
   'hub.sdEngine.stale': '不再使用的旧构建：{{count}} 个 · {{size}}',
   'hub.sdEngine.staleRemove': '移除旧构建',
   'hub.sdEngine.staleFreed': '已释放 {{size}}',

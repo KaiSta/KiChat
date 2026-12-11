@@ -413,8 +413,10 @@ Windows x86-64, verifies its published sha256, unpacks it, and writes its folder
 `CLIFolder` (`internal/images/sd_install.go`, `api_sd_install.go`, `STORE.md` §7.5). That is
 the graphics-card case and the one a user should not have to assemble by hand; every other
 build — macOS's Metal one, a CUDA or ROCm build for the vendor that needs it — still arrives
-by the hand install below, and the folder it lands in reads the same way. For the hand install,
-KiChat's part is the two things that step leaves undone.
+by the hand install below, and the folder it lands in reads the same way. The store's card also
+says when upstream has published a release newer than the one it pins, so the hand install
+below is offered at the moment it is worth doing rather than when the user wonders. For the
+hand install, KiChat's part is the two things that step leaves undone.
 
 - **Which archive to take.** The panel lists this platform's published builds, shows the
   filename pattern of the chosen one, notes the CUDA runtime it wants beside it, and opens the

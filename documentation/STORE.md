@@ -611,6 +611,15 @@ would be answering a question nobody asked. What the card does claim is the buil
 unpacked folder's own libraries are read back (`images.AcceleratorOf`), and an archive that
 landed without a Vulkan backend is refused rather than recorded as a graphics-card setup.
 
+**The card says when upstream is ahead of the pin, and downloads nothing.** One request goes to
+`api.github.com` for the project's newest release (`images.SDReleaseURL`), the tag is compared
+with the pinned build by its own number (`images.ReleaseNewer`), and a later one gets a line
+saying so. The comparison is by build number and not by tag text because upstream prunes old
+tags: a tag that is merely different is not newer, and the card stays quiet rather than say
+something wrong. A lookup that could not be made is its own sentence, so "nothing newer" and
+"could not ask" never look the same. The reading is cached for an hour, because the card is
+read every time the store opens and GitHub allows 60 unauthenticated requests an hour.
+
 **A superseded build is removable, and the card says what it takes.** One install is one
 folder (`<dataDir>/sd/<tag>-<accelerator>`), so every upgrade leaves the previous 46 MB
 behind. The card reads that: `Installer.Stale` counts the folders the settings do not point

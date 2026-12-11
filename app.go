@@ -201,12 +201,20 @@ type App struct {
 	// sdBuild is the pinned archive for one platform, a field for the same reason as
 	// upscalerBuild: a test serves a fixture instead of 46 MB from GitHub.
 	sdBuild func(goos, goarch string) (images.SDRuntimeBuild, error)
-	// sdMu guards the one engine download and the progress GetSDInstall reports.
+	// sdMu guards the one engine download, the progress GetSDInstall reports, and the cached
+	// answer to whether upstream is ahead.
 	sdMu    sync.Mutex
 	sdBusy  bool
 	sdDone  int64
 	sdTotal int64
 	sdErr   string
+	// sdRelease is the last answer to "has upstream released a newer build?" and the moment
+	// it was read. It is cached for an hour, so the card can be opened without spending
+	// GitHub's unauthenticated budget; sdReleaseLookup is the question itself, a field for
+	// the same reason sdBuild is.
+	sdRelease       SDRelease
+	sdReleaseAt     time.Time
+	sdReleaseLookup func(context.Context) (string, error)
 
 	serversMu sync.Mutex
 	servers   map[string]*rt.Server
