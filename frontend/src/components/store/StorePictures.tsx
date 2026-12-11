@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { App, formatBytes, type hub } from '../../lib/api'
 import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
+import { hubStateBadge, type HubQueue } from './StoreQueue'
 
 /**
  * How a picture part's role reads, and where a set fits. The same split as a placement: the
@@ -24,6 +25,14 @@ const placementKeys: Record<string, MessageKey> = {
 }
 
 /**
+ * The key a part and a queue row share: one file is one download, and the queue names it
+ * by repository and path.
+ */
+function fileKey(file: { repo: string; path: string }): string {
+  return `${file.repo}/${file.path}`
+}
+
+/**
  * The picture shelf of the model store (documentation/STORE.md §7.5): curated image sets,
  * each a diffusion model with the VAE and text encoder it needs.
  *
@@ -33,15 +42,24 @@ const placementKeys: Record<string, MessageKey> = {
  * reading of the shelf for the same reason the queue is a hook: the state belongs to what
  * shows it.
  *
- * A part is downloaded with `StartHubDownload` like any other file; a set's files are one
- * click, and the queue is per file, so pausing one shard of a set is the same gesture as
- * pausing a chat model.
+ * A part is downloaded with `StartHubDownload` like any other file, so the queue it belongs
+ * to is the queue handed to this shelf: each part's line here reads its own row and offers
+ * Pause, Resume and Cancel, because a set is up to 18 GB and an Install that only said
+ * "busy" would be a row the user has to guess about for an hour. The queue panel beside the
+ * shelf still lists the same rows; this is the one place that names them by role.
  */
 export function StorePictures({
   onInstalled,
+  queue,
   tokenSet,
 }: {
   onInstalled: () => Promise<void>
+  /**
+   * The download queue, owned by the surface that mounted the store (`useHubQueue`): one
+   * poll for the whole screen, so the shelf and the panel beside it cannot disagree. Its
+   * controls are what pause and cancel a part.
+   */
+  queue: HubQueue
   /**
    * Whether a Hugging Face token is stored, owned by the store header beside this shelf:
    * one read, one answer, and a row that needs a token follows it. A set does not read
@@ -50,7 +68,7 @@ export function StorePictures({
   tokenSet: boolean
 }) {
   const t = useStore((s) => s.t)
-  const pending = useStore((s) => s.hubPending)
+  const tDynamic = useStore((s) => s.tDynamic)
 
   const [sets, setSets] = useState<hub.PictureSet[]>([])
   const [busy, setBusy] = useState(true)
@@ -80,16 +98,29 @@ export function StorePictures({
     void load()
   }, [load])
 
+  const downloads = queue.status?.downloads ?? []
+  // The queue row of every part, read once per render: a row and a file name the same file,
+  // and the line below draws whichever one this shelf has.
+  const rowsByFile = new Map(downloads.map((row) => [fileKey(row), row]))
+  const partKeys = new Set(sets.flatMap((set) => set.files.map(fileKey)))
+  // The parts of this shelf that are still moving: a queued part counts, because the queue
+  // runs one file at a time and a set of four spends most of its life waiting behind itself.
+  const moving = downloads.filter(
+    (row) =>
+      partKeys.has(fileKey(row)) && (row.state === 'downloading' || row.state === 'queued'),
+  ).length
+
   // A download this shelf started settles outside it — the queue is the engine's — so the
-  // poll that takes the count from something to nothing is the one that reads the disks
-  // again. Same rule as the shelf beside it.
-  const lastPending = useRef(0)
+  // poll that takes this shelf's own parts from moving to nothing is the one that reads the
+  // disks again. The queue as a whole may still be busy with another model, and that must
+  // not hold this shelf back from showing what is now on disk.
+  const lastMoving = useRef(0)
   useEffect(() => {
-    const before = lastPending.current
-    lastPending.current = pending
-    if (before === 0 || pending > 0) return
+    const before = lastMoving.current
+    lastMoving.current = moving
+    if (before === 0 || moving > 0) return
     void load()
-  }, [pending, load])
+  }, [moving, load])
 
   const install = async (set: hub.PictureSet) => {
     setRowBusy(set.id)
@@ -107,6 +138,9 @@ export function StorePictures({
         })
       }
       await onInstalled()
+      // The queue may already hold finished rows for these files from an earlier
+      // download, in which case nothing moves and the edge below never fires. Reading
+      // the disks here is what turns the button into `Use for drawing` either way.
       setSets(await read())
     } catch (err) {
       useStore.getState().toast('error', errText(err))
@@ -163,92 +197,204 @@ export function StorePictures({
         <p className="faint mt-2 text-[12px]">{t('hub.pictureEmpty')}</p>
       )}
       <ul className="mt-2 space-y-1">
-        {sets.map((set) => (
-          <li key={set.id} className="card px-3 py-2">
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <span className="text-[12px] font-medium">{set.name}</span>
-                  <span className="faint text-[11px]">{formatBytes(set.size)}</span>
-                  <span className="faint text-[11px]">
-                    {t(placementKeys[set.placement] ?? 'hub.picturePlacement.unchecked')}
-                  </span>
+        {sets.map((set) => {
+          // A set with a part in the queue is already downloading: a second Install would
+          // only find the same rows again, so the button waits for the parts to settle.
+          const setMoving = set.files.some((file) => {
+            const row = rowsByFile.get(fileKey(file))
+            return row !== undefined && (row.state === 'downloading' || row.state === 'queued')
+          })
+          return (
+            <li key={set.id} className="card px-3 py-2">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-[12px] font-medium">{set.name}</span>
+                    <span className="faint text-[11px]">{formatBytes(set.size)}</span>
+                    <span className="faint text-[11px]">
+                      {t(placementKeys[set.placement] ?? 'hub.picturePlacement.unchecked')}
+                    </span>
+                  </div>
+                  <p className="faint mt-1 text-[11px]">{t(set.why as MessageKey)}</p>
+                  {/* How the set draws, from the profile the bridge resolved for its
+                      diffusion file: the numbers a row will really use, rather than a
+                      promise that it has "a profile". Only an installed set shows it —
+                      a part that is not on disk answers from its file name alone. A step
+                      count nobody printed is left out, and a checkpoint set has no line. */}
+                  {set.installed && set.profile.name !== '' && (
+                    <p className="faint mt-1 text-[11px]">
+                      {t(
+                        set.profile.steps > 0
+                          ? 'hub.pictureProfileSteps'
+                          : 'hub.pictureProfile',
+                        {
+                          name: set.profile.name,
+                          steps: set.profile.steps,
+                          cfg: set.profile.cfg.toFixed(1),
+                          sampler: set.profile.sampler,
+                        },
+                      )}
+                    </p>
+                  )}
+                  {/* The parts, one line each: what the role is and which file it is. The
+                      role is the settings field the file becomes, so a row that names it is
+                      telling the user what "Use for drawing" will fill in. A part with a
+                      queue row shows that row's state, its bar and its three controls, so
+                      an 18 GB set is not a silent busy row. */}
+                  <ul className="mt-1 space-y-1">
+                    {set.files.map((file) => {
+                      // An installed set has nothing in flight, and the queue keeps a finished
+                      // row until the app restarts: drawing it here would put "done" beside
+                      // a set whose button already says it is done.
+                      const row = set.installed ? undefined : rowsByFile.get(fileKey(file))
+                      const running =
+                        row !== undefined &&
+                        (row.state === 'downloading' || row.state === 'queued')
+                      const resumable =
+                        row !== undefined && (row.state === 'paused' || row.state === 'failed')
+                      const percent =
+                        row !== undefined && row.size > 0
+                          ? Math.min(100, Math.round((row.done / row.size) * 100))
+                          : 0
+                      return (
+                        <li key={fileKey(file)} className="text-[11px]">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="badge shrink-0">
+                              {roleKeys[file.role] ? t(roleKeys[file.role]) : file.role}
+                            </span>
+                            <span
+                              className="mono min-w-0 flex-1 truncate"
+                              title={`${file.repo}/${file.path}`}
+                            >
+                              {file.name}
+                            </span>
+                            <span className="faint shrink-0">{formatBytes(file.size)}</span>
+                            {row !== undefined && (
+                              <span className={`badge shrink-0 ${hubStateBadge(row.state)}`}>
+                                {tDynamic(`hub.state.${row.state}`)}
+                              </span>
+                            )}
+                            {row !== undefined && (running || resumable) && (
+                              <span className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  disabled={queue.busyRow === row.id}
+                                  onClick={() => void queue.control(running ? 'pause' : 'resume', row.id)}
+                                >
+                                  {running ? t('hub.pause') : t('hub.resume')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-ghost"
+                                  disabled={queue.busyRow === row.id}
+                                  title={t('hub.cancelHint')}
+                                  onClick={() => void queue.control('cancel', row.id)}
+                                >
+                                  {t('hub.cancel')}
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                          {/* Nothing has arrived for a part that is still queued, and a bar at
+                              zero would be a second way of saying so. A paused part keeps
+                              the bytes it holds, so its line stays. */}
+                          {row !== undefined && row.done > 0 && (
+                            <div className="mt-1 flex items-center gap-2">
+                              {running && (
+                                <div
+                                  className="h-1 min-w-0 flex-1 overflow-hidden rounded-full"
+                                  style={{ background: 'var(--surface-3)' }}
+                                  role="progressbar"
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-valuenow={percent}
+                                >
+                                  <div
+                                    className="h-full transition-[width] duration-300"
+                                    style={{ width: `${percent}%`, background: 'var(--accent)' }}
+                                  />
+                                </div>
+                              )}
+                              <span className="faint shrink-0">
+                                {t('hub.progress', {
+                                  done: formatBytes(row.done),
+                                  size: row.size > 0 ? formatBytes(row.size) : '?',
+                                })}
+                              </span>
+                            </div>
+                          )}
+                          {row !== undefined && row.error !== '' && (
+                            <p
+                              className="mt-1 whitespace-pre-wrap break-words"
+                              style={{ color: 'var(--danger)' }}
+                            >
+                              {row.error}
+                            </p>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
                 </div>
-                <p className="faint mt-1 text-[11px]">{t(set.why as MessageKey)}</p>
-                {/* The parts, one line each: what the role is and which file it is. The
-                    role is the settings field the file becomes, so a row that names it is
-                    telling the user what "Use for drawing" will fill in. */}
-                <ul className="mt-1 space-y-0.5">
-                  {set.files.map((file) => (
-                    <li
-                      key={`${file.repo}/${file.path}`}
-                      className="flex items-baseline gap-2 text-[11px]"
-                    >
-                      <span className="badge shrink-0">
-                        {roleKeys[file.role] ? t(roleKeys[file.role]) : file.role}
-                      </span>
-                      <span className="mono truncate" title={`${file.repo}/${file.path}`}>
-                        {file.name}
-                      </span>
-                      <span className="faint shrink-0">{formatBytes(file.size)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                {set.installed ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={rowBusy !== ''}
-                      onClick={() => void applySet(set)}
-                    >
-                      {t('hub.pictureUse')}
-                    </button>
-                    {confirm === set.id ? (
-                      <div className="flex items-center gap-1">
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {set.installed ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={rowBusy !== ''}
+                        onClick={() => void applySet(set)}
+                      >
+                        {t('hub.pictureUse')}
+                      </button>
+                      {confirm === set.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={rowBusy !== ''}
+                            title={t('hub.uninstallConfirm', { size: formatBytes(set.size) })}
+                            onClick={() => void uninstall(set)}
+                          >
+                            {t('hub.uninstallConfirm', { size: formatBytes(set.size) })}
+                          </button>
+                          <button type="button" className="btn btn-sm" onClick={() => setConfirm('')}>
+                            {t('common.cancel')}
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
                           className="btn btn-sm"
                           disabled={rowBusy !== ''}
-                          title={t('hub.uninstallConfirm', { size: formatBytes(set.size) })}
                           onClick={() => void uninstall(set)}
                         >
-                          {t('hub.uninstallConfirm', { size: formatBytes(set.size) })}
+                          {t('hub.uninstall')}
                         </button>
-                        <button type="button" className="btn btn-sm" onClick={() => setConfirm('')}>
-                          {t('common.cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={rowBusy !== ''}
-                        onClick={() => void uninstall(set)}
-                      >
-                        {t('hub.uninstall')}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    // A part behind a licence gate needs the token the header holds: the
-                    // row resolves without one, and the download does not.
-                    disabled={rowBusy !== '' || (set.needsAccess && !tokenSet)}
-                    title={set.needsAccess && !tokenSet ? t('hub.needsToken') : undefined}
-                    onClick={() => void install(set)}
-                  >
-                    {t('hub.install')}
-                  </button>
-                )}
+                      )}
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      // A part behind a licence gate needs the token the header holds: the
+                      // row resolves without one, and the download does not. A set already
+                      // downloading keeps its button out of reach until the parts settle.
+                      disabled={
+                        rowBusy !== '' || setMoving || (set.needsAccess && !tokenSet)
+                      }
+                      title={set.needsAccess && !tokenSet ? t('hub.needsToken') : undefined}
+                      onClick={() => void install(set)}
+                    >
+                      {t('hub.install')}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )

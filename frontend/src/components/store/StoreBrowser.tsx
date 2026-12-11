@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { App, formatBytes, formatNumber, timeAgo, type hub } from '../../lib/api'
 import { StorePictures } from './StorePictures'
+import type { HubQueue } from './StoreQueue'
 import type { MessageKey } from '../../lib/i18n'
 import { errText, useStore } from '../../store'
 
@@ -34,11 +35,18 @@ const placementKeys: Record<string, MessageKey> = {
  */
 export function StoreBrowser({
   onInstalled,
+  queue,
   autoFocus = false,
   onClose,
 }: {
   /** Called after Install is accepted, so the queue beside it shows the row at once. */
   onInstalled: () => Promise<void>
+  /**
+   * The queue the surface mounted, handed on to the picture shelf so a set's parts show
+   * their own progress there. The chat shelf does not need it: its rows are one file each
+   * and the panel beside it already draws them.
+   */
+  queue: HubQueue
   /** The overlay opens with the cursor in the search field; the view's own page does not. */
   autoFocus?: boolean
   /**
@@ -447,7 +455,9 @@ export function StoreBrowser({
         {/* The picture shelf is its own component (StorePictures.tsx): a set is several
             files from two or three repositories, and the row is the set, not the file
             (documentation/STORE.md §7.5). */}
-        {tab === 'pictures' && <StorePictures onInstalled={onInstalled} tokenSet={tokenSet} />}
+        {tab === 'pictures' && (
+          <StorePictures onInstalled={onInstalled} queue={queue} tokenSet={tokenSet} />
+        )}
 
         {tab === 'models' && (
           <>

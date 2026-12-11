@@ -7,6 +7,7 @@ import (
 
 	"kichat/internal/config"
 	"kichat/internal/hub"
+	"kichat/internal/images"
 	"kichat/internal/uimsg"
 )
 
@@ -37,6 +38,18 @@ type HubPictureFile struct {
 	TargetDir string `json:"targetDir"`
 }
 
+// HubPictureProfile is how an installed set will draw, as the Images panel resolves the
+// configured model. It crosses the bridge rather than the engine's Pipeline because the
+// window formats every number and looks up every word.
+type HubPictureProfile struct {
+	Name string `json:"name"`
+	// Steps is 0 where the profile claims no step count, and the build's own default then
+	// applies — Qwen-Image's guide prints none, so the row must not invent one.
+	Steps   int     `json:"steps"`
+	CFG     float64 `json:"cfg"`
+	Sampler string  `json:"sampler"`
+}
+
 // HubPictureSet is one curated image model, resolved against its repositories.
 type HubPictureSet struct {
 	ID   string `json:"id"`
@@ -56,6 +69,11 @@ type HubPictureSet struct {
 	// says why; the row itself still resolves, because a gated repository's file list is
 	// public.
 	NeedsAccess bool `json:"needsAccess"`
+	// Profile is how the set draws. An empty Name means nothing named the file: a
+	// single-checkpoint set resolves no profile at all, and the shelf then says nothing
+	// rather than claiming the generic numbers — which are not a profile's, they are the
+	// settings' own.
+	Profile HubPictureProfile `json:"profile"`
 	// Files is never nil: the view maps over it.
 	Files []HubPictureFile `json:"files"`
 }
@@ -144,10 +162,40 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 				Digest:    file.Digest,
 				TargetDir: root,
 			})
+			// Only a set with a diffusion model has numbers of its own: a checkpoint is
+			// one file whose recipe nobody can read from it, so its row has no profile to
+			// show and the settings' numbers apply.
+			if file.Role == hub.PictureRoleDiffusion {
+				row.Profile = pictureProfile(root, file)
+			}
 		}
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// pictureProfile is how one part draws: the profile `internal/images` resolves for the file
+// the draw will load, or nothing when that file matches no profile.
+//
+// The path is resolved the same way the apply resolves it, so the row and the settings panel
+// describe one file. A part that is not on disk still answers from its name, which is the
+// weaker claim the profile's own Source reports; it is what lets the row say how a set will
+// draw before it has been downloaded.
+func pictureProfile(root string, file hub.PictureFile) HubPictureProfile {
+	target, err := hub.PicturePath(root, file)
+	if err != nil {
+		return HubPictureProfile{}
+	}
+	p := images.PipelineFor(images.PipelineAuto, target)
+	if p.ID == images.PipelineGeneric {
+		return HubPictureProfile{}
+	}
+	return HubPictureProfile{
+		Name:    p.Name,
+		Steps:   p.Steps,
+		CFG:     p.CFG,
+		Sampler: p.Sampler,
+	}
 }
 
 // ApplyHubImageSet makes one installed set the picture configuration, and answers the

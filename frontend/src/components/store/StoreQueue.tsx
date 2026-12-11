@@ -134,7 +134,7 @@ export function StoreQueue({ queue }: { queue: HubQueue }) {
                   {row.repo}
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <span className={`badge ${stateBadge(row.state)}`}>
+                  <span className={`badge ${hubStateBadge(row.state)}`}>
                     {tDynamic(`hub.state.${row.state}`)}
                   </span>
                   <span className="faint text-[11px]">
@@ -263,8 +263,11 @@ export function useHubDownloadCount(): number {
  * The colour of a row's state badge. It is keyed by the engine's own state strings, which
  * the bridge sends verbatim, so a state this build does not know falls back to the neutral
  * badge rather than to an unstyled one.
+ *
+ * Exported because the picture shelf draws the same states on a set's parts: one row, one
+ * colour, whichever surface shows it.
  */
-function stateBadge(state: string): string {
+export function hubStateBadge(state: string): string {
   switch (state) {
     case 'done':
       return 'badge-ok'

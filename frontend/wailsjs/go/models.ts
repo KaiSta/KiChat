@@ -1585,6 +1585,24 @@ export namespace main {
 	        this.targetDir = source["targetDir"];
 	    }
 	}
+	export class HubPictureProfile {
+	    name: string;
+	    steps: number;
+	    cfg: number;
+	    sampler: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HubPictureProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.steps = source["steps"];
+	        this.cfg = source["cfg"];
+	        this.sampler = source["sampler"];
+	    }
+	}
 	export class HubPictureSet {
 	    id: string;
 	    name: string;
@@ -1593,6 +1611,7 @@ export namespace main {
 	    why: string;
 	    installed: boolean;
 	    needsAccess: boolean;
+	    profile: HubPictureProfile;
 	    files: HubPictureFile[];
 	
 	    static createFrom(source: any = {}) {
@@ -1608,6 +1627,7 @@ export namespace main {
 	        this.why = source["why"];
 	        this.installed = source["installed"];
 	        this.needsAccess = source["needsAccess"];
+	        this.profile = this.convertValues(source["profile"], HubPictureProfile);
 	        this.files = this.convertValues(source["files"], HubPictureFile);
 	    }
 	

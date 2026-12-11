@@ -3831,8 +3831,8 @@ Available tools: {{tool_list}}`,
 
   /* The picture shelf (documentation/STORE.md §7.5). A row is a set: the diffusion model,
    * its VAE and its text encoder, from two or three repositories. `?pictures=installed`
-   * starts them installed, which is the state that draws Use for drawing and Uninstall —
-   * and the one a mock cannot reach by downloading. */
+   * starts them installed, which is the state that draws Use for drawing and Uninstall;
+   * pressing Install reaches the same state after twelve ticks a part. */
   const pictureDir = `${storeFolder}/image-models`
   let hubPictureSets = [
     {
@@ -3841,6 +3841,9 @@ Available tools: {{tool_list}}`,
       size: 18009000000,
       placement: 'unchecked',
       why: 'hub.pictureWhy.qwen',
+      // How the row draws, as the Go bridge resolves it from the diffusion file: Qwen-Image's
+      // guide prints CFG 2.5 with euler and no step count, so steps stays 0.
+      profile: { name: 'Qwen-Image', steps: 0, cfg: 2.5, sampler: 'euler' },
       installed: false,
       needsAccess: false,
       files: [
@@ -3855,6 +3858,8 @@ Available tools: {{tool_list}}`,
       size: 6938000000,
       placement: 'unchecked',
       why: 'hub.pictureWhy.sdxl',
+      // A checkpoint has no pipeline to read, so its row shows no profile line.
+      profile: { name: '', steps: 0, cfg: 0, sampler: '' },
       installed: false,
       needsAccess: false,
       files: [
@@ -3867,6 +3872,7 @@ Available tools: {{tool_list}}`,
       size: 4265000000,
       placement: 'unchecked',
       why: 'hub.pictureWhy.classic',
+      profile: { name: '', steps: 0, cfg: 0, sampler: '' },
       installed: false,
       needsAccess: false,
       files: [
@@ -3881,6 +3887,7 @@ Available tools: {{tool_list}}`,
       size: 12359990324,
       placement: 'unchecked',
       why: 'hub.pictureWhy.flux',
+      profile: { name: 'FLUX.1 schnell', steps: 4, cfg: 1, sampler: 'euler' },
       installed: false,
       needsAccess: true,
       files: [
@@ -5344,12 +5351,21 @@ Available tools: {{tool_list}}`,
       const free = asked === 0 && override !== null ? Number(override) * 1024 ** 3 : asked
       const placement = (size) => (free <= 0 ? 'unchecked' : size <= free ? 'fits' : 'cpu')
       const installed = params.get('pictures') === 'installed'
+      // A set whose every part has finished downloading is installed, which is what the
+      // shelf's own reload reads next to the disk. `?pictures=installed` stays the way to
+      // reach that state without waiting for the mock's twelve ticks.
+      const done = new Set(
+        hubRows.filter((r) => r.state === 'done').map((r) => `${r.repo}:${r.path}`),
+      )
       return Promise.resolve(
         hubPictureSets.map((set) => {
           return {
             ...set,
             placement: placement(set.size),
-            installed: installed || set.installed,
+            installed:
+              installed ||
+              set.installed ||
+              set.files.every((f) => done.has(`${f.repo}:${f.path}`)),
             files: set.files.map((f) => ({ ...f })),
           }
         }),

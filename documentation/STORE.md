@@ -560,7 +560,7 @@ only bites a hand-installed binary.
 
 **In the tree, not released yet** (`internal/hub/pictures.go`, `api_hub_pictures.go`, the
 store's Pictures tab). Nothing has shipped with it: the tree's `VERSION` is what it was
-before this change, and a release is what names the number. The three rows therefore carry
+before this change, and a release is what names the number. The four rows therefore carry
 `Since: "unreleased"`, which the release commit replaces with its own version.
 
 The same store also sets up picture generation, and the shape is forced by
@@ -613,6 +613,25 @@ cannot start. That separation covers the shelf only. A diffusion GGUF downloaded
 search box still lands in `<dataDir>/models`: a search result names no folder, and
 `StartHubDownload` falls back to the models root, so the chat picker still lists that file as
 a model llama.cpp cannot start.
+
+**A set's progress is its parts'.** One click starts one `StartHubDownload` per file, and
+the queue runs them one at a time: a three-file row spends most of its life queued behind
+itself. The shelf is handed the queue the store mounted, so each part's line shows that
+row's state badge, its bytes done of its size, a bar, and Pause, Resume and Cancel. This is
+the one surface that names those rows by role instead of by file name; the queue panel
+beside it shows the same rows. Pause keeps the `.part`, Cancel deletes it, and Resume
+continues from the bytes on disk — the queue's rules, not the shelf's. The shelf reads the
+disks again when its own parts stop moving, so a finished set turns into `Use for drawing`
+even while the rest of the queue is still busy with a chat model.
+
+**The row says how it will draw.** `HubPictureSets` resolves an installed row's diffusion
+part through `images.PipelineFor`, the same call the Images panel makes for the configured
+model, so the shelf prints the CFG and sampler the draw will use (`IMAGES.md` §9.5 has the
+numbers). Only an installed set shows the line: before the download the only evidence is a
+file name, and a sentence that read the same either way would hide which claim it is. An
+empty profile name means nothing identified the file (a checkpoint set has no pipeline to
+read), and a step count of 0 means the profile claims none; the view leaves that number out
+rather than inventing one.
 
 **One click finishes the job.** `ApplyHubImageSet` resolves the row again, refuses if a part
 is not on disk, replaces the whole model group in `ImageSettings` (a carried path from the
@@ -739,7 +758,7 @@ and the `settings.managed.findModels` label on the managed card.
 | Remote header read | `internal/runtime/gguf.go` | new export `ProbeGGUFBytes([]byte)`; suggest arithmetic stays `SuggestForModel` |
 | Recommendations | `internal/hub/recommended.go` | the table in §7, the tier rule and the per-asset resolution; `recommended_test.go` offline, `recommended_live_test.go` under `KICHAT_LIVE=1` |
 | Picture sets | `internal/hub/pictures.go`, `api_hub_pictures.go` | the table, roles and cross-repository resolution of §7.5; `pictures_test.go` offline, `pictures_live_test.go` under `KICHAT_LIVE=1` |
-| Picture shelf | `frontend/src/components/store/StorePictures.tsx` | the Pictures tab of §7.5: a row per set, its parts by role, Install / Use for drawing / Uninstall; owns its own read of the shelf |
+| Picture shelf | `frontend/src/components/store/StorePictures.tsx` | the Pictures tab of §7.5: a row per set, its parts by role with each part's own progress and Pause / Resume / Cancel, Install / Use for drawing / Uninstall; owns its own read of the shelf and draws the queue it is handed |
 | Bridge | `api_hub.go`, `api_hub_pictures.go` | §8 |
 | Sidebar button | `frontend/src/App.tsx` | `view === 'store'`, count badge |
 | Store UI | `frontend/src/components/store/StoreView.tsx`, `HubSearch.tsx`, `HubRow.tsx`, `Downloads.tsx` | one component, `embedded` prop for the overlay |
