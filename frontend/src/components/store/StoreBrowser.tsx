@@ -80,6 +80,13 @@ export function StoreBrowser({
   const [confirmPath, setConfirmPath] = useState('')
   const [removing, setRemoving] = useState('')
 
+  // The Hugging Face token a gated repository needs. The view never sees the token back:
+  // it is a secret, so the bridge answers only whether one is stored, and that boolean is
+  // what decides the Install buttons and which field this header shows.
+  const [tokenSet, setTokenSet] = useState(false)
+  const [token, setToken] = useState('')
+  const [tokenBusy, setTokenBusy] = useState(false)
+
   // Which shelf is shown, from the app store: Settings → Images opens this one directly.
   const tab = useStore((s) => s.storeTab)
   const setTab = useStore((s) => s.setStoreTab)
@@ -102,6 +109,47 @@ export function StoreBrowser({
   useEffect(() => {
     void runSearch('')
   }, [runSearch])
+
+  // A token saved anywhere in this session has to move the buttons, so the flag is read
+  // again after every save rather than kept from the mount.
+  const readSecrets = useCallback(async () => {
+    try {
+      const status = await App.GetSecretStatus()
+      setTokenSet(status.hfKeySet)
+    } catch {
+      // A secret store that cannot be read leaves the flag off, which keeps Install
+      // disabled for a gated row. The save below reports its own failure.
+    }
+  }, [])
+
+  useEffect(() => {
+    void readSecrets()
+  }, [readSecrets])
+
+  const saveToken = async () => {
+    setTokenBusy(true)
+    try {
+      await App.SetHFToken(token.trim())
+      setToken('')
+      await readSecrets()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    } finally {
+      setTokenBusy(false)
+    }
+  }
+
+  const clearToken = async () => {
+    setTokenBusy(true)
+    try {
+      await App.SetHFToken('')
+      await readSecrets()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    } finally {
+      setTokenBusy(false)
+    }
+  }
 
   // Which card this is has one answer, and the runtime panel already computes it: the
   // shelf is handed the cards' size and their free memory rather than probing for either
@@ -354,13 +402,52 @@ export function StoreBrowser({
           </button>
         </form>
         )}
+        {/* The token the store sends with every request (documentation/STORE.md §8).
+            Nothing public needs one; a gated repository does, and that is the whole
+            reason this field is here rather than buried in Settings. */}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          {tokenSet ? (
+            <>
+              <span className="faint">{t('hub.tokenSet')}</span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={tokenBusy}
+                onClick={() => void clearToken()}
+              >
+                {t('hub.tokenClear')}
+              </button>
+            </>
+          ) : (
+            <>
+              <input
+                className="input max-w-[16rem]"
+                type="password"
+                autoComplete="off"
+                aria-label={t('hub.tokenLabel')}
+                placeholder={t('hub.tokenLabel')}
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={tokenBusy || token.trim() === ''}
+                onClick={() => void saveToken()}
+              >
+                {t('hub.tokenSave')}
+              </button>
+            </>
+          )}
+          <span className="faint">{t('hub.tokenHint')}</span>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         {/* The picture shelf is its own component (StorePictures.tsx): a set is several
             files from two or three repositories, and the row is the set, not the file
             (documentation/STORE.md §7.5). */}
-        {tab === 'pictures' && <StorePictures onInstalled={onInstalled} />}
+        {tab === 'pictures' && <StorePictures onInstalled={onInstalled} tokenSet={tokenSet} />}
 
         {tab === 'models' && (
           <>
@@ -645,11 +732,11 @@ export function StoreBrowser({
                         <button
                           type="button"
                           className="btn btn-sm shrink-0"
-                          // A gated repository needs a token this build has no field for, so
-                          // the button says why instead of starting a download that would
-                          // fail with the Hub's own 401.
-                          disabled={repo.needsAccess}
-                          title={repo.needsAccess ? t('hub.needsToken') : undefined}
+                          // A gated repository needs a token, and the header's field is
+                          // where one is saved: the button says why instead of starting a
+                          // download that would fail with the Hub's own 401.
+                          disabled={repo.needsAccess && !tokenSet}
+                          title={repo.needsAccess && !tokenSet ? t('hub.needsToken') : undefined}
                           onClick={() => void install(file)}
                         >
                           {t('hub.install')}

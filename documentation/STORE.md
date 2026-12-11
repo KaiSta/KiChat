@@ -586,22 +586,33 @@ A set names exactly one of `checkpoint` and `diffusion`: both is the contradicti
 `modelContradiction` already refuses, and neither is a set that cannot draw. That is what
 `pictures_test.go` checks first.
 
-Three rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **SDXL 1.0**
-(6.94 GB, one file) and **Stable Diffusion 1.5** (4.27 GB, one file). Each was resolved
-against the Hub on 10 December 2026, and every one of them is readable **without a token**:
-that is a requirement, not a preference, because the token calls in §8 were never built.
-It is also why **FLUX.1-schnell is not a row**: its `leejet/FLUX.1-schnell-gguf`
-transformer and the `comfyanonymous/flux_text_encoders` encoders are open, but
-`black-forest-labs/FLUX.1-schnell`'s `ae.safetensors` answers `401` anonymously (measured
-with `curl -I` on 10 December 2026). A row whose VAE no user can fetch is a 401 one click
-in, so it waits for the token.
+Four rows ship: **Qwen-Image** (18.0 GB, three files in two repositories), **FLUX.1-schnell**
+(12.36 GB, four files in three repositories), **SDXL 1.0** (6.94 GB, one file) and
+**Stable Diffusion 1.5** (4.27 GB, one file). Each was resolved against the Hub on
+10–11 December 2026. Three of them are readable without a token; FLUX is the row that needs
+one, and it is why the store has a token field at all.
+
+**The token is the gate's half of the store.** `black-forest-labs/FLUX.1-schnell` puts its
+`ae.safetensors` behind a licence and answers `401` anonymously (measured 11 December 2026),
+while its **file list is public** — which is why the row still resolves and still shows its
+parts, and why the token is needed by the download and by nothing else. A token saved in the
+store (`SetHFToken`, the store's own field) is a secret: it lives in `internal/secret` under
+`config.HFTokenKeyName`, never in the settings blob or the bridge, which only ever reports
+`hfKeySet`. It is sent as `Authorization: Bearer …` on every Hub request — search, tree and
+download, because the shelf and the queue share one client — so it also buys the higher rate
+limit an account gets. The client drops the header on any redirect to another origin, so it
+cannot reach a file host, and an empty save removes it. Until one is saved, a gated row's
+Install is disabled and says why (`hub.needsToken`); with one saved the download uses the
+account that token belongs to.
 
 **The folder is its own.** Parts install to `<dataDir>/image-models/<org>/<repo>/<path>` —
 beside the chat models and never inside them. `hub.InstalledModels` lists the models folder
 with `ScanModelFolder`, which lists every non-projector `.gguf`: a diffusion transformer and
 a Qwen2.5-VL encoder would appear in the chat picker as models llama.cpp is offered and
-cannot start. Keeping the picture root separate also fixes that for anybody who installs a
-diffusion GGUF through the search box.
+cannot start. That separation covers the shelf only. A diffusion GGUF downloaded from the
+search box still lands in `<dataDir>/models`: a search result names no folder, and
+`StartHubDownload` falls back to the models root, so the chat picker still lists that file as
+a model llama.cpp cannot start.
 
 **One click finishes the job.** `ApplyHubImageSet` resolves the row again, refuses if a part
 is not on disk, replaces the whole model group in `ImageSettings` (a carried path from the
@@ -618,10 +629,23 @@ draw would fail on a path that no longer exists. It compares whole paths against
 files, so uninstalling one set cannot unconfigure another, and every other control is left
 alone: an Uninstall is not a settings reset.
 
-**Install, apply and uninstall all read the Hub's tree.** The file names come from it and
-the table does not store them, so none of the three works offline; an uninstall on a machine
-with no connection has to wait for one. That is the same dependency the download itself has,
-and it is on the list of what is not done.
+**Install and apply need the Hub; an Uninstall does not.** The file names come from its tree
+and the table does not store them, so the download and the action that writes the settings
+both need a connection. The delete does not: when the shelf read the set as installed, it
+wrote down what its parts are in `<pictureRoot>/.picture-sets.json`
+(`hub.RememberPicture`), and that record is what an uninstall goes by when the Hub cannot be
+reached. With no connection the shelf itself is drawn from the record as well, so the
+installed sets stay visible and Uninstall stays reachable; a set that is not installed is
+absent then, because nothing can be done to it.
+
+**The record keeps names, and the folder wins.** It holds the role and the repository path
+of each part — no sizes, no digests — and every use re-reads the disk: the row's sizes are
+the figures on the disk, a recorded file that is gone leaves the set out (`RecordedPicture`
+returns false), and a set the folder no longer holds is removed from the record by the next
+shelf read (`hub.ForgetPicture`). When the Hub *can* answer, a recorded file that is still
+on disk joins the set an uninstall deletes (`hub.WithRecordedFiles`), because a publisher
+who renamed a file must not orphan the copy that was installed. The record cannot add a set
+to the shelf that is not on the disk: `PictureInstalled` is always the disk's answer.
 
 **Placement is simpler than §4's, on purpose.** The set's bytes against the free device
 memory: `fits`, `cpu`, or `unchecked`. No `VRAMMargin`, no `KVReserve`, no
@@ -638,11 +662,15 @@ and a live test (`pictures_live_test.go`, `KICHAT_LIVE=1`) that resolves every r
 fails on any part whose pattern matches nothing. That test matters more here than for a chat
 row: a set's VAE is in a different repository, so no other mechanism can find it again.
 
-**One row that will not resolve takes the shelf with it.** The list is resolved as a whole,
-so a publisher renaming a file (the pattern matching nothing) fails the read rather than
-showing a row with a missing part, and the tab says it could not check rather than drawing
-half a set. That is a deliberate trade: a row that silently vanished would tell the user
-less than an error does. The live test is what catches the rot before a release does.
+**A row is checked on its own, and a row that fails is left out.** Each row is resolved
+against its own repositories, so one failed tree call or one publisher's rename costs that
+row and nothing else: the shelf draws the rows that resolved. A failed row is dropped rather
+than drawn with no parts, because half a set downloads perfectly and draws grey mush, and a
+row with no parts has no button a user could use. When the set is installed on this machine
+the record draws it instead, buttons and all, even with no connection; that is the only case
+in which a row the Hub could not answer for still appears. The live test is what catches the
+rot before a release does: a row that names a file nobody can fetch is a row nobody can
+install.
 
 The panel's own door is beside the model fields in Settings → Images (`Get a picture model
 in the store`), which switches to the store's Pictures tab rather than duplicating it.
@@ -661,7 +689,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |
 | `PauseHubDownload(id)` / `CancelHubDownload(id)` | pause keeps the `.part`; cancel deletes it — both act on a split set as a whole |
 | `GetHubStatus()` | the queue: per row state, bytes done/total, speed, error |
-| `HubTokenStatus()` / `SetHubToken(...)` / `ClearHubToken()` | presence only, never the value |
+| `SetHFToken(token)` and `GetSecretStatus().hfKeySet` | the token goes to the secret store, and only its presence ever comes back |
 
 Return-type traps that are already known here: **a nil Go slice marshals to `null`**, so
 every list is built with `make(..., 0, n)` and pinned in a root-level test, the way
@@ -671,7 +699,9 @@ cheap and must not do network I/O.
 Built in v1 (`api_hub.go`, `api_hub_test.go`): `HubSearch`, `HubRepoFiles`,
 `StartHubDownload`, `PauseHubDownload`, `ResumeHubDownload`, `CancelHubDownload` and
 `GetHubStatus`; `HubRecommendations` followed in 0.9.0 and keeps the same rule about
-nil slices — an unmeasured machine's groups and every tier list are `[]`/non-null. Three deliberate departures from the table above: `StartHubDownload`
+nil slices — an unmeasured machine's groups and every tier list are `[]`/non-null.
+`SetHFToken` came with the gated FLUX row (§7.5), and it is the one method here that writes
+a secret rather than reading one. Three deliberate departures from the table above: `StartHubDownload`
 takes no `withProjector` — a projector is one more file, so the view starts it with its
 own row and its own pause — `GetHubStatus` carries no speed, because the engine keeps a
 byte count and not a rate, and the rows are the bridge's own types rather than `hub.Repo`
@@ -786,9 +816,11 @@ tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "
 available" when a repo's revision changes, and *"your peer already has this model"*
 through `documentation/PEERS.md` — the one recommendation no website can make.
 
-**In the tree, not yet released** — the picture shelf of §7.5: three curated image sets,
-installed into `<dataDir>/image-models`, with one action that writes them into the image
-settings. It waits for the next release; it is not in one.
+**In the tree, not yet released** — the picture shelf of §7.5: four curated image sets, one
+of them gated behind a Hugging Face licence that needs a token, installed into
+`<dataDir>/image-models`, with one action that writes them into the image settings, and a
+record of what was installed so a set can still be deleted with no connection. It waits for
+the next release; it is not in one.
 Diffusion checkpoints used to be on the "deliberately not done" list; what replaced that
 rule is curation rather than a downloader — a row names every part, and the folder is the
 app's own rather than the A1111/Forge library the user set up.
@@ -796,10 +828,9 @@ app's own rather than the A1111/Forge library the user set up.
 **Deliberately not done** — a remote recommendation feed, auto-download, ranking by HF
 downloads or likes (it answers "what is popular", not "what runs here"), datasets,
 Spaces, a free-form checkpoint browser for the A1111/Forge libraries, any model format
-neither runtime can load, and **resolving a picture set offline**: the file names come from
-the Hub's tree and the table does not store them, so install, apply and uninstall each need
-a connection (§7.5). Remembering what was installed would fix it and would add a record the
-folder can disagree with.
+neither runtime can load, and **installing a picture set offline**: the file names come from
+the Hub's tree and the table does not store them, so the download needs a connection. Only
+the delete and the apply for a set already on disk work without one (§7.5).
 
 ### 13.1 Multi-file (split) GGUFs
 
@@ -939,8 +970,9 @@ pinned model is the runtime's business: see the memory check in `documentation/L
   a measured tier, a download in progress, paused, verification failed, gated repo. The
   mock needs the `hub` bindings, or the console says `unmodelled binding called`.
   The picture shelf is reached through the store's **Pictures** tab; `?pictures=installed`
-  draws it after an install (Use for drawing, Uninstall) and `?pictures=broken` makes the
-  apply answer `hub.pictureIncomplete`, the failed state no button produces. `?vram=<gb>`
+  draws it after an install (Use for drawing, Uninstall), `?pictures=broken` makes the
+  apply answer `hub.pictureIncomplete`. `?hftoken=1` starts with a Hugging Face token
+  saved, so the gated FLUX row's Install is enabled. `?vram=<gb>`
   supplies the free-memory figure the placement is measured against. The three picture
   bindings are modelled in the same mock — `HubPictureSets`, `ApplyHubImageSet`,
   `HubUninstallPicture` — because the tab calls all of them.

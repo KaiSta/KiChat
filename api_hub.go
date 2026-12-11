@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"kichat/internal/config"
 	"kichat/internal/hub"
 	rt "kichat/internal/runtime"
 	"kichat/internal/uimsg"
@@ -267,7 +268,10 @@ func (a *App) hubServices() (*hub.Client, *hub.Manager, error) {
 	a.hubMu.Lock()
 	defer a.hubMu.Unlock()
 	if a.hubAPI == nil {
-		a.hubAPI = hub.NewClient()
+		// The token is read from the secret store here, and replaced on the same client
+		// by SetHFToken: the queue below holds this pointer, so a token saved after the
+		// store was opened has to reach the downloads already in it.
+		a.hubAPI = hub.NewClient(hub.WithToken(a.hubToken()))
 	}
 	if a.hubQueue == nil {
 		a.hubQueue = hub.NewManager(a.hubAPI, a.store)
@@ -288,6 +292,16 @@ func (a *App) closeHub() {
 	if queue != nil {
 		queue.Close()
 	}
+}
+
+// hubToken is the Hugging Face token from the secret store, empty when the user has not
+// saved one. Nothing public needs it; a gated or private repository does.
+func (a *App) hubToken() string {
+	if a.secrets == nil {
+		return ""
+	}
+	token, _ := a.secrets.Get(config.HFTokenKeyName)
+	return token
 }
 
 // hubDownloadDir is where the store's models go unless the caller names a folder.

@@ -1592,6 +1592,7 @@ export namespace main {
 	    placement: string;
 	    why: string;
 	    installed: boolean;
+	    needsAccess: boolean;
 	    files: HubPictureFile[];
 	
 	    static createFrom(source: any = {}) {
@@ -1606,6 +1607,7 @@ export namespace main {
 	        this.placement = source["placement"];
 	        this.why = source["why"];
 	        this.installed = source["installed"];
+	        this.needsAccess = source["needsAccess"];
 	        this.files = this.convertValues(source["files"], HubPictureFile);
 	    }
 	
@@ -2319,6 +2321,7 @@ export namespace main {
 	    braveKeySet: boolean;
 	    backendKeys?: Record<string, boolean>;
 	    imageKeySet: boolean;
+	    hfKeySet: boolean;
 	    warning?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -2332,6 +2335,7 @@ export namespace main {
 	        this.braveKeySet = source["braveKeySet"];
 	        this.backendKeys = source["backendKeys"];
 	        this.imageKeySet = source["imageKeySet"];
+	        this.hfKeySet = source["hfKeySet"];
 	        this.warning = source["warning"];
 	    }
 	}

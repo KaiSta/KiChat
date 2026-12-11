@@ -446,6 +446,10 @@ export function SetDatabasePassphrase(arg1) {
   return window['go']['main']['App']['SetDatabasePassphrase'](arg1);
 }
 
+export function SetHFToken(arg1) {
+  return window['go']['main']['App']['SetHFToken'](arg1);
+}
+
 export function SetManagedModel(arg1, arg2) {
   return window['go']['main']['App']['SetManagedModel'](arg1, arg2);
 }

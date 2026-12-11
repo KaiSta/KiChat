@@ -588,6 +588,12 @@ const DefaultImageBaseURL = images.DefaultBaseURL
 // the same table.
 const ImageAPIKeyName = "images"
 
+// HFTokenKeyName is the secret-store name of the Hugging Face access token the model
+// store sends. It is a secret and not a settings field, for the reason a backend key is
+// not one: the blob — and the bridge — would otherwise carry it, and a token that a
+// gated repository needs is the kind of credential a user pastes once and forgets.
+const HFTokenKeyName = "huggingface"
+
 // Image bounds. They exist to stop a hand-edited settings blob — or a model that
 // passes a number it invented — from asking for a 20000-pixel picture, which a
 // local machine would spend minutes and tens of gigabytes on rather than refuse.

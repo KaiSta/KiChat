@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 
@@ -52,6 +51,11 @@ type HubPictureSet struct {
 	// Installed is true when every part is on disk, so the row offers `Use for drawing`
 	// instead of `Install`.
 	Installed bool `json:"installed"`
+	// NeedsAccess is true when a part sits behind a Hugging Face licence gate, so its
+	// download needs a token. The view disables Install for it until one is saved and
+	// says why; the row itself still resolves, because a gated repository's file list is
+	// public.
+	NeedsAccess bool `json:"needsAccess"`
 	// Files is never nil: the view maps over it.
 	Files []HubPictureFile `json:"files"`
 }
@@ -75,10 +79,16 @@ func (a *App) hubPictureDir() string {
 // only each row's placement, never whether the row exists: the set is a download, and a
 // card too small for it draws with `--offload-to-cpu` rather than being told it cannot.
 //
-// A row whose pattern has moved upstream is dropped, as a chat pick is (§7.4): an Install
-// that 404s is worse than an absence. A network failure is the call's failure, because
-// three rows share five tree reads and a list with some of them silently missing would
-// read as "this is all there is".
+// A row is resolved on its own, and a row that cannot be resolved is left out, exactly as a
+// pattern that matches nothing is: one tree call that fails costs its own row and nothing
+// else. Hiding the rest of the shelf because one publisher cannot be reached is the failure
+// this loop exists to avoid.
+//
+// A row the Hub cannot answer for — no connection, a timeout, a rate limit — is drawn from
+// the record an install left in the folder (hub.RecordedPicture) when the folder still holds
+// it: that is what keeps a set that is installed but cannot be checked visible, and with it
+// the one action that still means something offline, Uninstall. A set that is not installed
+// is left out, because nothing can be done to it without the files.
 func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 	client, _, err := a.hubServices()
 	if err != nil {
@@ -89,20 +99,40 @@ func (a *App) HubPictureSets(freeVRAM int64) ([]HubPictureSet, error) {
 	root := a.hubPictureDir()
 	for _, set := range sets {
 		pic, err := hub.ResolvePicture(context.Background(), client, set, freeVRAM)
-		if errors.Is(err, hub.ErrNoMatch) {
-			continue
-		}
 		if err != nil {
-			return nil, err
+			recorded, ok := hub.RecordedPicture(root, set)
+			if !ok {
+				// Nothing on this machine answers for the row either: a pattern that no
+				// longer matches, a repository that refused the request, or a tree read that
+				// failed. The row is left out rather than drawn empty — a row with no parts
+				// has no button a user could use, and the rows beside it are still good.
+				continue
+			}
+			recorded.Placement = hub.PicturePlacement(recorded.Size, freeVRAM)
+			pic = recorded
+		} else if hub.PictureInstalled(root, pic) {
+			// The files are all there, and the Hub is answering: write down what they are
+			// while the names can still be had. This record is what an uninstall reads on a
+			// machine with no connection.
+			if err := hub.RememberPicture(root, pic); err != nil {
+				return nil, err
+			}
+		} else if _, ok := hub.RecordedPicture(root, set); !ok {
+			// Nothing of this set is on the disk any more, so the record must not claim it
+			// was: the folder is the authority, and the record follows it.
+			if err := hub.ForgetPicture(root, set.ID); err != nil {
+				return nil, err
+			}
 		}
 		row := HubPictureSet{
-			ID:        pic.ID,
-			Name:      pic.Name,
-			Size:      pic.Size,
-			Placement: string(pic.Placement),
-			Why:       pic.Why,
-			Installed: hub.PictureInstalled(root, pic),
-			Files:     make([]HubPictureFile, 0, len(pic.Files)),
+			ID:          pic.ID,
+			Name:        pic.Name,
+			Size:        pic.Size,
+			Placement:   string(pic.Placement),
+			Why:         pic.Why,
+			Installed:   hub.PictureInstalled(root, pic),
+			NeedsAccess: pic.Gated,
+			Files:       make([]HubPictureFile, 0, len(pic.Files)),
 		}
 		for _, file := range pic.Files {
 			row.Files = append(row.Files, HubPictureFile{
@@ -183,7 +213,9 @@ func applyPictureSet(settings *config.Settings, paths map[string]string) {
 //
 // The window names an id and nothing else. The paths are resolved here from the Hub's tree
 // and joined to the picture root, so this cannot be talked into deleting a folder by name —
-// the same rule HubUninstall follows for a chat model.
+// the same rule HubUninstall follows for a chat model. When the Hub cannot be reached, the
+// paths come from the record the install wrote instead (pictureByID), which is what makes
+// this work with no connection.
 //
 // The image settings that named one of those files are blanked afterwards. A deleted model
 // must not stay configured: the Images panel reads those fields and would report a model
@@ -216,12 +248,23 @@ func (a *App) HubUninstallPicture(id string) (int64, error) {
 			return freed, err
 		}
 	}
+	if err := hub.ForgetPicture(root, pic.ID); err != nil {
+		// The files and the settings are gone; only the record still names the set, and the
+		// next shelf read drops it because its files are not there. Said rather than hidden.
+		return freed, err
+	}
 	return freed, nil
 }
 
 // pictureByID resolves one table row for this machine: the id the window sent, the trees it
 // names, and the paths its parts land at. The apply and the uninstall ask exactly this
 // question, so it lives in one function rather than twice.
+//
+// The record is both the fallback and an addition. It is the fallback when the Hub does not
+// answer and the folder still holds the set: then its files are the set, which is what lets
+// an installed set be removed with no connection. It is an addition when the Hub does
+// answer, because a set that was installed under an older name is still on this machine and
+// an uninstall must not leave it behind (hub.WithRecordedFiles).
 //
 // Placement is not part of it (0 for the free figure): an installed set is judged by the
 // disk, not by the card.
@@ -230,11 +273,23 @@ func (a *App) pictureByID(id string) (hub.Picture, error) {
 	if !ok {
 		return hub.Picture{}, uimsg.Errorf("hub.pictureUnknown", id)
 	}
+	root := a.hubPictureDir()
+	recorded, haveRecord := hub.RecordedPicture(root, set)
 	client, _, err := a.hubServices()
 	if err != nil {
 		return hub.Picture{}, err
 	}
-	return hub.ResolvePicture(context.Background(), client, set, 0)
+	pic, err := hub.ResolvePicture(context.Background(), client, set, 0)
+	if err != nil {
+		if haveRecord {
+			return recorded, nil
+		}
+		return hub.Picture{}, err
+	}
+	if haveRecord {
+		pic = hub.WithRecordedFiles(pic, recorded)
+	}
+	return pic, nil
 }
 
 // clearPicturePaths blanks the image settings whose value is one of the given paths, and
