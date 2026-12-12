@@ -2,11 +2,11 @@
 
 A model store inside KiChat: search Hugging Face, see what actually runs on this
 machine, install a GGUF with pause and resume, and land it in a folder the rest of the
-app already understands. This document is the design behind it — the surfaces, the
-download engine, the recommendation table and the boundary of what it will not do.
+app already understands. This document is the design behind it: the surfaces, the download
+engine, the rules behind the recommendation table, and the boundary of what it will not do.
 
 **Status: shipped, with the gaps §16 lists.** The store's engine, bridge and window are
-in the tree (§1–§6, §8); the recommendation table (§7) followed in 0.9.0. Where a number
+in the tree (§1–§6, §8); the picks of §7 followed in 0.9.0. Where a number
 is *measured* it says so and names where it came from; where the code and this document
 disagree, §16 is the correction.
 
@@ -323,18 +323,9 @@ the app is local-first and a store that asks a server what to like is the first 
 
 ### 7.1 The table
 
-`internal/hub/recommended.go`, plain Go literals:
-
-```go
-type Recommendation struct {
-    ID      string   // stable id and i18n key root: "qwen38-27b"
-    Repo    string   // "Qwen/Qwen3.8-27B-GGUF"
-    Pattern string   // "*Q4_K_M.gguf" — a pattern, never an exact file name
-    MinVRAM int64    // smallest card this pick makes sense on; 0 = the CPU tier
-    Needs   []string // "mmproj", "prism", "mtp"
-    Since   string   // "0.5.4" — when it entered the list, for the release notes
-}
-```
+One Go literal per pick, in `internal/hub/recommended.go`, and the type is `Recommendation`
+in the same file. Every field carries the doc comment a reader needs, so read the type: the
+copy that used to sit here was three fields behind it.
 
 Not the frontend: it is a set of facts about a vendor's server, it needs a test, and the
 store has to read it from Go to resolve a row. A curated row never bypasses the pipeline —
@@ -347,25 +338,13 @@ every user-facing string lives in `frontend/src/lib/i18n.ts` in three languages.
 
 ### 7.2 The tiers
 
-The starting point is the README's table ("Which local model fits your machine"), which is
-measured and dated **5 December 2026** and carries a reason per pick. As a Go table:
+The rows are the literals in `internal/hub/recommended.go` (§7.1), and the measurement behind
+them is dated **5 December 2026**. What follows is the reasoning: why a pick belongs to its
+floor, and what a tier is worth. The paragraphs name tiers as they stood on the dates they
+describe. The literal is the live list.
 
-| Memory for the GPU | Pick (README, 5 Dec 2026) | Quant | Why |
-| --- | --- | --- | --- |
-| 4–6 GB | LFM3-1.7B — 1.1 GB, text only | `Q4_K_M` | the agent that fits a 4 GB card: 256k context |
-| 4–6 GB | LFM3-VL-2B — 1.1 GB + 0.2 GB projector | `Q4_K_M` + `mmproj` | images and video at 1.3 GB |
-| 4–6 GB | Spark-X2.5-4B — 2.6 GB file, text only | `Q4_K_M` | the largest pick that still fits a 4 GB card, and the 4B at the top of the range |
-| 8 GB | Ornith-1.5-9B — 5.6 GB + 0.9 GB | `Q4_K_M` + `mmproj` | MIT, 262k context, strongest coding score in class |
-| 8 GB | Spark-X2.6-4B — 3.5 GB, text only | `Q4_K_M` | the larger 4B, which only fits from 8 GB |
-| 12 GB | Ornith-1.5-9B — 9.6 GB + 0.9 GB | `Q8_0` + `mmproj` | same model near-lossless; `Q6_K` trades it for context |
-| 16 GB | Qwen3.8-27B GSQ-RCO — 11.8 GB + 0.9 GB | `IQ3_S` + `mmproj` | 27B at a fifth of the size, vision included |
-| 16 GB | gpt-oss-20b — 12 GB | `Q4_K_M`-class | the same memory spent on speed: 3.6B active |
-| 16 GB | Inkling 2 Mini — 17.3 GB, 13 GB on the card | `UD-Q4_K_M` + `mmproj` | 2 GB kept for the context window, 3.3 GB of experts in system RAM: a 26.4B on a 16 GB card |
-| 16 GB | Qwen4-35B-A3B — 35.2 GB in 2 files, 11.5 GB read from disk | `UD-Q4_K_M` + `mmproj` | 24.6 GB held: 13 GB on the card, 10.6 GB in RAM — the engram table is mapped, not loaded |
-| 24 GB | Qwen3.8-27B — 17–19 GB | `Q4_K_M` | best all-round: dense, vision, 262k, Apache 2.0 |
-| 24 GB | Inkling 2 Mini — 17.3 GB + 0.6 GB projector | `UD-Q4_K_M` + `mmproj` | 26.4B mixture, 3.4B active: vision, 1M window, Apache 2.0 |
-| 48–64 GB | Qwen3.8-27B — 29 GB | `Q8_0` | memory into quantisation and context, not size |
-| 96 GB+ | Qwen3.8-Flash-Next — 93–120 GB | Q4 | 125B with 6B active; Qwen Community Licence |
+No size or quant is written down here. A row resolves those from the tree, which is the
+authority (§7.4).
 
 What the 4–6 GB rows changed on 5 December 2026: the tier led with Qwen3.5-4B — 2.7 GB of
 weights and a 0.7 GB projector, 3.4 GB against the 3.22 GB a 4 GiB card has usable, so the
@@ -382,6 +361,14 @@ usable figure. The 2.5 build is 2.60 GB, inside the floor's 3.22 GB with about 0
 spare, so it stays as the tier's large-but-fitting row; 2.6 moved up to the 8 GiB tier,
 whose 7.5 GB holds it with room for a long context. Without the split a 6 GB card — the top
 of the 4–6 GB range — would see no 4B at all, because floor 8 hides 2.6 from it.
+
+Whose numbers these are, since the rows are in Go now and no doc repeats them: the 4B
+comparison and Ornith's coding score are the makers' own. LiquidAI's card benchmarks
+LFM3-1.7B against Qwen3.5-4B, and XHToken's benchmarks its two 4B builds — Spark-X2.5-4B at
+54.6 on MCP-Atlas and 44.4 on SWE-bench Pro, and Spark-X2.6-4B at 62.8 on SWE-bench Verified
+and 62.4 on MCP-Atlas against 38.8 and 40.8. The 70.6 SWE-bench Verified is Ornith's own
+figure for the 9B. The GSQ-RCO figures are the quantiser's, measured against the BF16 parent.
+Inkling 2 Mini's 48.2 on DeepSWE v1.1 is Unsloth's measurement.
 
 A mixture is the other way to spend 16 GB, and the store should say so on the 12–16 GB
 tiers: `Qwen/Qwen3.6-35B-A3B` at `Q4_K_M` is 20.4 GB with 3B active per token, and
@@ -447,7 +434,7 @@ things this section left open:
   on, and a machine gets the largest floor its cards' size reaches — the reported total,
   or the free figure when the launcher names devices without their size. So a 6 GB card is
   the 4 GiB tier and a 10 GB card is the 8 GiB tier — resolving §15's first question
-  without a second table of ranges to keep in step with the README.
+  without a second table of ranges to keep in step with it.
 - **A mixture over the card is its own group, and it carries up to bigger cards.** A dense
   row belongs to the tier its `MinVRAM` names and to no other; a mixture row is offered on
   every tier from its floor upward while its experts still have to leave the card
@@ -552,9 +539,9 @@ only bites a hand-installed binary.
   [`live-tests`](../.claude/skills/live-tests/SKILL.md)): the repo exists, the pattern
   matches at least one file, and each `Needs` still holds. A skip is not a pass. That test
   is the whole maintenance story — without it the list is dead links in about six months.
-- **One authoritative table.** The README keeps the reasoning, the links and the dated
-  measurement; it stops restating quant file names and byte sizes, so the docs and the app
-  cannot recommend different things.
+- **One authoritative table.** `recommended` in `internal/hub/recommended.go` is the only copy
+  of the rows, so the docs and the app cannot recommend different things and a tier change is one
+  edit. The README and §7.2 point at it. §7.2 quotes past placements, but only as history.
 
 ### 7.5 The picture shelf: a set, not a file
 

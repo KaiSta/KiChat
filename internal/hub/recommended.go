@@ -22,9 +22,10 @@ import (
 // tree, header probe and installer a search result uses — a pick never gets its own
 // download path.
 //
-// The tiers are the README's measured table ("Which local model fits your machine",
-// checked 7 November 2026). Nothing here is sized: the tree is the authority, so a
-// re-upload changes the bytes and never the table (§7.4).
+// This literal is the single copy of the picks. The README and documentation/STORE.md §7
+// explain the tiers and point here, and neither repeats a row. Moving a pick between tiers is
+// an edit to this file alone, and the reason key travels with the row. Nothing here is sized:
+// the tree is the authority, so a re-upload changes the bytes and never the table (§7.4).
 //
 // Three fields answer three different questions, and a row the shelf draws is those
 // answers plus the tree's own sizes — nothing in the window decides where a pick runs:
@@ -150,8 +151,8 @@ func (p Pick) Blocked(prismInstalled bool) string {
 // recommended is the table itself. Order is the row order inside a tier: the pick for
 // people who do not want to choose comes first.
 //
-// Every repository here was resolved against the Hub when the row was written — the
-// pattern matched exactly one file and the projector existed beside it. The live test
+// Every repository here was resolved against the Hub when the row was written: the pattern
+// matched exactly one file, and the projector existed beside it. The live test
 // (recommended_live_test.go) is what keeps that true; without it this list is dead links
 // in about six months.
 var recommended = []Recommendation{
