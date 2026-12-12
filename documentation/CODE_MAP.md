@@ -47,9 +47,9 @@ Two rules keep this useful:
 | `internal/` | All logic, one package per subsystem (below) |
 | `frontend/` | React 19 + TypeScript; `frontend/dist` is embedded by the Go build |
 | `tools/` | `uiharness` (mock-bridge browser UI), `streamcheck` (renderer pin), `notices` (third-party notices) |
-| `packaging/` | Debian control, copyright, man page, `.desktop`, lintian overrides |
+| `packaging/` | Debian control, copyright, man page, `.desktop`, lintian overrides; `rpm/nfpm.yaml` for the Fedora package |
 | `build/` | Icon sources, generated Windows/macOS bundle files, build output |
-| `Makefile` | Every artifact: `build`, `windows`, `nsis`, `darwin`, `dmg`, `deb`, `install`, `check` |
+| `Makefile` | Every artifact: `build`, `windows`, `nsis`, `darwin`, `dmg`, `deb`, `rpm`, `install`, `check` |
 | `VERSION`, `wails.json` | The one author of the version, and the Windows/macOS resource it feeds |
 
 ## Backend packages

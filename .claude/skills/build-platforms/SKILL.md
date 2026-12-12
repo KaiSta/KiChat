@@ -16,6 +16,7 @@ tools from `PATH` with fallbacks.
 | `make darwin` | `build/bin/kichat.app`, universal, **only on a Mac** |
 | `make dmg` | `build/dmg/kichat_<version>_<arch>.dmg` |
 | `make deb` | `build/deb/kichat_<version>_<arch>.deb` |
+| `make rpm` | `build/rpm/kichat-<version>-1.<arch>.rpm` (Fedora 40+, needs nfpm) |
 | `make install` / `make uninstall` | into `$(PREFIX)` (default `/usr`), Linux only |
 | `make vet-arm64` | compiles the linux/arm64 and windows/arm64 halves on any host |
 
@@ -23,9 +24,9 @@ The architecture is a variable rather than a constant: `WINDOWS_ARCH` (default
 `amd64`) and `DEB_ARCH` (from `dpkg --print-architecture`, default `amd64`) decide what
 is built and what the artifact is called, so the same recipes make the arm64 pair.
 
-The Debian-only targets (`install`, `uninstall`, `deb`, `lint-deb`) say so and exit
-on another host, rather than failing part-way through an `install -D` Windows does
-not have.
+The Linux-only targets (`install`, `uninstall`, `deb`, `lint-deb`, `rpm`) say so and
+exit on another host, rather than failing part-way through an `install -D` Windows
+does not have.
 
 ## This machine, measured
 
@@ -191,6 +192,33 @@ The .deb is the artifact with a **byte-identical rebuild**: `-trimpath` and a
 commit-date-derived build stamp are what make that true. The NSIS installer is not,
 for the timestamp reason above.
 
+## Fedora / RPM
+
+`make rpm` packs `build/rpm/kichat-<version>-1.<arch>.rpm` with
+[nfpm](https://nfpm.goreleaser.com) from the same staged tree and the same
+`INSTALL_FILES` the `.deb` uses, so the two cannot carry different files.
+`rpm-pack` is the same packing without the build, for a tree that already has
+`build/bin/kichat` — the release job runs `make deb rpm-pack`, because the two
+packages carry the same cgo binary and linking it twice in one job buys nothing. It adds
+the repo's `LICENSE` under `/usr/share/licenses/kichat/` (Fedora's licence
+location) and the third-party notices under `/usr/share/doc/kichat/`, and names
+the runtime dependencies in [`packaging/rpm/nfpm.yaml`](../../../packaging/rpm/nfpm.yaml),
+because nfpm writes the header itself and no automatic dependency generator runs.
+
+- **Fedora 40 and later only.** Those are the releases that ship
+  `webkit2gtk4.1`, the ABI `-tags webkit2_41` links. RHEL, AlmaLinux and Rocky 9
+  ship only `webkit2gtk3`, which is ABI 4.0 — a different binary, not a different
+  package.
+- **No rpmbuild and no Fedora host.** nfpm writes the package in pure Go, so the
+  same Ubuntu runner that links the `.deb` also packs the `.rpm`. `check-nfpm`
+  runs before the build and names the install (`go install
+  github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0`, or `dnf install nfpm`).
+- **The architecture has two spellings.** `arch:` in the nfpm config stays in
+  Go's (`amd64`, `arm64`), because nfpm translates it; the file name and the RPM
+  header say `x86_64` and `aarch64`. `RPM_ARCH` in the Makefile is the name.
+- The package is **unsigned**, like the `.deb`. A local `dnf install ./…rpm`
+  accepts that; only a repository's clients check a signature.
+
 ## What CI runs, and what ships
 
 CI runs these targets rather than a second copy of the commands:
@@ -201,9 +229,10 @@ from it, so a change to the build belongs in the Makefile and is then picked up 
 job.
 
 No job uploads an artifact. **A pushed tag is what ships**:
-[`release.yml`](../../../.github/workflows/release.yml) runs `make deb`, `make nsis` and
-`make dmg` for the tag, checks each artifact reports its version, and attaches the three to
-a GitHub Release whose notes are the tag's annotation — [`cut-release`](../cut-release/SKILL.md)
+[`release.yml`](../../../.github/workflows/release.yml) runs `make deb` and
+`make rpm-pack` in one job per Linux arch, `make nsis` and `make dmg` for the tag,
+checks each artifact reports its version, and attaches the seven files to a GitHub
+Release whose notes are the tag's annotation — [`cut-release`](../cut-release/SKILL.md)
 has the consequences, including that a plain `git push` carries local annotated tags.
 
 ## Verifying an artifact, never assuming

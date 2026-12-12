@@ -1,14 +1,16 @@
 # The only workflow that publishes anything.
 #
 # ci.yml is the gate: it proves every platform compiles, links and type-checks, and
-# keeps nothing. This one turns a pushed tag into the five downloads a user picks
-# between — a Debian package and a Windows Setup.exe for each of amd64 and arm64, and
-# a universal macOS disk image — and attaches them to one GitHub Release. It runs the
-# same Makefile targets the release procedure has always run by hand, on the host each
-# one needs: dpkg on Ubuntu for both arches, because the Linux build is cgo against
-# webkit2gtk and an arm64 link cannot be made on an x64 host; makensis on Windows for
-# both, because the Windows path is pure Go and arm64 needs no second runner; hdiutil
-# and the Apple toolchain on macOS. A
+# keeps nothing. This one turns a pushed tag into the seven downloads a user picks
+# between — a Debian package and an RPM, each for amd64 and arm64, a Windows Setup.exe
+# for each of amd64 and arm64, and a universal macOS disk image — and attaches them to
+# one GitHub Release. It runs the same Makefile targets the release procedure has always
+# run by hand, on the host each one needs: dpkg on Ubuntu for both arches, because the
+# Linux build is cgo against webkit2gtk and an arm64 link cannot be made on an x64 host;
+# makensis on Windows for both, because the Windows path is pure Go and arm64 needs no
+# second runner; hdiutil and the Apple toolchain on macOS. The RPM is packed in the same
+# two Linux jobs as the .deb, from the binary they just linked: one cgo link per
+# architecture, not two. A
 # workflow that spelled the packaging out itself would be a second copy of
 # Makefile recipes that can drift from the first, and drift is how a release
 # ships a binary that reports the wrong version.
@@ -113,9 +115,11 @@ jobs:
 
   # The .deb has to be built on Linux: it is the Debian layout (a .desktop file,
   # the icon theme, a man page, a generated changelog) staged with the Makefile's
-  # own INSTALL_FILES and packed by dpkg-deb.
+  # own INSTALL_FILES and packed by dpkg-deb. The RPM is packed here too, by
+  # `make rpm-pack`, from the binary this job just linked — the two packages carry
+  # the same bytes, so a separate job would only link them a second time.
   deb:
-    name: .deb (linux/amd64)
+    name: .deb and .rpm (linux/amd64)
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -144,19 +148,28 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # rpm is Ubuntu's reader for the package this job makes, not a build dependency.
       - name: Install the GTK and WebKit headers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config rpm
 
       - name: Install the Wails CLI
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: make deb
-        run: make deb
+      # Pinned like the Wails CLI: the packer decides what users install.
+      - name: Install nfpm
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # One build, two packages: `make deb` links the cgo binary and `make rpm-pack`
+      # packs that same binary instead of linking it again.
+      - name: make deb and rpm
+        run: make deb rpm-pack
 
       # The target prints `dpkg-deb --info`, which is not an assertion: a package
       # can be built from a VERSION the tag does not name. These are.
@@ -199,6 +212,26 @@ jobs:
           rm -f "$listing"
           echo "$deb ($(dpkg-deb --field "$deb" Installed-Size) KiB): Version $version"
 
+      # The Makefile can only prove it wrote a file; rpm's own reader proves what is
+      # inside it, and the name is the one the Makefile sets.
+      - name: Verify the RPM
+        run: |
+          set -euo pipefail
+          pkg="build/rpm/kichat-$RELEASE_TAG-1.x86_64.rpm"
+          test -f "$pkg" || { echo "no $pkg" >&2; exit 1; }
+          test "$(rpm -qp --queryformat '%{VERSION}' "$pkg")" = "$RELEASE_TAG" \
+            || { echo "$pkg does not say Version: $RELEASE_TAG" >&2; exit 1; }
+          test "$(rpm -qp --queryformat '%{ARCH}' "$pkg")" = "x86_64" \
+            || { echo "$pkg is not x86_64" >&2; exit 1; }
+          # Into a file: grep -q exits on the first match, rpm then dies of SIGPIPE,
+          # and pipefail turns a success into 141.
+          listing="$(mktemp)"
+          rpm -qlp "$pkg" > "$listing"
+          grep -q '^/usr/bin/kichat$' "$listing" \
+            || { echo "$pkg carries no /usr/bin/kichat" >&2; exit 1; }
+          rm -f "$listing"
+          echo "$pkg ($(wc -c < "$pkg") bytes)"
+
       - uses: actions/upload-artifact@v7
         with:
           name: deb
@@ -207,14 +240,22 @@ jobs:
           # exists to make impossible.
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm
+          path: build/rpm/*.rpm
+          if-no-files-found: error
+
   # The same package for arm64, and the one artifact that cannot be cross-built: the
   # Linux build is cgo against webkit2gtk, so an arm64 link needs the arm64 headers and
   # an arm64 compiler. The runner is Arm's own ubuntu-24.04-arm image, on which the
   # same apt line installs arm64 headers and `dpkg --print-architecture` names the
   # package arm64 — the recipe needed nothing but the Tailwind binding named by host
   # arch. This is the package a DGX Spark installs, which ships DGX OS (Ubuntu).
+  # The arm64 RPM is packed here as well, from the same binary: nfpm is pure Go and
+  # needs no Fedora host, so the second package costs seconds rather than a link.
   deb-arm64:
-    name: .deb (linux/arm64)
+    name: .deb and .rpm (linux/arm64)
     needs: verify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
@@ -239,19 +280,28 @@ jobs:
       # gcc, because cgo needs a C compiler for the webkit2gtk layer and these images
       # are Arm LLC's rather than GitHub's — the x64 image's gcc is not evidence about
       # this one, and its absence would fail as `cgo: C compiler "gcc" not found`.
+      # rpm is Ubuntu's reader for the package this job makes, not a build dependency.
       - name: Install the GTK and WebKit headers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc
+            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc rpm
 
       - name: Install the Wails CLI
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: make deb
-        run: make deb
+      # Pinned like the Wails CLI: the packer decides what users install.
+      - name: Install nfpm
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # One build, two packages: `make deb` links the cgo binary and `make rpm-pack`
+      # packs that same binary instead of linking it again.
+      - name: make deb and rpm
+        run: make deb rpm-pack
 
       - name: Verify the package
         run: |
@@ -281,10 +331,36 @@ jobs:
           rm -f "$listing"
           echo "$deb ($(dpkg-deb --field "$deb" Installed-Size) KiB): Version $version, Architecture $arch"
 
+      # The Makefile can only prove it wrote a file; rpm's own reader proves what is
+      # inside it, and the name is the one the Makefile sets.
+      - name: Verify the RPM
+        run: |
+          set -euo pipefail
+          pkg="build/rpm/kichat-$RELEASE_TAG-1.aarch64.rpm"
+          test -f "$pkg" || { echo "no $pkg" >&2; exit 1; }
+          test "$(rpm -qp --queryformat '%{VERSION}' "$pkg")" = "$RELEASE_TAG" \
+            || { echo "$pkg does not say Version: $RELEASE_TAG" >&2; exit 1; }
+          test "$(rpm -qp --queryformat '%{ARCH}' "$pkg")" = "aarch64" \
+            || { echo "$pkg is not aarch64" >&2; exit 1; }
+          # Into a file: grep -q exits on the first match, rpm then dies of SIGPIPE,
+          # and pipefail turns a success into 141.
+          listing="$(mktemp)"
+          rpm -qlp "$pkg" > "$listing"
+          grep -q '^/usr/bin/kichat$' "$listing" \
+            || { echo "$pkg carries no /usr/bin/kichat" >&2; exit 1; }
+          rm -f "$listing"
+          echo "$pkg ($(wc -c < "$pkg") bytes)"
+
       - uses: actions/upload-artifact@v7
         with:
           name: deb-arm64
           path: build/deb/*.deb
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm-arm64
+          path: build/rpm/*.rpm
           if-no-files-found: error
 
   # The Setup.exe is built with makensis, which is in no platform's default
@@ -495,7 +571,7 @@ jobs:
           path: build/dmg/*.dmg
           if-no-files-found: error
 
-  # One release, five assets. It runs only after every build succeeded and verified its
+  # One release, seven assets. It runs only after every build succeeded and verified its
   # own artifact, so a partial release is not a state this can reach: a failed build
   # means no release page at all.
   publish:
@@ -543,6 +619,8 @@ jobs:
           expected=(
             "kichat_${RELEASE_TAG}_amd64.deb"
             "kichat_${RELEASE_TAG}_arm64.deb"
+            "kichat-${RELEASE_TAG}-1.x86_64.rpm"
+            "kichat-${RELEASE_TAG}-1.aarch64.rpm"
             "kichat-amd64-installer.exe"
             "kichat-arm64-installer.exe"
             "kichat_${RELEASE_TAG}_universal.dmg"

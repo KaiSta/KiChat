@@ -19,6 +19,7 @@
 #	                GOOS=windows and GOOS=darwin compile of everything
 #	make run        start the built app, detached, logging to a file
 #	make deb        build a .deb installer into build/deb/ (Debian hosts only)
+#	make rpm        build a Fedora 40+ .rpm installer into build/rpm/ (needs nfpm)
 #	make vet-arm64  compile the linux/arm64 and windows/arm64 halves on any host
 #	make help       the full list
 #
@@ -186,6 +187,17 @@ DESTDIR   ?=
 DEB_STAGE := build/deb/$(APP)_$(VERSION)_$(DEB_ARCH)
 DEB_FILE  := build/deb/$(APP)_$(VERSION)_$(DEB_ARCH).deb
 
+# The RPM's architecture is the host's, in RPM spelling: Go says amd64 and arm64,
+# an RPM says x86_64 and aarch64, and the file name carries the RPM's. The binary
+# is cgo, so like the arm64 .deb the arm64 .rpm is made on an arm64 host anyway.
+RPM_ARCH    ?= $(if $(filter amd64,$(HOSTARCH)),x86_64,$(if $(filter arm64,$(HOSTARCH)),aarch64,$(HOSTARCH)))
+RPM_RELEASE ?= 1
+RPM_STAGE   := build/rpm/root
+RPM_FILE    := build/rpm/$(APP)-$(VERSION)-$(RPM_RELEASE).$(RPM_ARCH).rpm
+# nfpm needs no rpmbuild and no Fedora host: it writes the package in pure Go,
+# so the same runner that links the .deb can pack the .rpm.
+NFPM ?= $(shell command -v nfpm 2>/dev/null || true)
+
 # Every file the package owns, in one place: a plain `make install` and the
 # staged copy inside the .deb must never drift apart, so both call this.
 #
@@ -225,7 +237,7 @@ INSTALL_FILES = install -D -m 0755 $(BIN) $(1)$(PREFIX)/bin/$(APP) && \
 
 .PHONY: all help deps frontend bindings icon build windows nsis check-makensis darwin dmg \
         check-darwin-host check fmt vet vet-windows vet-darwin vet-arm64 test typecheck \
-        run install uninstall deb lint-deb version-info clean distclean
+        run install uninstall deb lint-deb rpm rpm-pack check-nfpm version-info clean distclean
 
 all: build
 
@@ -245,6 +257,8 @@ else
 	@echo "  run         start $(BIN) detached (log: $(RUNLOG))"
 endif
 	@echo "  deb         build $(DEB_FILE) from a staged tree (Debian hosts)"
+	@echo "  rpm         build and pack $(RPM_FILE) with nfpm (Fedora 40+, needs nfpm)"
+	@echo "  rpm-pack    only the RPM, from the $(BIN) a previous build left"
 	@echo "  HARDEN=0    skip the Debian hardening flags, for a quick local build"
 	@echo "  install     install into $(DESTDIR)$(PREFIX) (override PREFIX/DESTDIR)"
 	@echo "  uninstall   remove what install put there"
@@ -584,7 +598,7 @@ $(APPBUNDLE):
 # `make windows` are those two cases — so each of them says what it needs rather than
 # failing part-way through an `install -D` or a dpkg-deb that is not there.
 define need-linux
-	@if [ "$(HOSTOS)" != "linux" ]; then echo "$(1) builds a Debian package and needs a Linux host (this is $(HOSTOS)); use 'make build' for this machine or 'make windows' for a Windows binary" >&2; exit 1; fi
+	@if [ "$(HOSTOS)" != "linux" ]; then echo "$(1) builds a Linux package and needs a Linux host (this is $(HOSTOS)); use 'make build' for this machine or 'make windows' for a Windows binary" >&2; exit 1; fi
 endef
 
 install: $(BIN)
@@ -648,6 +662,53 @@ deb: build
 	@dpkg-deb --info $(DEB_FILE)
 	@echo "built $(DEB_FILE) — install with: sudo apt install ./$(DEB_FILE)"
 
+# --- the RPM ----------------------------------------------------------------
+#
+# Fedora 40 and later, and nothing older: those are the releases that ship
+# webkit2gtk4.1, the ABI this build links (`webkit2_41`). RHEL, AlmaLinux and
+# Rocky 9 ship only webkit2gtk3, which is ABI 4.0 — a different binary, not a
+# different package, so they are not this target's business.
+#
+# nfpm packs the same staged tree the .deb does, into an RPM: the same binary,
+# .desktop file, scalable icon, pixmaps copy and gzipped man page, plus the
+# licence text where Fedora looks for it. Nothing is hand-listed twice except
+# the two dependencies, because nfpm does not run rpm's automatic dependency
+# generator: it writes the header itself, so `gtk3` and `webkit2gtk4.1` are
+# named in packaging/rpm/nfpm.yaml.
+#
+# The check is a prerequisite, like makensis's, so a missing nfpm fails before
+# the build rather than after it.
+check-nfpm:
+	$(call need-linux,rpm)
+	@if [ -z "$(NFPM)" ]; then \
+		echo "nfpm is required to build the RPM and is not on PATH:" >&2; \
+		echo "  any Linux:  go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0" >&2; \
+		echo "  Fedora:     sudo dnf install nfpm" >&2; \
+		echo "It packs the RPM in pure Go, so no rpmbuild and no Fedora host are needed." >&2; \
+		exit 1; \
+	fi
+
+# `rpm` builds and packs; `rpm-pack` packs the binary `make build` already made.
+# The release job runs `make deb rpm-pack`, so one cgo link per architecture
+# serves both packages.
+rpm: check-nfpm build rpm-pack
+
+rpm-pack: check-nfpm $(BIN)
+	rm -rf $(RPM_STAGE)
+	$(call INSTALL_FILES,$(CURDIR)/$(RPM_STAGE))
+	@# Fedora reads a package's licence texts from /usr/share/licenses/<name>;
+	@# the Debian copyright file is Debian's format, so the repo's own LICENSE
+	@# is what travels here, and the third-party notices sit beside the doc.
+	@install -D -m 0644 LICENSE $(RPM_STAGE)$(PREFIX)/share/licenses/$(APP)/LICENSE
+	@install -D -m 0644 THIRD-PARTY-NOTICES.md $(RPM_STAGE)$(PREFIX)/share/doc/$(APP)/THIRD-PARTY-NOTICES.md
+	NFPM_ARCH=$(HOSTARCH) VERSION=$(VERSION) RPM_RELEASE=$(RPM_RELEASE) $(NFPM) package \
+		--config packaging/rpm/nfpm.yaml --packager rpm --target $(RPM_FILE)
+	@# nfpm's exit status is not enough: a target that named one file and a
+	@# config that named another would leave an empty result behind it.
+	@test -s $(RPM_FILE) || { echo "nfpm wrote no $(RPM_FILE)" >&2; exit 1; }
+	@file $(RPM_FILE)
+	@echo "built $(RPM_FILE) ($(RPM_ARCH)) — install with: sudo dnf install ./$(RPM_FILE)"
+
 # Two lintian runs on purpose. The first is raw and only reports: a self-built
 # package is allowed to carry findings a Debian upload is not, so it does not
 # decide the exit status. The second applies this package's own overrides, which
@@ -667,7 +728,7 @@ lint-deb: $(DEB_FILE)
 	lintian --display-info --suppress-tags-from-file build/deb/suppressed-tags.txt $(DEB_FILE)
 
 clean:
-	rm -rf build/bin build/deb build/dmg
+	rm -rf build/bin build/deb build/dmg build/rpm
 
 distclean: clean
 	rm -rf frontend/dist $(NODE_DEPS)
