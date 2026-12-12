@@ -117,5 +117,6 @@ Every editor has this, and it needs the person to have made the link. Recorded b
   checkout (measured, 20 runs; two calls when the tree is dirty). A project folder that is not a
   repository pays a failing `git rev-parse` per round. A per-turn or short-TTL cache is the
   obvious fix if a large repository ever makes it visible.
-- The README's Roadmap still lists "Repo-aware coding" as *next* (`README.md:799`) while
-  CODING.md documents it as shipped. One of the two is wrong.
+- The README's Roadmap listed "Repo-aware coding" as *next* while CODING.md documented it as
+  shipped. Settled by the README cut: the Roadmap no longer lists it, so both say shipped. The
+  line reference this note used to carry (`README.md:799`) is gone with it.
