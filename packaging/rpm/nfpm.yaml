@@ -1,0 +1,39 @@
+# The Fedora 40+ package, packed by nfpm from the tree `make rpm-pack` stages with
+# the same INSTALL_FILES the .deb installs, so the two cannot carry different files.
+# nfpm writes it in pure Go: no rpmbuild, and no Fedora host to build on.
+#
+# ${VERSION}, ${RPM_RELEASE} and ${NFPM_ARCH} come from the environment and are set
+# by the Makefile. arch stays in Go spelling (amd64, arm64) because nfpm translates
+# it to the RPM's; the file name carries the RPM spelling of the same value.
+name: kichat
+arch: ${NFPM_ARCH}
+version: ${VERSION}
+release: ${RPM_RELEASE}
+maintainer: Kai Stadtmueller <kai.stadtmueller@live.de>
+homepage: https://github.com/KaiSta/KiChat
+license: Apache-2.0
+
+# The RPM Summary is the first line of this, so it has to stand on its own.
+description: |
+  Local-first LLM research chat
+  KiChat talks to a language model running on your own machine (LM Studio,
+  Ollama, or any OpenAI-compatible endpoint) and searches the web through Brave
+  or DuckDuckGo when a question needs current information: prices, laws, news,
+  live data. Attached documents are extracted and indexed locally, long
+  conversations are compacted automatically before they overflow the context
+  window, and every chat lives in a SQLite database under ~/.config/kichat.
+  There is no account, no cloud and no telemetry, and the network is only used
+  for the searches and model calls you ask for.
+
+# No dependency generator runs here: nfpm writes the header itself, so the runtime
+# libraries are named by hand in Fedora's spelling. They are the two the Debian
+# package names as libgtk-3-0t64 and libwebkit2gtk-4.1-0.
+depends:
+  - gtk3
+  - webkit2gtk4.1
+
+# One tree, not a list of files: a second list would go stale against INSTALL_FILES.
+contents:
+  - src: build/rpm/root/
+    dst: /
+    type: tree
