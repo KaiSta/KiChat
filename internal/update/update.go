@@ -1,11 +1,12 @@
 // Package update answers one question: has a newer KiChat been released?
 //
-// It reads the project's own GitHub release list, which is also where the five
+// It reads the project's own GitHub release list, which is also where the release
 // downloads live, so the answer carries the release page as well as the tag — the
 // window turns that into a link instead of the app trying to install anything. A
-// .deb waits for `apt install`, a .rpm for `dnf install`, a Windows build for its
-// installer, and the macOS .dmg for a drag and a `xattr` line; four package managers
-// reimplemented badly is not what a download link is for.
+// .deb waits for `apt install`, a .rpm for `dnf install`, an Arch package for
+// `pacman -U`, a Windows build for its installer, and the macOS .dmg for a drag and
+// a `xattr` line; five package managers reimplemented badly is not what a download
+// link is for.
 package update
 
 import (

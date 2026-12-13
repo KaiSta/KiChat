@@ -20,6 +20,7 @@
 #	make run        start the built app, detached, logging to a file
 #	make deb        build a .deb installer into build/deb/ (Debian hosts only)
 #	make rpm        build a Fedora 40+ .rpm installer into build/rpm/ (needs nfpm)
+#	make pacman     build an Arch Linux .pkg.tar.zst into build/arch/ (needs nfpm)
 #	make vet-arm64  compile the linux/arm64 and windows/arm64 halves on any host
 #	make help       the full list
 #
@@ -194,8 +195,19 @@ RPM_ARCH    ?= $(if $(filter amd64,$(HOSTARCH)),x86_64,$(if $(filter arm64,$(HOS
 RPM_RELEASE ?= 1
 RPM_STAGE   := build/rpm/root
 RPM_FILE    := build/rpm/$(APP)-$(VERSION)-$(RPM_RELEASE).$(RPM_ARCH).rpm
-# nfpm needs no rpmbuild and no Fedora host: it writes the package in pure Go,
-# so the same runner that links the .deb can pack the .rpm.
+# The Arch package (Arch, CachyOS, Manjaro) wants the same two arch spellings, so the
+# RPM's variable is reused rather than a second copy of the same three branches. Its
+# version is a different string: a Debian pre-release is `0.8.2~beta1`, Arch writes a
+# pre-release without a separator (`0.8.2beta1`), and `~` is not a legal pkgver —
+# nfpm's own file-name filter would drop it and leave the file and `.PKGINFO` naming
+# two different versions.
+PACMAN_ARCH    ?= $(RPM_ARCH)
+PACMAN_RELEASE ?= 1
+PACMAN_VERSION := $(subst ~,,$(VERSION))
+PACMAN_STAGE   := build/arch/root
+PACMAN_FILE    := build/arch/$(APP)-$(PACMAN_VERSION)-$(PACMAN_RELEASE).$(PACMAN_ARCH).pkg.tar.zst
+# nfpm needs no rpmbuild, no makepkg and no Fedora or Arch host: it writes the package
+# in pure Go, so the same runner that links the .deb can pack all three.
 NFPM ?= $(shell command -v nfpm 2>/dev/null || true)
 
 # Every file the package owns, in one place: a plain `make install` and the
@@ -235,9 +247,20 @@ INSTALL_FILES = install -D -m 0755 $(BIN) $(1)$(PREFIX)/bin/$(APP) && \
 	install -D -m 0644 build/appicon.svg $(1)$(PREFIX)/share/icons/hicolor/scalable/apps/$(APP).svg && \
 	install -D -m 0644 build/appicon.png $(1)$(PREFIX)/share/pixmaps/$(APP).png
 
+# The two files that carry third-party licences, and where all three packages put
+# them: Fedora reads a package's licence texts from /usr/share/licenses/<name>, Arch
+# keeps a custom licence in the same place, and a Debian package's own copyright file
+# is Debian's format — so the repo's LICENSE travels here, with the notices beside the
+# doc. One definition, because three staged trees that each listed it could drift.
+define PACKAGE_DOCS
+install -D -m 0644 LICENSE $(1)$(PREFIX)/share/licenses/$(APP)/LICENSE && \
+install -D -m 0644 THIRD-PARTY-NOTICES.md $(1)$(PREFIX)/share/doc/$(APP)/THIRD-PARTY-NOTICES.md
+endef
+
 .PHONY: all help deps frontend bindings icon build windows nsis check-makensis darwin dmg \
         check-darwin-host check fmt vet vet-windows vet-darwin vet-arm64 test typecheck \
-        run install uninstall deb lint-deb rpm rpm-pack check-nfpm version-info clean distclean
+        run install uninstall deb lint-deb rpm rpm-pack pacman pacman-pack check-nfpm \
+        version-info clean distclean
 
 all: build
 
@@ -259,6 +282,8 @@ endif
 	@echo "  deb         build $(DEB_FILE) from a staged tree (Debian hosts)"
 	@echo "  rpm         build and pack $(RPM_FILE) with nfpm (Fedora 40+, needs nfpm)"
 	@echo "  rpm-pack    only the RPM, from the $(BIN) a previous build left"
+	@echo "  pacman      build and pack $(PACMAN_FILE) (Arch, CachyOS; needs nfpm)"
+	@echo "  pacman-pack only the Arch package, from the $(BIN) a previous build left"
 	@echo "  HARDEN=0    skip the Debian hardening flags, for a quick local build"
 	@echo "  install     install into $(DESTDIR)$(PREFIX) (override PREFIX/DESTDIR)"
 	@echo "  uninstall   remove what install put there"
@@ -678,13 +703,15 @@ deb: build
 #
 # The check is a prerequisite, like makensis's, so a missing nfpm fails before
 # the build rather than after it.
+# Packaging, not the RPM: this runs for `make rpm` and `make pacman` alike.
 check-nfpm:
-	$(call need-linux,rpm)
+	$(call need-linux,packaging)
 	@if [ -z "$(NFPM)" ]; then \
-		echo "nfpm is required to build the RPM and is not on PATH:" >&2; \
+		echo "nfpm is required to build the RPM and the Arch package, and is not on PATH:" >&2; \
 		echo "  any Linux:  go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0" >&2; \
 		echo "  Fedora:     sudo dnf install nfpm" >&2; \
-		echo "It packs the RPM in pure Go, so no rpmbuild and no Fedora host are needed." >&2; \
+		echo "  Arch:       sudo pacman -S nfpm" >&2; \
+		echo "It packs both in pure Go, so no rpmbuild, no makepkg and no Fedora or Arch host are needed." >&2; \
 		exit 1; \
 	fi
 
@@ -696,11 +723,7 @@ rpm: check-nfpm build rpm-pack
 rpm-pack: check-nfpm $(BIN)
 	rm -rf $(RPM_STAGE)
 	$(call INSTALL_FILES,$(CURDIR)/$(RPM_STAGE))
-	@# Fedora reads a package's licence texts from /usr/share/licenses/<name>;
-	@# the Debian copyright file is Debian's format, so the repo's own LICENSE
-	@# is what travels here, and the third-party notices sit beside the doc.
-	@install -D -m 0644 LICENSE $(RPM_STAGE)$(PREFIX)/share/licenses/$(APP)/LICENSE
-	@install -D -m 0644 THIRD-PARTY-NOTICES.md $(RPM_STAGE)$(PREFIX)/share/doc/$(APP)/THIRD-PARTY-NOTICES.md
+	@$(call PACKAGE_DOCS,$(CURDIR)/$(RPM_STAGE))
 	NFPM_ARCH=$(HOSTARCH) VERSION=$(VERSION) RPM_RELEASE=$(RPM_RELEASE) $(NFPM) package \
 		--config packaging/rpm/nfpm.yaml --packager rpm --target $(RPM_FILE)
 	@# nfpm's exit status is not enough: a target that named one file and a
@@ -708,6 +731,32 @@ rpm-pack: check-nfpm $(BIN)
 	@test -s $(RPM_FILE) || { echo "nfpm wrote no $(RPM_FILE)" >&2; exit 1; }
 	@file $(RPM_FILE)
 	@echo "built $(RPM_FILE) ($(RPM_ARCH)) — install with: sudo dnf install ./$(RPM_FILE)"
+
+# --- the Arch package -------------------------------------------------------
+#
+# One package serves Arch, CachyOS and Manjaro: they share pacman and the two
+# libraries this build links, `gtk3` and `webkit2gtk-4.1` — the 4.1 ABI, which is the
+# one `-tags webkit2_41` links. nfpm writes `.PKGINFO` and `.MTREE` itself, so there is
+# no makepkg, no PKGBUILD and no Arch host in the release job.
+#
+# No maintainer script: pacman's own hooks refresh the icon cache and the desktop
+# database for a package that installs into those directories, which is what a Debian
+# postinst would do here.
+#
+# The payload is the same INSTALL_FILES the other two use, plus PACKAGE_DOCS; the
+# archive's name is the one the Makefile sets with --target, not the one nfpm would
+# derive, so the file a release publishes is the file this target names.
+pacman: check-nfpm build pacman-pack
+
+pacman-pack: check-nfpm $(BIN)
+	rm -rf $(PACMAN_STAGE)
+	$(call INSTALL_FILES,$(CURDIR)/$(PACMAN_STAGE))
+	@$(call PACKAGE_DOCS,$(CURDIR)/$(PACMAN_STAGE))
+	NFPM_ARCH=$(HOSTARCH) PACMAN_VERSION=$(PACMAN_VERSION) PACMAN_RELEASE=$(PACMAN_RELEASE) \
+		$(NFPM) package --config packaging/arch/nfpm.yaml --packager archlinux --target $(PACMAN_FILE)
+	@test -s $(PACMAN_FILE) || { echo "nfpm wrote no $(PACMAN_FILE)" >&2; exit 1; }
+	@file $(PACMAN_FILE)
+	@echo "built $(PACMAN_FILE) ($(PACMAN_ARCH)) — install with: sudo pacman -U ./$(PACMAN_FILE)"
 
 # Two lintian runs on purpose. The first is raw and only reports: a self-built
 # package is allowed to carry findings a Debian upload is not, so it does not
@@ -728,7 +777,7 @@ lint-deb: $(DEB_FILE)
 	lintian --display-info --suppress-tags-from-file build/deb/suppressed-tags.txt $(DEB_FILE)
 
 clean:
-	rm -rf build/bin build/deb build/dmg build/rpm
+	rm -rf build/bin build/deb build/dmg build/rpm build/arch
 
 distclean: clean
 	rm -rf frontend/dist $(NODE_DEPS)

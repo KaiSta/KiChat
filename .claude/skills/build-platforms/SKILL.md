@@ -1,6 +1,6 @@
 ---
 name: build-platforms
-description: Use when building an artifact (Linux, Windows, macOS, .deb, NSIS Setup.exe, .dmg), changing the Makefile's build or packaging recipes, or debugging a build that produced nothing or the wrong artifact.
+description: Use when building an artifact (Linux, Windows, macOS, .deb, .rpm, Arch package, NSIS Setup.exe, .dmg), changing the Makefile's build or packaging recipes, or debugging a build that produced nothing or the wrong artifact.
 ---
 
 # Building for a platform
@@ -17,6 +17,7 @@ tools from `PATH` with fallbacks.
 | `make dmg` | `build/dmg/kichat_<version>_<arch>.dmg` |
 | `make deb` | `build/deb/kichat_<version>_<arch>.deb` |
 | `make rpm` | `build/rpm/kichat-<version>-1.<arch>.rpm` (Fedora 40+, needs nfpm) |
+| `make pacman` | `build/arch/kichat-<version>-1-<arch>.pkg.tar.zst` (Arch, CachyOS; needs nfpm) |
 | `make install` / `make uninstall` | into `$(PREFIX)` (default `/usr`), Linux only |
 | `make vet-arm64` | compiles the linux/arm64 and windows/arm64 halves on any host |
 
@@ -24,9 +25,9 @@ The architecture is a variable rather than a constant: `WINDOWS_ARCH` (default
 `amd64`) and `DEB_ARCH` (from `dpkg --print-architecture`, default `amd64`) decide what
 is built and what the artifact is called, so the same recipes make the arm64 pair.
 
-The Linux-only targets (`install`, `uninstall`, `deb`, `lint-deb`, `rpm`) say so and
-exit on another host, rather than failing part-way through an `install -D` Windows
-does not have.
+The Linux-only targets (`install`, `uninstall`, `deb`, `lint-deb`, `rpm`, `pacman`) say
+so and exit on another host, rather than failing part-way through an `install -D`
+Windows does not have.
 
 ## This machine, measured
 
@@ -219,6 +220,31 @@ because nfpm writes the header itself and no automatic dependency generator runs
 - The package is **unsigned**, like the `.deb`. A local `dnf install ./…rpm`
   accepts that; only a repository's clients check a signature.
 
+## Arch / pacman
+
+`make pacman` packs `build/arch/kichat-<version>-1-<arch>.pkg.tar.zst` with the
+same nfpm, the same staged tree and the same `INSTALL_FILES` — one package for Arch,
+CachyOS and Manjaro, which share pacman and the two libraries this build links,
+`gtk3` and `webkit2gtk-4.1` (ABI 4.1, the tag `-tags webkit2_41` exists for).
+`pacman-pack` is the packing without the build, so the release job runs
+`make deb rpm-pack pacman-pack` and links the cgo binary once per architecture.
+
+- **`PACMAN_VERSION` is not `VERSION`.** A Debian pre-release is `0.8.2~beta1`;
+  Arch writes it without a separator, `0.8.2beta1`, because `~` is not legal in a
+  pkgver. nfpm's own file-name filter would drop the tilde and leave the archive
+  name and `.PKGINFO`'s `pkgver` naming two different versions, so the Makefile does
+  the substitution once and passes the result in.
+- **`.PKGINFO` and `.MTREE`, no `.BUILDINFO`.** nfpm does not run makepkg, so the
+  package has no build-info file. `pacman -U` accepts it; an AUR entry or a repository
+  wants a real `PKGBUILD` and a signature.
+- **No maintainer script.** pacman's own hooks refresh the icon cache and the desktop
+  database for a package that installs into those directories, so there is nothing to
+  write — and the Arch Maintainer guidelines say not to call those tools by hand.
+- **Never verified on a machine with pacman.** The archive's `.PKGINFO`, its arch and
+  its file list are read back with `tar --zstd`; a `pacman -U` on Arch or CachyOS is
+  the check still missing.
+- The `aarch64` package is for Arch Linux ARM: CachyOS and Arch ship x86_64 only.
+
 ## What CI runs, and what ships
 
 CI runs these targets rather than a second copy of the commands:
@@ -231,7 +257,7 @@ job.
 No job uploads an artifact. **A pushed tag is what ships**:
 [`release.yml`](../../../.github/workflows/release.yml) runs `make deb` and
 `make rpm-pack` in one job per Linux arch, `make nsis` and `make dmg` for the tag,
-checks each artifact reports its version, and attaches the seven files to a GitHub
+checks each artifact reports its version, and attaches the nine files to a GitHub
 Release whose notes are the tag's annotation — [`cut-release`](../cut-release/SKILL.md)
 has the consequences, including that a plain `git push` carries local annotated tags.
 
