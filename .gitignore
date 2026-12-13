@@ -7,6 +7,9 @@ build/deb
 # it, so both halves are output rather than source (packaging/rpm/nfpm.yaml is the
 # source).
 build/rpm
+# `make pacman` stages the same tree again for the Arch package, so it is output too
+# (packaging/arch/nfpm.yaml is the source).
+build/arch
 # `make dmg` stages the .app beside an /Applications symlink to build the disk image from,
 # then removes it. The .dmg itself lands in build/dmg, like the .deb does in build/deb.
 build/dmg

@@ -105,13 +105,15 @@ triggers on a tag whose name starts with a digit, and it does four things.
 1. **Verify.** The tag must be annotated, equal to `VERSION`, and reachable from
    `master`. Any of the three failing ends the run before a build starts, so a
    mistyped tag or an unbumped `VERSION` publishes nothing.
-2. **Build, on the host each package needs.** `make deb` on Ubuntu 24.04,
-   `make nsis` on Windows after installing NSIS, `make dmg` on macOS.
+2. **Build, on the host each package needs.** `make deb rpm-pack pacman-pack` on
+   Ubuntu 24.04, `make nsis` on Windows after installing NSIS, `make dmg` on macOS.
 3. **Check each artifact against the tag**, because a build that succeeded is not
-   a package that says the right thing: `dpkg-deb --field Version`, the Setup.exe's
+   a package that says the right thing: `dpkg-deb --field Version`, `rpm -qp`,
+   `.PKGINFO`'s `pkgver` read out of the Arch archive, the Setup.exe's
    `ProductVersion` resource, and `CFBundleShortVersionString` read out of the
    bundle *inside* the mounted image. A missing or mismatched file fails the run.
-4. **Publish** `kichat_<version>_<arch>.deb`, `kichat-<arch>-installer.exe` and
+4. **Publish** `kichat_<version>_<arch>.deb`, `kichat-<version>-1.<arch>.rpm`,
+   `kichat-<version>-1-<arch>.pkg.tar.zst`, `kichat-<arch>-installer.exe` and
    `kichat_<version>_universal.dmg` on a GitHub Release titled `KiChat <version>`,
    whose notes are the tag's annotation — the same text as the bump commit's body,
    so the page and the tag cannot disagree.
@@ -160,7 +162,8 @@ Only for a version that really was released, and never an invented note.
   user-facing bullet list that the release page will show.
 - The annotated tag sits on that commit (`git describe --tags --exact-match HEAD`).
 - Nothing was pushed; the tag is local until the user asks.
-- Once it is pushed: the release page carries exactly five assets — a `.deb` and a
-  Setup.exe for amd64 and for arm64, and the universal `.dmg` — and each one reports
-  the tag's version in the form its platform shows it (`.deb` Version, installer
-  ProductVersion, bundle CFBundleShortVersionString).
+- Once it is pushed: the release page carries exactly nine assets — a `.deb`, an
+  `.rpm` and an Arch package for amd64 and for arm64, the two Setup.exe files (one per
+  architecture) and the universal `.dmg` — and each one reports the tag's version in
+  the form its platform shows it (`.deb` Version, RPM Version, `.PKGINFO` pkgver,
+  installer ProductVersion, bundle CFBundleShortVersionString).

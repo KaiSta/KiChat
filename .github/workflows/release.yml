@@ -1,16 +1,17 @@
 # The only workflow that publishes anything.
 #
 # ci.yml is the gate: it proves every platform compiles, links and type-checks, and
-# keeps nothing. This one turns a pushed tag into the seven downloads a user picks
-# between — a Debian package and an RPM, each for amd64 and arm64, a Windows Setup.exe
+# keeps nothing. This one turns a pushed tag into the nine downloads a user picks
+# between — a Debian package, an RPM and an Arch package, each for amd64 and arm64, a
+# Windows Setup.exe
 # for each of amd64 and arm64, and a universal macOS disk image — and attaches them to
 # one GitHub Release. It runs the same Makefile targets the release procedure has always
 # run by hand, on the host each one needs: dpkg on Ubuntu for both arches, because the
 # Linux build is cgo against webkit2gtk and an arm64 link cannot be made on an x64 host;
 # makensis on Windows for both, because the Windows path is pure Go and arm64 needs no
-# second runner; hdiutil and the Apple toolchain on macOS. The RPM is packed in the same
-# two Linux jobs as the .deb, from the binary they just linked: one cgo link per
-# architecture, not two. A
+# second runner; hdiutil and the Apple toolchain on macOS. The RPM and the Arch package
+# are packed in the same two Linux jobs as the .deb, from the binary they just linked:
+# one cgo link per architecture, not three. A
 # workflow that spelled the packaging out itself would be a second copy of
 # Makefile recipes that can drift from the first, and drift is how a release
 # ships a binary that reports the wrong version.
@@ -115,11 +116,11 @@ jobs:
 
   # The .deb has to be built on Linux: it is the Debian layout (a .desktop file,
   # the icon theme, a man page, a generated changelog) staged with the Makefile's
-  # own INSTALL_FILES and packed by dpkg-deb. The RPM is packed here too, by
-  # `make rpm-pack`, from the binary this job just linked — the two packages carry
-  # the same bytes, so a separate job would only link them a second time.
+  # own INSTALL_FILES and packed by dpkg-deb. The RPM and the Arch package are packed
+  # here too, by `make rpm-pack pacman-pack`, from the binary this job just linked —
+  # all three carry the same bytes, so separate jobs would only link them again.
   deb:
-    name: .deb and .rpm (linux/amd64)
+    name: .deb, .rpm, Arch package (linux/amd64)
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -148,12 +149,13 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # rpm is Ubuntu's reader for the package this job makes, not a build dependency.
+      # rpm and zstd are Ubuntu's readers for the other two packages this job makes, not
+      # build dependencies.
       - name: Install the GTK and WebKit headers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config rpm
+            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config rpm zstd
 
       - name: Install the Wails CLI
         run: |
@@ -166,10 +168,10 @@ jobs:
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # One build, two packages: `make deb` links the cgo binary and `make rpm-pack`
-      # packs that same binary instead of linking it again.
-      - name: make deb and rpm
-        run: make deb rpm-pack
+      # One build, three packages: `make deb` links the cgo binary, and the two packers
+      # pack that same binary instead of linking it again.
+      - name: make deb, rpm and pacman
+        run: make deb rpm-pack pacman-pack
 
       # The target prints `dpkg-deb --info`, which is not an assertion: a package
       # can be built from a VERSION the tag does not name. These are.
@@ -232,6 +234,32 @@ jobs:
           rm -f "$listing"
           echo "$pkg ($(wc -c < "$pkg") bytes)"
 
+      # An Arch package has no query tool on Ubuntu: `.PKGINFO` inside the archive is
+      # its metadata, and GNU tar reads the zstd archive once `zstd` is installed. The
+      # tag's `~`, if there is one, is spelled Arch's way here — that is the string the
+      # Makefile hands nfpm, so the two cannot disagree.
+      - name: Verify the Arch package
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG//'~'/}"
+          pkg="build/arch/kichat-$version-1.x86_64.pkg.tar.zst"
+          test -f "$pkg" || { echo "no $pkg" >&2; exit 1; }
+          info="$(mktemp)"
+          tar --zstd -xOf "$pkg" .PKGINFO > "$info"
+          grep -qx "pkgver = $version-1" "$info" \
+            || { echo "$pkg does not say pkgver = $version-1" >&2; cat "$info" >&2; exit 1; }
+          grep -qx 'arch = x86_64' "$info" \
+            || { echo "$pkg is not x86_64" >&2; exit 1; }
+          rm -f "$info"
+          # Into a file, for the reason the .deb step records: grep -q exits on the
+          # first match, tar then dies of SIGPIPE, and pipefail turns a success into 141.
+          listing="$(mktemp)"
+          tar --zstd -tf "$pkg" > "$listing"
+          grep -qx 'usr/bin/kichat' "$listing" \
+            || { echo "$pkg carries no /usr/bin/kichat" >&2; exit 1; }
+          rm -f "$listing"
+          echo "$pkg ($(wc -c < "$pkg") bytes): pkgver $version-1"
+
       - uses: actions/upload-artifact@v7
         with:
           name: deb
@@ -246,16 +274,23 @@ jobs:
           path: build/rpm/*.rpm
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pacman
+          path: build/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
   # The same package for arm64, and the one artifact that cannot be cross-built: the
   # Linux build is cgo against webkit2gtk, so an arm64 link needs the arm64 headers and
   # an arm64 compiler. The runner is Arm's own ubuntu-24.04-arm image, on which the
   # same apt line installs arm64 headers and `dpkg --print-architecture` names the
   # package arm64 — the recipe needed nothing but the Tailwind binding named by host
   # arch. This is the package a DGX Spark installs, which ships DGX OS (Ubuntu).
-  # The arm64 RPM is packed here as well, from the same binary: nfpm is pure Go and
-  # needs no Fedora host, so the second package costs seconds rather than a link.
+  # The arm64 RPM and Arch package are packed here as well, from the same binary: nfpm
+  # is pure Go and needs neither a Fedora nor an Arch host, so the other two packages
+  # cost seconds rather than a link.
   deb-arm64:
-    name: .deb and .rpm (linux/arm64)
+    name: .deb, .rpm, Arch package (linux/arm64)
     needs: verify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
@@ -280,12 +315,13 @@ jobs:
       # gcc, because cgo needs a C compiler for the webkit2gtk layer and these images
       # are Arm LLC's rather than GitHub's — the x64 image's gcc is not evidence about
       # this one, and its absence would fail as `cgo: C compiler "gcc" not found`.
-      # rpm is Ubuntu's reader for the package this job makes, not a build dependency.
+      # rpm and zstd are Ubuntu's readers for the other two packages this job makes, not
+      # build dependencies.
       - name: Install the GTK and WebKit headers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc rpm
+            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc rpm zstd
 
       - name: Install the Wails CLI
         run: |
@@ -298,10 +334,10 @@ jobs:
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # One build, two packages: `make deb` links the cgo binary and `make rpm-pack`
-      # packs that same binary instead of linking it again.
-      - name: make deb and rpm
-        run: make deb rpm-pack
+      # One build, three packages: `make deb` links the cgo binary, and the two packers
+      # pack that same binary instead of linking it again.
+      - name: make deb, rpm and pacman
+        run: make deb rpm-pack pacman-pack
 
       - name: Verify the package
         run: |
@@ -351,6 +387,27 @@ jobs:
           rm -f "$listing"
           echo "$pkg ($(wc -c < "$pkg") bytes)"
 
+      # The same check as the amd64 job, on the arch this runner builds.
+      - name: Verify the Arch package
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG//'~'/}"
+          pkg="build/arch/kichat-$version-1.aarch64.pkg.tar.zst"
+          test -f "$pkg" || { echo "no $pkg" >&2; exit 1; }
+          info="$(mktemp)"
+          tar --zstd -xOf "$pkg" .PKGINFO > "$info"
+          grep -qx "pkgver = $version-1" "$info" \
+            || { echo "$pkg does not say pkgver = $version-1" >&2; cat "$info" >&2; exit 1; }
+          grep -qx 'arch = aarch64' "$info" \
+            || { echo "$pkg is not aarch64" >&2; exit 1; }
+          rm -f "$info"
+          listing="$(mktemp)"
+          tar --zstd -tf "$pkg" > "$listing"
+          grep -qx 'usr/bin/kichat' "$listing" \
+            || { echo "$pkg carries no /usr/bin/kichat" >&2; exit 1; }
+          rm -f "$listing"
+          echo "$pkg ($(wc -c < "$pkg") bytes): pkgver $version-1"
+
       - uses: actions/upload-artifact@v7
         with:
           name: deb-arm64
@@ -361,6 +418,12 @@ jobs:
         with:
           name: rpm-arm64
           path: build/rpm/*.rpm
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pacman-arm64
+          path: build/arch/*.pkg.tar.zst
           if-no-files-found: error
 
   # The Setup.exe is built with makensis, which is in no platform's default
@@ -571,7 +634,7 @@ jobs:
           path: build/dmg/*.dmg
           if-no-files-found: error
 
-  # One release, seven assets. It runs only after every build succeeded and verified its
+  # One release, nine assets. It runs only after every build succeeded and verified its
   # own artifact, so a partial release is not a state this can reach: a failed build
   # means no release page at all.
   publish:
@@ -614,6 +677,9 @@ jobs:
         run: |
           set -euo pipefail
           assets=(dist/*)
+          # Arch spells a pre-release without Debian's `~` (`0.5.11beta1`), and the
+          # Makefile hands nfpm that spelling — so the asset is named with it too.
+          pkgver="${RELEASE_TAG//'~'/}"
           # Named rather than counted: a count alone passes when two artifacts carry
           # the same file, and the names are what a user picks a download by.
           expected=(
@@ -621,6 +687,8 @@ jobs:
             "kichat_${RELEASE_TAG}_arm64.deb"
             "kichat-${RELEASE_TAG}-1.x86_64.rpm"
             "kichat-${RELEASE_TAG}-1.aarch64.rpm"
+            "kichat-${pkgver}-1-x86_64.pkg.tar.zst"
+            "kichat-${pkgver}-1-aarch64.pkg.tar.zst"
             "kichat-amd64-installer.exe"
             "kichat-arm64-installer.exe"
             "kichat_${RELEASE_TAG}_universal.dmg"
