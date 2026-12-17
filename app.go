@@ -2186,6 +2186,59 @@ func (a *App) CreateProject(workspacePath string) (store.Chat, error) {
 	return project, nil
 }
 
+// CreateRepair makes a new repair session: a conversation that fixes this computer with
+// the terminal, including sudo. Its starting folder is the user's home, resolved the same
+// way a project's folder is; every command the model asks for still passes the confirmation
+// card, and administrator rights are requested through the graphical password dialog.
+func (a *App) CreateRepair() (store.Chat, error) {
+	if err := a.ensure(); err != nil {
+		return store.Chat{}, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return store.Chat{}, uimsg.Errorf("project.badFolder", "~")
+	}
+	root, err := workspace.Open(home)
+	if err != nil {
+		return store.Chat{}, uimsg.Errorf("project.badFolder", home)
+	}
+	settings := a.Settings()
+	backend, model := a.defaultChatModel(settings.DefaultModel)
+
+	repair := chatDefaults(settings)
+	repair.ID = newID()
+	repair.Title = config.Text(config.ModelLanguage(settings.Language), "Reparatur", "Repair")
+	repair.Backend = backend
+	repair.Model = model
+	repair.SystemPrompt, repair.SystemPromptPreset = repairPrompt(settings)
+	repair.Mode = store.ModeRepair
+	repair.Workspace = root.Path()
+
+	if err := a.store.CreateChat(repair); err != nil {
+		return store.Chat{}, err
+	}
+	a.emit(events.ChatsChanged, map[string]any{})
+	return repair, nil
+}
+
+// repairPrompt is the prompt a new repair session starts on: the user's edited repair
+// preset when they changed it, the shipped body otherwise — the same seam projectPrompt
+// has to Settings → Prompts.
+func repairPrompt(settings config.Settings) (string, string) {
+	return namedPresetPrompt(settings, config.PresetRepair)
+}
+
+// namedPresetPrompt returns a built-in preset's prompt when the user has edited it to
+// something non-empty, and the shipped body otherwise.
+func namedPresetPrompt(settings config.Settings, id string) (string, string) {
+	for _, preset := range settings.PromptPresets {
+		if preset.ID == id && strings.TrimSpace(preset.Prompt) != "" {
+			return preset.Prompt, preset.ID
+		}
+	}
+	return config.PromptBody(id, settings.Language), id
+}
+
 // projectClaimingFolder reports the project that already works in path, if there is one.
 //
 // Archived projects do not claim a folder: an archived chat is one the user has finished with,
@@ -2212,12 +2265,8 @@ func projectClaimingFolder(chats []store.Chat, path string) (store.Chat, bool) {
 // preset that has been emptied is treated as absent, because an empty prompt on a coding
 // project is a worse default than the one the app knows works.
 func codingAgentPrompt(settings config.Settings) string {
-	for _, preset := range settings.PromptPresets {
-		if preset.ID == config.PresetCodingAgent && strings.TrimSpace(preset.Prompt) != "" {
-			return preset.Prompt
-		}
-	}
-	return config.PromptBody(config.PresetCodingAgent, settings.Language)
+	prompt, _ := namedPresetPrompt(settings, config.PresetCodingAgent)
+	return prompt
 }
 
 // chatPrompt is the prompt a new chat starts on: the preset the settings name for chat. The
@@ -2349,7 +2398,7 @@ func (a *App) OpenProjectTerminal(chatID string) error {
 	if err != nil {
 		return uimsg.Errorf("chat.gone")
 	}
-	if !chat.IsProject() {
+	if !chat.IsProject() && !chat.IsRepair() {
 		return uimsg.Errorf("tools.noWorkspace")
 	}
 	root, err := workspace.Open(chat.Workspace)

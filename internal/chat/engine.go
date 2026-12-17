@@ -319,7 +319,7 @@ func (e *Engine) startQueued(chatID string) bool {
 // it is what a `config.Settings` literal in a test carries, and a settings blob has had it
 // repaired by `normalise` long before it gets here.
 func maxToolRounds(chat store.Chat, settings config.Settings) int {
-	if chat.IsProject() && settings.CodingToolIterations > 0 {
+	if (chat.IsProject() || chat.IsRepair()) && settings.CodingToolIterations > 0 {
 		return settings.CodingToolIterations
 	}
 	return settings.ToolIterations
@@ -809,14 +809,12 @@ func engineKnownTools(e *Engine, chat *store.Chat) []string {
 		return nil
 	}
 	names := definitionNames(e.Tools.Definitions())
-	if chat != nil && chat.IsProject() {
-		return names
-	}
 	kept := make([]string, 0, len(names))
 	for _, name := range names {
-		if !projectTool(name) {
-			kept = append(kept, name)
+		if projectTool(name) && !projectToolAllowed(chat, name) {
+			continue
 		}
+		kept = append(kept, name)
 	}
 	return kept
 }
@@ -830,6 +828,18 @@ func projectTool(name string) bool {
 		}
 	}
 	return false
+}
+
+// projectToolAllowed reports whether this chat may use a project tool: a project gets all
+// of them, a repair session gets only the terminal, and every other chat gets none.
+func projectToolAllowed(chat *store.Chat, name string) bool {
+	if chat == nil {
+		return false
+	}
+	if chat.IsProject() {
+		return true
+	}
+	return chat.IsRepair() && name == tools.ToolRunCommand
 }
 
 // toolDefinitions decides which tools to advertise for this model and chat.
@@ -871,7 +881,7 @@ func (e *Engine) toolDefinitions(ctx context.Context, chat *store.Chat, model ll
 			if !projectTool(t.Name) {
 				break
 			}
-			if chat == nil || !chat.IsProject() {
+			if !projectToolAllowed(chat, t.Name) {
 				continue
 			}
 			// A write tool needs one more thing than a folder: somebody to ask. A build
@@ -882,6 +892,10 @@ func (e *Engine) toolDefinitions(ctx context.Context, chat *store.Chat, model ll
 			// already knew.
 			if tools.NeedsApproval(t.Name) && e.Tools.Confirm == nil {
 				continue
+			}
+			// A repair session's terminal says administrator rights are allowed.
+			if chat != nil && chat.IsRepair() {
+				t = e.Tools.RepairCommandDefinition()
 			}
 		}
 		out = append(out, t)

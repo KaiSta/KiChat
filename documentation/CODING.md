@@ -219,20 +219,20 @@ A command that needs another shell can ask for it by name — `bash -c "…"`,
 then appears on the card instead of being hidden in a setting. It is not a setting: a shell the
 user cannot see on the card is a shell they cannot review.
 
-**Administrator rights are refused, not attempted.** The app runs every line with the user's
-own rights, with stdin closed and no terminal, so a password prompt has nowhere to go: `sudo`,
-`doas` and `pkexec` fail at once, and on Windows the UAC window opens outside the app entirely.
-Left alone that failure arrives *after* the person has read and allowed the line — a card, a
-click, then a refusal they could have been told about first. So `elevationRequest` reads the
+**Administrator rights are allowed on Unix, and always ask.** On Linux and macOS a line that
+asks for elevation runs with an askpass helper: `sudo` opens a graphical password dialog, and
+the password goes straight from the dialog to sudo. Both project and repair sessions may use
+it. An elevated command is never auto-approved — the settings switch and the chat's "always"
+both leave it asking, and its card offers neither answer. On Windows the UAC window opens
+outside the app and cannot be driven from a closed stdin, so `elevationRequest` reads the
 simple commands of the line and refuses one that starts with `sudo`, `doas`, `pkexec`, `su`,
 `runas` or `gsudo` (after leading `NAME=value` assignments and an `env`), with
 `tools.needsElevation` and a sentence that names the way forward.
 
 It is a hint and not a boundary, and saying so is the point: `env sudo`, `sh -c "sudo …"` and a
-Makefile that calls sudo all get past it. The boundary is that there is no terminal to prompt in,
-which holds whatever shape the request takes. What the parser buys is a saved click and an
-instruction instead of a mystery failure — and it does not fire on a line that merely mentions
-the word (`grep sudo README.md`, `echo sudo`, `sudoku`), because a false refusal has no override.
+Makefile that calls sudo all get past it. What the parser buys is the card's elevation note and
+the askpass setup — and it does not fire on a line that merely mentions the word
+(`grep sudo README.md`, `echo sudo`, `sudoku`).
 
 **A line that would discard uncommitted work is refused too.** The file tools can take a change
 back, because every write keeps the text it replaced; a command cannot be given the same

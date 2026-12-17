@@ -64,7 +64,11 @@ func (a *App) confirmChange(ctx context.Context, req *tools.ApprovalRequest) err
 	// for everyone who trusts the model with this kind of work — and the chat's own "always"
 	// is the narrower one given while watching a task. Both are consulted before anything is
 	// emitted, so an auto-approved call behaves exactly like a read tool: no card, no block.
-	if a.standingConsent(req.ChatID, req.Tool) {
+	//
+	// An elevated command is the exception: administrator rights always ask, whatever the
+	// setting or the chat's "always" says.
+	elevated := req.Kind == tools.ApprovalKindCommand && req.Command.Elevation
+	if !elevated && a.standingConsent(req.ChatID, req.Tool) {
 		return nil
 	}
 	if req.ToolCallID == "" {
@@ -93,6 +97,10 @@ func (a *App) confirmChange(ctx context.Context, req *tools.ApprovalRequest) err
 		req.EditedLine = answer.line
 		switch answer.decision {
 		case approvalAlways:
+			// An elevated command is never remembered: the next one asks again.
+			if elevated {
+				return nil
+			}
 			// Only the kind this card was: "always" is an answer to the question in front of
 			// the person, and a file change has not been shown to be safe as a shell line. A
 			// guarded tool with no kind yet keeps asking rather than being remembered under a
@@ -187,6 +195,7 @@ func commandFields(command tools.Command) map[string]any {
 		"dir":        command.Dir,
 		"timeoutSec": command.TimeoutSec,
 		"shell":      command.Shell,
+		"elevation":  command.Elevation,
 	}
 }
 

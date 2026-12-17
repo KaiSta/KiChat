@@ -141,9 +141,12 @@ const de = {
   'nav.newChat': 'Neuer Chat',
   'nav.newProject': 'Neues Projekt',
   'nav.newProjectHint': 'Ein Ordner zum Arbeiten — das Modell liest den Code darin.',
-  // Die zwei Listen der Seitenleiste: ein Projekt arbeitet in einem Ordner, ein Chat
-  // führt ein Gespräch.
+  'nav.newRepair': 'Reparatur starten',
+  'nav.newRepairHint': 'Probleme am Computer beheben — das Modell führt Befehle aus, auch mit sudo.',
+  // Die Listen der Seitenleiste: ein Projekt arbeitet in einem Ordner, eine Reparatur
+  // arbeitet am Computer, ein Chat führt ein Gespräch.
   'nav.projects': 'Projekte',
+  'nav.repairs': 'Reparaturen',
   'nav.chats': 'Chats',
   'nav.settings': 'Einstellungen',
   'nav.noChats': 'Noch keine Chats',
@@ -160,6 +163,9 @@ const de = {
   'project.confirmed':
     'Das Modell kann diesen Ordner lesen und ändern — jede Änderung siehst du vorher und bestätigst sie.',
   'project.confirmedBadge': 'Mit Bestätigung',
+  'repair.badge': 'Reparatur',
+  'repair.emptyHint':
+    'Beschreibe, was am Computer nicht stimmt. Das Modell untersucht es mit Befehlen und versucht es zu beheben — jeden Befehl siehst du vorher und bestätigst ihn.',
   // Was der Kopf eines Projekt-Chats über die Berechtigung seines Ordners sagt. Ist die
   // Nachfrage abgeschaltet, muss er das sagen: „Mit Bestätigung“ wäre sonst die eine Stelle
   // im Fenster, die über das lügt, was das Modell mit dem Ordner tun darf.
@@ -734,6 +740,7 @@ const de = {
   'settings.promptModeCoding': 'Code-Projekt',
   'settings.promptModeCodingHint':
     'Neue Projekte starten mit dieser Vorlage. Ein bestehendes Projekt behält seinen Prompt; seine Anweisungen stehen in der AGENTS.md des Ordners.',
+  'preset.repair': 'Reparatur (System)',
   'preset.research': 'Recherche (Standard)',
   'preset.small-local': 'Kleine lokale Modelle',
   'preset.assistant': 'Neutraler Assistent',
@@ -1354,6 +1361,8 @@ const de = {
   // Die Zeile ist ein Feld, kein Zitat: ein Tippfehler ist im Augenblick der Frage am
   // billigsten zu beheben, und Ablehnen-und-neu-tippen kostet den ganzen Satz. Der Hinweis
   // darunter sagt, dass die Prüfung auf Administratorrechte auch für die eigene Fassung gilt.
+  'command.elevation':
+    'Dieser Befehl verlangt Administratorrechte — beim Ausführen öffnet sich ein Passwortdialog, und er wird immer bestätigt.',
   'command.editLabel': 'Zeile — vor dem Ausführen änderbar',
   'command.edited':
     'Ausgeführt wird deine Fassung — die Prüfung auf Administratorrechte gilt auch für sie.',
@@ -1378,7 +1387,7 @@ const de = {
     'write_file und edit_file schreiben sofort, statt dir die Änderung vorher zu zeigen. Den Diff liest du danach in der Karte im Verlauf. Rückversicherung ist hier die Versionsverwaltung, nicht die Frage.',
   'settings.autoApproveCommands': 'Befehle ausführen',
   'settings.autoApproveCommandsHint':
-    'run_command läuft sofort. Befehle laufen mit deinen Rechten, werden nicht geprüft und können den Projektordner verlassen — es gibt keine Vorschau, nur die Ausgabe danach.',
+    'run_command läuft sofort. Befehle laufen mit deinen Rechten, werden nicht geprüft und können den Projektordner verlassen — es gibt keine Vorschau, nur die Ausgabe danach. Befehle mit sudo fragen trotzdem immer nach.',
   'settings.autoApproveAsk': 'fragt nach',
   'settings.autoApproveSkip': 'ohne Nachfrage',
 
@@ -1974,8 +1983,12 @@ const en: Record<keyof typeof de, string> = {
   'nav.newChat': 'New chat',
   'nav.newProject': 'New project',
   'nav.newProjectHint': 'A folder to work in — the model reads the code inside it.',
-  // The sidebar's two lists: a project works in a folder, a chat is a conversation.
+  'nav.newRepair': 'Start repair',
+  'nav.newRepairHint': 'Fix problems on this computer — the model runs commands, including sudo.',
+  // The sidebar's lists: a project works in a folder, a repair works on the computer,
+  // a chat is a conversation.
   'nav.projects': 'Projects',
+  'nav.repairs': 'Repairs',
   'nav.chats': 'Chats',
   'nav.settings': 'Settings',
   'nav.noChats': 'No chats yet',
@@ -1992,6 +2005,9 @@ const en: Record<keyof typeof de, string> = {
   'project.confirmed':
     'The model can read and change this folder — you see every change before it is made, and confirm it.',
   'project.confirmedBadge': 'With confirmation',
+  'repair.badge': 'Repair',
+  'repair.emptyHint':
+    'Describe what is wrong with the computer. The model investigates with commands and tries to fix it — you see every command before it runs and confirm it.',
   // What a project chat's header says about its folder's permission. With the question
   // switched off it has to say so: "with confirmation" would otherwise be the one place in
   // the window that lies about what the model may do to the folder.
@@ -2559,6 +2575,7 @@ const en: Record<keyof typeof de, string> = {
   'settings.promptModeCoding': 'Code project',
   'settings.promptModeCodingHint':
     'New projects start on this preset. An existing project keeps its prompt; its instructions live in the folder’s AGENTS.md.',
+  'preset.repair': 'Repair / Modify (system)',
   'preset.research': 'Research (default)',
   'preset.small-local': 'Small local models',
   'preset.assistant': 'Neutral assistant',
@@ -3157,6 +3174,8 @@ const en: Record<keyof typeof de, string> = {
   // The line is a field rather than a quotation: a typo is cheapest to fix at the moment of
   // the question, and declining-and-retyping costs the whole sentence. The hint below says
   // the elevation check applies to the edited line too.
+  'command.elevation':
+    'This command asks for administrator rights — a password dialog opens when it runs, and it always asks for confirmation.',
   'command.editLabel': 'The line — editable before it runs',
   'command.edited':
     'Your version is what runs — the check for administrator rights applies to it as well.',
@@ -3181,7 +3200,7 @@ const en: Record<keyof typeof de, string> = {
     'write_file and edit_file write immediately instead of showing you the change first. You read the diff afterwards, on the card in the transcript. The safety net here is version control, not the question.',
   'settings.autoApproveCommands': 'Run commands',
   'settings.autoApproveCommandsHint':
-    'run_command runs immediately. Commands run with your own rights, are not inspected, and can leave the project folder — there is no preview, only the output afterwards.',
+    'run_command runs immediately. Commands run with your own rights, are not inspected, and can leave the project folder — there is no preview, only the output afterwards. Commands with sudo still always ask.',
   'settings.autoApproveAsk': 'asks',
   'settings.autoApproveSkip': 'no question',
 
@@ -3748,8 +3767,11 @@ const zh: Record<keyof typeof de, string> = {
   'nav.newChat': '新建对话',
   'nav.newProject': '新建项目',
   'nav.newProjectHint': '选择一个用于工作的文件夹 —— 模型会读取其中的代码。',
-  // 侧栏的两个列表：项目在文件夹中工作，对话只是一次谈话。
+  'nav.newRepair': '开始修复',
+  'nav.newRepairHint': '修复这台电脑的问题 —— 模型会执行命令，包括 sudo。',
+  // 侧栏列表：项目在文件夹中工作，修复会话处理这台电脑，对话只是一次谈话。
   'nav.projects': '项目',
+  'nav.repairs': '修复',
   'nav.chats': '对话',
   'nav.settings': '设置',
   'nav.noChats': '暂无对话',
@@ -3764,6 +3786,9 @@ const zh: Record<keyof typeof de, string> = {
   'project.emptyHint': '询问该文件夹中的代码。模型会自行读取文件。',
   'project.confirmed': '模型可以读取并修改该文件夹 —— 每项更改都会先显示给你并需要你确认。',
   'project.confirmedBadge': '需确认',
+  'repair.badge': '修复',
+  'repair.emptyHint':
+    '描述电脑出了什么问题。模型会用命令调查并尝试修复 —— 每条命令都会先显示给你并需要你确认。',
   // 项目对话标题栏对文件夹权限的说明。关闭询问后必须改为说明这一点，否则“需确认”会成为
   // 窗口中唯一对模型可以对该文件夹做什么撒谎的地方。
   'project.autoFilesBadge': '写入无需确认',
@@ -4295,6 +4320,7 @@ const zh: Record<keyof typeof de, string> = {
   'settings.promptModeChatHint': '新建对话使用该提示词。',
   'settings.promptModeCoding': '代码项目',
   'settings.promptModeCodingHint': '新建项目使用该预设。已有项目会保留其提示词；项目说明放在文件夹的 AGENTS.md 中。',
+  'preset.repair': '修复 / 修改（系统）',
   'preset.research': '研究（默认）',
   'preset.small-local': '小型本地模型',
   'preset.assistant': '中性助手',
@@ -4832,6 +4858,7 @@ const zh: Record<keyof typeof de, string> = {
   'command.timeout': '{{seconds}} 秒后中止',
   // 这行是输入框而不是引用：提问时改错字最省事，先拒绝再重打要付出整句的代价。
   // 下方的提示说明管理员权限检查同样适用于修改后的命令。
+  'command.elevation': '该命令需要管理员权限 —— 运行时会弹出密码对话框，并且始终需要确认。',
   'command.editLabel': '命令行 —— 运行前可修改',
   'command.edited': '将运行你修改后的命令行 —— 管理员权限检查同样适用。',
   'command.reset': '还原命令行',
@@ -4852,7 +4879,7 @@ const zh: Record<keyof typeof de, string> = {
     'write_file 与 edit_file 会直接写入，而不先向你展示更改内容。之后你可以在对话中的卡片上查看差异。此处的保障是版本控制，而不是这次询问。',
   'settings.autoApproveCommands': '运行命令',
   'settings.autoApproveCommandsHint':
-    'run_command 会直接运行。命令以你的权限执行，不会被检查，也可以离开项目文件夹 —— 没有预览，只有执行后的输出。',
+    'run_command 会直接运行。命令以你的权限执行，不会被检查，也可以离开项目文件夹 —— 没有预览，只有执行后的输出。使用 sudo 的命令仍然始终会询问。',
   'settings.autoApproveAsk': '会询问',
   'settings.autoApproveSkip': '不再询问',
 

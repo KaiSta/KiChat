@@ -63,6 +63,9 @@ export function Confirmation() {
       : ''
   const edited =
     approval.kind === 'command' && line.trim() !== '' && line.trim() !== approval.command.line.trim()
+  // An elevated command always asks, so the two answers that would stop asking are not
+  // offered on its card.
+  const elevated = approval.kind === 'command' && approval.command.elevation
 
   const answer = async (decision: ApprovalDecision) => {
     setBusy(decision)
@@ -128,18 +131,20 @@ export function Confirmation() {
         >
           {t('change.once')}
         </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          title={t('change.alwaysHint')}
-          disabled={disabled}
-          onClick={() => void answer('always')}
-        >
-          {/* What it stops asking about, not just that it stops asking: the earlier label said
-              "always in this chat" on a file card while the scope — changes *and commands* — was
-              only in the tooltip, so the wider permission was the invisible half. */}
-          {approval.kind === 'command' ? t('change.alwaysCommands') : t('change.alwaysFiles')}
-        </button>
+        {!elevated && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            title={t('change.alwaysHint')}
+            disabled={disabled}
+            onClick={() => void answer('always')}
+          >
+            {/* What it stops asking about, not just that it stops asking: the earlier label said
+                "always in this chat" on a file card while the scope — changes *and commands* — was
+                only in the tooltip, so the wider permission was the invisible half. */}
+            {approval.kind === 'command' ? t('change.alwaysCommands') : t('change.alwaysFiles')}
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm btn-danger"
@@ -154,23 +159,25 @@ export function Confirmation() {
       {/* The setting, offered where the question is. A link rather than a button: it is not
           another answer to *this* question, it is the switch that makes there not be a next
           one — and it says so in the tooltip rather than in a quieter colour alone. */}
-      <div className="mt-1">
-        <button
-          type="button"
-          className="text-[11px] underline decoration-dotted"
-          style={{ color: 'var(--text-dim)' }}
-          title={t('confirm.stopAskingHint')}
-          // The click also allows the change on screen, so an emptied command field blocks it
-          // exactly as it blocks Allow: the answer would otherwise run the model's line — the
-          // one thing the person just deleted from the card.
-          disabled={disabled || (approval.kind === 'command' && line.trim() === '')}
-          onClick={() => void never()}
-        >
-          {approval.kind === 'command'
-            ? t('confirm.stopAskingCommands')
-            : t('confirm.stopAskingFiles')}
-        </button>
-      </div>
+      {!elevated && (
+        <div className="mt-1">
+          <button
+            type="button"
+            className="text-[11px] underline decoration-dotted"
+            style={{ color: 'var(--text-dim)' }}
+            title={t('confirm.stopAskingHint')}
+            // The click also allows the change on screen, so an emptied command field blocks it
+            // exactly as it blocks Allow: the answer would otherwise run the model's line — the
+            // one thing the person just deleted from the card.
+            disabled={disabled || (approval.kind === 'command' && line.trim() === '')}
+            onClick={() => void never()}
+          >
+            {approval.kind === 'command'
+              ? t('confirm.stopAskingCommands')
+              : t('confirm.stopAskingFiles')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -297,8 +304,14 @@ function CommandQuestion({
         </div>
       )}
 
-      <div className="faint mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-        <span title={command.dir}>{t('command.dir', { folder: folderName(command.dir) })}</span>
+      	      {command.elevation && (
+	        <div className="mt-1 text-[11px]" style={{ color: 'var(--warn)' }}>
+	          {t('command.elevation')}
+	        </div>
+	      )}
+	
+	      <div className="faint mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+	        <span title={command.dir}>{t('command.dir', { folder: folderName(command.dir) })}</span>
         <span>·</span>
         <span>{t('command.timeout', { seconds: command.timeoutSec })}</span>
       </div>

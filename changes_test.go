@@ -436,6 +436,53 @@ func TestAStandingAnswerSkipsTheFileQuestion(t *testing.T) {
 	}
 }
 
+// TestAnElevatedCommandAlwaysAsks pins the exception to both standing answers: a command
+// that asks for administrator rights shows its card even when commands are auto-approved
+// and even after the chat was told "always". Answering "always" on that card does not
+// remember commands for the chat either.
+func TestAnElevatedCommandAlwaysAsks(t *testing.T) {
+	recorder := newApprovalApp(t)
+	recorder.app.settingsMu.Lock()
+	recorder.app.settings = config.Default()
+	recorder.app.settings.AutoApprove = config.AutoApproveSettings{Commands: true}
+	recorder.app.settingsMu.Unlock()
+	recorder.app.allowKind("chat-1", consentKindCommands)
+
+	elevated := func(chatID, callID string) *tools.ApprovalRequest {
+		return &tools.ApprovalRequest{
+			ChatID: chatID, MessageID: "msg-1", ToolCallID: callID,
+			Tool: tools.ToolRunCommand, Kind: tools.ApprovalKindCommand,
+			Command: tools.Command{
+				Line: "sudo apt install -y cowsay", Dir: "/tmp", TimeoutSec: 120,
+				Shell: "/bin/sh -c", Elevation: true,
+			},
+		}
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- recorder.app.confirmChange(context.Background(), elevated("chat-1", "call-1")) }()
+	recorder.waitQuestions(t, 1)
+	if !recorder.app.ResolveToolApproval("call-1", approvalOnce) {
+		t.Fatal("the elevated command's question could not be answered")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the allowed elevated command returned %v, want nil", err)
+	}
+
+	done = make(chan error, 1)
+	go func() { done <- recorder.app.confirmChange(context.Background(), elevated("chat-2", "call-2")) }()
+	recorder.waitQuestions(t, 2)
+	if !recorder.app.ResolveToolApproval("call-2", approvalAlways) {
+		t.Fatal("the elevated command's question could not be answered")
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the allowed elevated command returned %v, want nil", err)
+	}
+	if recorder.app.kindAllowed("chat-2", consentKindCommands) {
+		t.Error("answering always on an elevated command remembered commands for that chat")
+	}
+}
+
 // TestAGuardedToolTheSettingDoesNotNameStillAsks is the fail-closed half of the setting. It
 // answers by *kind* for the tools that exist when it is set, so a tool added later cannot
 // inherit a permission somebody granted for a different one.

@@ -1902,7 +1902,11 @@ const (
 	// chat that can read the user's folder needs. It is a separate id from PresetCoding
 	// so an installation that edits one does not silently retype the other.
 	PresetCodingAgent = "coding-agent"
-	PresetBlank       = "blank"
+	// PresetRepair is the prompt a repair session starts with: diagnose the machine
+	// with commands, keep the user in the loop, and use administrator rights only when
+	// the fix needs them.
+	PresetRepair = "repair"
+	PresetBlank  = "blank"
 	// PresetCustom is not shipped. normalise creates it to keep an edited default prompt under
 	// a name, because the mode selectors pick prompts by name; the settings view translates
 	// that name through preset.custom.
@@ -1924,6 +1928,8 @@ func DefaultPresets(lang string) []PromptPreset {
 		// replacing it: one is for asking about code, the other for working in a folder,
 		// and a user who edits one should not have to retype it in the other.
 		{ID: PresetCodingAgent, Name: "Coding agent (project)", Prompt: PromptBody(PresetCodingAgent, lang), Built: true},
+		// The repair prompt is for fixing this computer rather than a folder of code.
+		{ID: PresetRepair, Name: "Repair / Modify (system)", Prompt: PromptBody(PresetRepair, lang), Built: true},
 		{ID: PresetBlank, Name: "Empty", Prompt: PromptBody(PresetBlank, lang), Built: true},
 	}
 }

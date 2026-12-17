@@ -31,8 +31,20 @@ package tools
 const cmdProgram = "cmd.exe"
 
 // shellCommand is what interprets one line here. `/C` runs the string and exits, which is
-// the whole point — `/K` would leave a shell waiting for a person.
-func shellCommand(line string) (string, []string) { return cmdProgram, []string{"/C", line} }
+// the whole point — `/K` would leave a shell waiting for a person. `elevate` is never true
+// here because elevationSupported is false; the parameter is shared with the Unix half.
+func shellCommand(line string, elevate bool) (string, []string) {
+	return cmdProgram, []string{"/C", line}
+}
 
 // shellLabel names that shell on the confirmation card.
 func shellLabel() string { return "cmd.exe /C" }
+
+// elevationSupported reports whether a command can ask for administrator rights here.
+// Windows UAC opens outside the app and cannot be driven from a closed stdin, so a line
+// that asks for elevation is refused.
+var elevationSupported = func() bool { return false }
+
+// elevationAskpass is unused on Windows; it shares the Unix signature so command.go needs
+// no platform branch.
+func elevationAskpass() ([]string, func(), error) { return nil, func() {}, nil }

@@ -497,6 +497,9 @@ export function ChatView() {
           read this" is the difference between a tool you hand your project to and one
           you would not.
         */}
+        {chatState?.chat.mode === 'repair' && (
+          <span className="badge badge-accent shrink-0">{t('repair.badge')}</span>
+        )}
         {chatState?.chat.workspace && (
           <div className="flex shrink-0 items-center gap-2 text-[11px]">
             <span className="badge" title={chatState.chat.workspace}>
@@ -515,7 +518,9 @@ export function ChatView() {
         {/* A project's changes are part of what the chat *is*, not a tool: the transcript says
             what happened one card at a time, and nothing there answers "which files are
             different now". Beside the folder and the permission, where the folder is. */}
-        {chatState?.chat.workspace && <ProjectChanges chatId={activeChatId} />}
+        {chatState?.chat.workspace && chatState.chat.mode === 'coding' && (
+          <ProjectChanges chatId={activeChatId} />
+        )}
         <ChatConsentChip />
         <SearchFirstToggle />
       </div>
@@ -546,10 +551,18 @@ export function ChatView() {
           <div className="flex h-full items-center justify-center p-8">
             <div className="max-w-md text-center">
               <div className="mb-2 text-lg font-medium">
-                {chatState?.chat.workspace ? folderName(chatState.chat.workspace) : t('chat.empty.title')}
+                {chatState?.chat.mode === 'repair'
+                  ? t('nav.newRepair')
+                  : chatState?.chat.workspace
+                    ? folderName(chatState.chat.workspace)
+                    : t('chat.empty.title')}
               </div>
               <p className="muted text-[13px]">
-                {chatState?.chat.workspace ? t('project.emptyHint') : t('chat.empty.hint')}
+                {chatState?.chat.mode === 'repair'
+                  ? t('repair.emptyHint')
+                  : chatState?.chat.workspace
+                    ? t('project.emptyHint')
+                    : t('chat.empty.hint')}
               </p>
             </div>
           </div>

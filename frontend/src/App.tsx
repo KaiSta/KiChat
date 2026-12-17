@@ -148,6 +148,12 @@ function Sidebar() {
     }
   }
 
+  /** A repair session: no folder to pick — the home folder is the starting point. */
+  const startRepair = async () => {
+    setNewMenu(false)
+    await useStore.getState().newRepair()
+  }
+
   // The cycle follows the order LANGS declares, so this button and the picker in
   // Settings cannot disagree about what "next" means. Math.max also absorbs a
   // language this build does not ship: it lands on the first entry, English.
@@ -174,16 +180,18 @@ function Sidebar() {
    * re-sorted here. A grouping is not a ranking: interleaving them by time would answer
    * "what did I touch last" and lose "where are my projects".
    */
-  const { projects, conversations } = useMemo(() => {
+  const { projects, repairs, conversations } = useMemo(() => {
     const projects: typeof filtered = []
+    const repairs: typeof filtered = []
     const conversations: typeof filtered = []
     for (const c of filtered) {
-      // The same rule store.Chat.IsProject asks on the Go side. Both halves matter: a
-      // coding chat whose folder was never set has nothing to work in.
+      // The same rule store.Chat.IsProject / IsRepair asks on the Go side. Both halves
+      // matter: a coding or repair chat whose folder was never set has nothing to work in.
       if (c.mode === 'coding' && c.workspace) projects.push(c)
+      else if (c.mode === 'repair' && c.workspace) repairs.push(c)
       else conversations.push(c)
     }
-    return { projects, conversations }
+    return { projects, repairs, conversations }
   }, [filtered])
 
   /**
@@ -196,6 +204,7 @@ function Sidebar() {
     // The same rule the grouping above used, asked again for the row: a coding chat with no
     // folder is a chat, and a chat has no folder to name.
     const project = c.mode === 'coding' && !!c.workspace
+    const repair = c.mode === 'repair' && !!c.workspace
     const permission = permissionBadge(t, autoApprove, true)
     return (
       <div key={c.id} className="group relative">
@@ -253,6 +262,17 @@ function Sidebar() {
               <div className="mt-0.5 flex items-center gap-1 text-[11px]">
                 <span className="mono truncate" style={{ color: 'var(--text-faint)' }} title={c.workspace}>
                   {folderTail(c.workspace)}
+                </span>
+                <span className="shrink-0 whitespace-nowrap" style={{ color: 'var(--text-faint)' }}>·</span>
+                <span className="faint shrink-0 whitespace-nowrap" title={permission.hint}>
+                  {permission.badge}
+                </span>
+              </div>
+            )}
+            {repair && (
+              <div className="mt-0.5 flex items-center gap-1 text-[11px]">
+                <span className="shrink-0 whitespace-nowrap" style={{ color: 'var(--text-faint)' }}>
+                  {t('repair.badge')}
                 </span>
                 <span className="shrink-0 whitespace-nowrap" style={{ color: 'var(--text-faint)' }}>·</span>
                 <span className="faint shrink-0 whitespace-nowrap" title={permission.hint}>
@@ -380,6 +400,15 @@ function Sidebar() {
               <div className="truncate font-medium">{t('nav.newProject')}</div>
               <div className="faint text-[11px]">{t('nav.newProjectHint')}</div>
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="w-full rounded-md px-2 py-2 text-left text-[13px] transition-colors hover:bg-[var(--surface-2)]"
+              onClick={() => void startRepair()}
+            >
+              <div className="truncate font-medium">{t('nav.newRepair')}</div>
+              <div className="faint text-[11px]">{t('nav.newRepairHint')}</div>
+            </button>
           </div>
         )}
       </div>
@@ -399,6 +428,8 @@ function Sidebar() {
             one kind does not leave the other's heading standing over nothing. */}
         {projects.length > 0 && <GroupHeading label={t('nav.projects')} />}
         {projects.map(renderRow)}
+        {repairs.length > 0 && <GroupHeading label={t('nav.repairs')} />}
+        {repairs.map(renderRow)}
         {conversations.length > 0 && <GroupHeading label={t('nav.chats')} />}
         {conversations.map(renderRow)}
       </nav>

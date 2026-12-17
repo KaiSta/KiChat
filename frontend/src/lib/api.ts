@@ -507,6 +507,8 @@ export interface ApprovalCommand {
   timeoutSec: number
   /** The program that interprets the line, e.g. `/bin/sh -c` or `cmd.exe /C`. */
   shell: string
+  /** True when the line asks for administrator rights and will open a password dialog. */
+  elevation: boolean
 }
 
 /** What every confirmation carries, whichever of the two it is. */
