@@ -186,7 +186,7 @@ func (s *Service) workspaceFor(chatID string) (workspace.Root, error) {
 		return workspace.Root{}, uimsg.Detailf("tools.noWorkspace",
 			fmt.Sprintf("this chat could not be read, so its project folder is unknown: %v", err))
 	}
-	if !chat.IsProject() {
+	if !chat.IsProject() && !chat.IsRepair() {
 		return workspace.Root{}, uimsg.Detailf("tools.noWorkspace",
 			"this chat has no project folder, so there are no files to read")
 	}

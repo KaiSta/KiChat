@@ -604,6 +604,46 @@ func TestProjectToolsAreOfferedOnlyToAProject(t *testing.T) {
 	}
 }
 
+// TestARepairSessionGetsOnlyTheTerminal pins the repair gate: a repair session gets
+// run_command (with the repair description that allows sudo), and none of the
+// folder-bound read or write tools.
+func TestARepairSessionGetsOnlyTheTerminal(t *testing.T) {
+	e, project, _ := projectEngine(t)
+	settings := config.Default()
+	model := llm.ModelInfo{ID: "fake-model", Backend: "fake", ContextLimit: 8192}
+	repair := project
+	repair.ID = "repair-1"
+	repair.Mode = store.ModeRepair
+	repair.Workspace = t.TempDir()
+
+	offered := map[string]bool{}
+	for _, def := range e.toolDefinitions(context.Background(), &repair, model, settings) {
+		offered[def.Name] = true
+		if def.Name == tools.ToolRunCommand && !strings.Contains(def.Description, "sudo") {
+			t.Error("the repair run_command description does not mention sudo")
+		}
+	}
+	if !offered[tools.ToolRunCommand] {
+		t.Fatal("a repair session is not offered run_command")
+	}
+	for _, name := range []string{tools.ToolReadFile, tools.ToolWriteFile, tools.ToolEditFile, tools.ToolListDir} {
+		if offered[name] {
+			t.Errorf("a repair session is offered %s", name)
+		}
+	}
+	if !containsName(engineKnownTools(e, &repair), tools.ToolRunCommand) {
+		t.Error("a repair session cannot answer run_command")
+	}
+	for _, name := range []string{tools.ToolReadFile, tools.ToolWriteFile, tools.ToolEditFile} {
+		if containsName(engineKnownTools(e, &repair), name) {
+			t.Errorf("a repair session would execute %s", name)
+		}
+	}
+	if !containsName(engineKnownTools(e, &repair), tools.ToolSearchDocs) {
+		t.Error("the repair gate removed the document tools")
+	}
+}
+
 // projectTurnEngine builds a project chat with a scripted provider, so a test can read the
 // request the model was actually handed — which is where the note about a revert has to be.
 func projectTurnEngine(t *testing.T, replies ...[]llm.StreamEvent) (*Engine, *fakeProvider, store.Chat) {

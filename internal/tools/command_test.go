@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"kichat/internal/config"
+	"kichat/internal/store"
 	"kichat/internal/uimsg"
 )
 
@@ -193,6 +194,39 @@ func TestTheQuestionCarriesTheLineAndItsLimits(t *testing.T) {
 // TestACommandWithNobodyToAskDoesNotRun is the fail-closed rule for the one tool that can do
 // anything: the refusal has to come *before* anything is executed, so a build with no way to
 // ask cannot run a line by accident.
+// TestProjectAndRepairSessionsMayAskForAdministratorRights: on Unix both modes reach the
+// confirmation card for a sudo line, and the card says it asks for administrator rights.
+// The test denies the card, so no sudo runs.
+func TestProjectAndRepairSessionsMayAskForAdministratorRights(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("elevation is not supported on Windows")
+	}
+	service, projectID, folder := projectService(t, nil)
+	now := time.Now()
+	if err := service.Store.CreateChat(store.Chat{
+		ID: "repair-1", Title: "Repair", CreatedAt: now, UpdatedAt: now,
+		Mode: store.ModeRepair, Workspace: folder,
+	}); err != nil {
+		t.Fatalf("create repair chat: %v", err)
+	}
+	for _, chatID := range []string{projectID, "repair-1"} {
+		conf := &asked{answer: errors.New("the user said no")}
+		service.Confirm = conf.confirm
+
+		_, err := service.Execute(context.Background(), chatID, ToolRunCommand,
+			`{"command":`+jsonString("sudo apt-get install -y cowsay")+`}`)
+		if code := refusalCode(t, err); code != "tools.denied" {
+			t.Fatalf("%s: refusal code = %q, want tools.denied (the card was asked, not refused for elevation)", chatID, code)
+		}
+		if conf.calls != 1 {
+			t.Fatalf("%s: confirmation calls = %d, want 1", chatID, conf.calls)
+		}
+		if !conf.request.Command.Elevation {
+			t.Errorf("%s: the card does not say the command asks for administrator rights", chatID)
+		}
+	}
+}
+
 func TestACommandWithNobodyToAskDoesNotRun(t *testing.T) {
 	service, chatID, folder := writeService(t, nil, nil)
 	line := "echo ran > evidence.txt"
@@ -510,11 +544,13 @@ func TestACommandWithNobodyWatchingStillReportsNothing(t *testing.T) {
 	}
 }
 
-// TestAnElevationCommandIsRefusedBeforeTheQuestion is the whole point of the detector: the
-// app cannot answer a password prompt (stdin is closed, there is no terminal), so asking the
-// person to allow the line would be asking them to watch it fail. They are not asked, and the
-// refusal says what to do instead.
+// TestAnElevationCommandIsRefusedBeforeTheQuestion covers the platform that cannot supply
+// elevation (Windows): asking the person to allow the line would be asking them to watch it
+// fail. They are not asked, and the refusal says what to do instead.
 func TestAnElevationCommandIsRefusedBeforeTheQuestion(t *testing.T) {
+	orig := elevationSupported
+	elevationSupported = func() bool { return false }
+	defer func() { elevationSupported = orig }()
 	conf := &asked{}
 	service, chatID, folder := writeService(t, nil, conf)
 
@@ -594,12 +630,11 @@ func TestElevationIsDetectedWhereItIsAskedAndNowhereElse(t *testing.T) {
 	}
 }
 
-// TestTheTerminalSaysItHasNoAdministratorRights keeps the instruction where the model reads
-// it before the call rather than only after a refusal: a description that promised nothing
-// about elevation is how a small model keeps proposing `sudo apt install` in a loop.
-func TestTheTerminalSaysItHasNoAdministratorRights(t *testing.T) {
+// TestTheTerminalSaysAdministratorRightsAlwaysNeedConfirmation keeps the instruction where
+// the model reads it before the call: sudo is allowed on Unix, and it always asks.
+func TestTheTerminalSaysAdministratorRightsAlwaysNeedConfirmation(t *testing.T) {
 	description := commandDefinitions(config.LangGerman)[0].Description
-	for _, want := range []string{"sudo", "Administratorrechte"} {
+	for _, want := range []string{"sudo", "Administratorrechte", "bestätigt"} {
 		if !strings.Contains(description, want) {
 			t.Errorf("the tool description does not mention %q:\n%s", want, description)
 		}
@@ -758,10 +793,13 @@ func TestTheLineTheUserEditsIsWhatRuns(t *testing.T) {
 }
 
 // TestAnEditedLineCannotSlipPastTheElevationRefusal closes the hole the field would otherwise
-// open: the refusal exists because this app has no terminal to answer a password prompt, and
-// an edit is a line like any other. It is checked after the answer rather than at the field,
-// because the answer is where the line is known.
+// open on a platform that cannot supply elevation: an edit is a line like any other. It is
+// checked after the answer rather than at the field, because the answer is where the line is
+// known.
 func TestAnEditedLineCannotSlipPastTheElevationRefusal(t *testing.T) {
+	orig := elevationSupported
+	elevationSupported = func() bool { return false }
+	defer func() { elevationSupported = orig }()
 	service, chatID, _ := projectService(t, nil)
 	service.Confirm = editingConfirm{line: "sudo ls"}.confirm
 

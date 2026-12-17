@@ -25,11 +25,12 @@ type Chat struct {
 	Model              string    `json:"model"`
 	SystemPrompt       string    `json:"systemPrompt"`
 	SystemPromptPreset string    `json:"systemPromptPreset"`
-	// Mode is what kind of conversation this is: ModeChat, or ModeCoding for a
-	// project that works in a folder (Workspace). It decides which tools exist, so
-	// it is a stored field rather than a derivation from the prompt preset — a
-	// preset is text the user can edit, copy or delete, and the tool set must not
-	// change when somebody retypes a textarea.
+	// Mode is what kind of conversation this is: ModeChat, ModeCoding for a
+	// project that works in a folder (Workspace), or ModeRepair for fixing this
+	// machine with the terminal. It decides which tools exist, so it is a stored
+	// field rather than a derivation from the prompt preset — a preset is text the
+	// user can edit, copy or delete, and the tool set must not change when
+	// somebody retypes a textarea.
 	Mode string `json:"mode"`
 	// Workspace is the folder a coding chat works in, absolute and symlink-resolved
 	// as it was when the project was created. Every path a file tool resolves goes
@@ -54,6 +55,10 @@ const (
 	// ModeCoding is a project: a folder, the file tools, and a prompt written for
 	// working in a codebase.
 	ModeCoding = "coding"
+	// ModeRepair is a session that fixes this computer: the terminal, including
+	// administrator rights through sudo, and a prompt written for diagnosing and
+	// repairing an operating system.
+	ModeRepair = "repair"
 )
 
 // IsProject reports whether this chat works in a folder, which is the one question the
@@ -64,11 +69,20 @@ func (c Chat) IsProject() bool {
 	return c.Mode == ModeCoding && c.Workspace != ""
 }
 
+// IsRepair reports whether this chat runs commands to fix the machine. The workspace
+// is the starting folder (the user's home), and without one there is nowhere to run.
+func (c Chat) IsRepair() bool {
+	return c.Mode == ModeRepair && c.Workspace != ""
+}
+
 // NormaliseMode reports the mode a stored value means, so a row written by a newer
 // build — or edited by hand — cannot put a chat in a mode no code knows about.
 func NormaliseMode(mode string) string {
-	if mode == ModeCoding {
+	switch mode {
+	case ModeCoding:
 		return ModeCoding
+	case ModeRepair:
+		return ModeRepair
 	}
 	return ModeChat
 }

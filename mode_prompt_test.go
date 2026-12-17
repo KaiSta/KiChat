@@ -19,6 +19,10 @@ func TestANewConversationStartsOnTheModesSelectedPreset(t *testing.T) {
 	if prompt, id := projectPrompt(s); prompt != wantProject || id != config.PresetCodingAgent {
 		t.Errorf("a default project starts on %q (%q), want the coding-agent preset", prompt, id)
 	}
+	wantRepair := config.PromptBody(config.PresetRepair, s.Language)
+	if prompt, id := repairPrompt(s); prompt != wantRepair || id != config.PresetRepair {
+		t.Errorf("a default repair session starts on %q (%q), want the repair preset", prompt, id)
+	}
 
 	// A chosen preset is what the next chat starts on, text and tag together — and an edit to
 	// the unnamed default prompt no longer leaks into a chat that names its prompt.

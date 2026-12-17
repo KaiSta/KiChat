@@ -4198,6 +4198,32 @@ Available tools: {{tool_list}}`,
       emit('chats:changed', {})
       return Promise.resolve(chat)
     },
+    CreateRepair: () => {
+      const chat = {
+        id: nextId('repair'),
+        title: 'Repair',
+        createdAt: now(),
+        updatedAt: now(),
+        backend: settings.defaultModel?.backend || 'lmstudio',
+        model: settings.defaultModel?.model || models[0].id,
+        systemPrompt: settings.promptPresets.find((p) => p.id === 'repair')?.prompt || '',
+        systemPromptPreset: 'repair',
+        temperature: 0.7,
+        topP: 0.9,
+        numCtx: 0,
+        archived: false,
+        autoCompact: true,
+        compactThreshold: 0.8,
+        keepRecentTurns: 6,
+        searchFirst: false,
+        mode: 'repair',
+        workspace: '/home/user',
+      }
+      chats.unshift(chat)
+      messages.set(chat.id, [])
+      emit('chats:changed', {})
+      return Promise.resolve(chat)
+    },
     UpdateChat: (chat) => {
       const existing = chats.find((c) => c.id === chat.id)
       if (existing) Object.assign(existing, chat)

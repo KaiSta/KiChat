@@ -40,6 +40,8 @@ export function CreateChat(arg1:string,arg2:string):Promise<store.Chat>;
 
 export function CreateProject(arg1:string):Promise<store.Chat>;
 
+export function CreateRepair():Promise<store.Chat>;
+
 export function DeleteChat(arg1:string):Promise<void>;
 
 export function DeleteCompaction(arg1:string,arg2:string):Promise<void>;

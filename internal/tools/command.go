@@ -32,6 +32,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -94,11 +95,15 @@ type Command struct {
 	TimeoutSec int
 	// Shell names the program that interprets the line, for the card and the result.
 	Shell string
+	// Elevation says the line asks for administrator rights and will open a password
+	// dialog. Such a command always asks for confirmation, even when commands are
+	// otherwise auto-approved.
+	Elevation bool
 }
 
 // elevationPrograms are the programs whose whole purpose is to ask the operating system for
-// another account's rights. They are refused before the line reaches the person at the
-// window, for the reason in elevationRequest.
+// another account's rights. On Unix they run through the password dialog; on Windows they
+// are refused before the line reaches the person at the window (see elevationRequest).
 var elevationPrograms = map[string]bool{
 	"sudo":     true,
 	"doas":     true,
@@ -111,19 +116,17 @@ var elevationPrograms = map[string]bool{
 
 // elevationRequest reports the program on this line that would ask for administrator rights.
 //
-// The app runs every command with the user's own rights, with stdin closed and no terminal,
-// so an elevation prompt cannot be answered: sudo, doas and pkexec fail at the prompt, and on
-// Windows the UAC window appears outside the app entirely. Left alone that failure arrives
-// *after* the person has read and allowed the line — a card, a click, and then a refusal they
-// could have been told about first. So the line is refused here instead, with a sentence that
-// names the way forward.
+// On Unix the line runs with an askpass helper, so sudo opens a graphical password dialog
+// instead of failing on a closed stdin. On Windows the UAC window appears outside the app
+// entirely, so the line is refused before the card is built, with a sentence that names the
+// way forward.
 //
 // What this is, and is not: a hint about what a line asks for, never a security boundary.
-// `env sudo`, `sh -c "sudo …"` and a Makefile target that runs sudo all get past it, and that
-// is acceptable because the boundary is elsewhere — the process has no terminal to prompt in.
-// The parser exists to save a useless click and to give the model an instruction, so it looks
-// at simple commands as a shell starts them rather than trying to be one. A command that only
-// *mentions* elevation (`grep sudo README.md`, `echo sudo`) is not one.
+// `env sudo`, `sh -c "sudo …"` and a Makefile target that runs sudo all get past it. The
+// parser exists to set up the askpass helper, note elevation on the card, and refuse on
+// Windows, so it looks at simple commands as a shell starts them rather than trying to be
+// one. A command that only *mentions* elevation (`grep sudo README.md`, `echo sudo`) is not
+// one.
 func elevationRequest(line string) (string, bool) {
 	// Split where a shell starts a new simple command. Parentheses and redirections are left
 	// alone on purpose: this reads the line the way the common cases are written.
@@ -144,6 +147,28 @@ func elevationRequest(line string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// elevationFor reports whether line asks for administrator rights and may run here. It
+// returns the refusal when the line asks for elevation and this platform cannot supply it.
+// On Unix both project and repair sessions may ask for elevation, through the graphical
+// password dialog; Windows is refused before the card is built.
+func elevationFor(lang, line string) (bool, error) {
+	program, ok := elevationRequest(line)
+	if !ok || elevationSupported() {
+		return ok, nil
+	}
+	return false, uimsg.Detailf("tools.needsElevation",
+		fmt.Sprintf(text(lang,
+			"dieser Befehl verlangt Administratorrechte (%s), die diese App nicht geben kann: sie "+
+				"führt Befehle mit den Rechten des Nutzers aus und hat kein Terminal, um eine "+
+				"Passwortabfrage zu beantworten. Wiederhole ihn nicht — nenne dem Nutzer die genaue "+
+				"Zeile, damit er sie selbst ausführen kann, oder schlage einen Weg ohne "+
+				"Rechteerweiterung vor",
+			"this command asks for administrator rights (%s), which this app cannot supply: it "+
+				"runs commands with the user's own rights and has no terminal to answer a password "+
+				"prompt. Do not retry it — tell the user the exact line so they can run it themselves, "+
+				"or suggest a way that needs no elevation"), program))
 }
 
 // stripCommandPrefix removes what a shell runs before the command word: leading `NAME=value`
@@ -215,6 +240,62 @@ type runCommandArgs struct {
 // reading it; without the second it writes an interactive command and loses two minutes;
 // without the third it starts a development server; and the fourth is what keeps it from
 // asking for a command it should have run after explaining.
+func repairCommandDefinition(lang string) llm.ToolDefinition {
+	return llm.ToolDefinition{
+		Name: ToolRunCommand,
+		Description: text(lang,
+			"Führt eine Kommandozeile auf diesem Computer aus (Startordner ist dein Home-Verzeichnis) "+
+				"und gibt die Ausgabe samt Exit-Code zurück. Nutze es, um ein Problem zu untersuchen und "+
+				"zu reparieren: Logs und Status lesen, Dienste prüfen, Konfiguration ändern, Pakete "+
+				"installieren. Befehle mit sudo sind erlaubt — sie öffnen einen grafischen Passwortdialog "+
+				"und müssen immer bestätigt werden, auch wenn Befehle sonst ohne Nachfrage laufen. "+
+				"Ein Exit-Code ungleich 0 ist ein Ergebnis, kein Fehler: "+
+				"lies die Ausgabe und arbeite damit. Es gibt keine Eingabe (die Standardeingabe ist "+
+				"geschlossen), und der Nutzer sieht jeden Befehl und muss ihn bestätigen. Prüfe nach jeder "+
+				"Änderung, ob sie gewirkt hat. Starte keinen Server oder Beobachter, der weiterläuft: er "+
+				"wird nach dem Timeout abgebrochen. Eine Pipe wie `| tail` gibt erst am Ende aus und "+
+				"verliert bei einem Abbruch ihre Ausgabe.",
+			"Runs a command line on this computer (the starting folder is your home directory) and "+
+				"returns its output and exit code. Use it to investigate and repair a problem: read logs "+
+				"and status, check services, change configuration, install packages. Commands with sudo "+
+				"are allowed — they open a graphical password dialog and always need confirmation, even "+
+				"when commands are otherwise auto-approved. An exit code other than 0 is a result, not a "+
+				"failure: read the output and work with it. "+
+				"There is no input (stdin is closed), and the user sees every command and has to confirm "+
+				"it. Check after each change that it worked. Do not start a server or watcher that keeps "+
+				"running: it is stopped at the timeout. A pipe like `| tail` only writes when the "+
+				"command ends, and its output is lost on a stop."),
+		Schema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"command": map[string]any{
+					"type": "string",
+					"description": text(lang,
+						"Eine Kommandozeile, z. B. \\\"systemctl status ssh\\\" oder \\\"sudo apt install -y paket\\\". Sie wird "+
+							"von einer Shell ausgeführt, also sind Pipes und && erlaubt.",
+						"One command line, e.g. \\\"systemctl status ssh\\\" or \\\"sudo apt install -y package\\\". It is run "+
+							"by a shell, so pipes and && are allowed."),
+				},
+				"timeout_seconds": map[string]any{
+					"type": "integer",
+					"description": fmt.Sprintf(text(lang,
+						"Höchstdauer in Sekunden (1-%d, Standard %d). Setze einen höheren Wert für einen "+
+							"vollständigen Build, einen niedrigeren, wenn du einen Verdacht schnell prüfen willst.",
+						"Maximum duration in seconds (1-%d, default %d). Set a higher value for a full build, "+
+							"a lower one to check a suspicion quickly."), MaxCommandTimeout, DefaultCommandTimeout),
+				},
+			},
+			"required": []string{"command"},
+		},
+	}
+}
+
+// RepairCommandDefinition is the run_command schema a repair session offers: the same tool,
+// with a description that says sudo is allowed instead of refused (see repairCommandDefinition).
+func (s *Service) RepairCommandDefinition() llm.ToolDefinition {
+	return repairCommandDefinition(s.Language())
+}
+
 func commandDefinitions(lang string) []llm.ToolDefinition {
 	return []llm.ToolDefinition{
 		{
@@ -225,8 +306,10 @@ func commandDefinitions(lang string) []llm.ToolDefinition {
 					"oder ein Programm, das du gerade geschrieben hast — der Befehl läuft im Projektordner, "+
 					"also mit denselben relativen Pfaden wie deine Datei-Tools. Ein Exit-Code ungleich 0 ist "+
 					"ein Ergebnis, kein Fehler: lies die Ausgabe und arbeite damit. Es gibt keine Eingabe "+
-					"(die Standardeingabe ist geschlossen) und keine Administratorrechte — Befehle mit sudo, "+
-					"doas oder pkexec werden abgelehnt; schlage sie dem Nutzer vor, statt sie zu wiederholen. "+
+					"(die Standardeingabe ist geschlossen). Befehle mit sudo sind auf Linux und macOS "+
+					"erlaubt — sie verlangen Administratorrechte, öffnen einen grafischen Passwortdialog und "+
+					"müssen immer bestätigt werden, auch wenn Befehle sonst ohne Nachfrage laufen; auf "+
+					"Windows werden sie abgelehnt. "+
 					"Befehle, die nicht committete Arbeit verwerfen (git reset --hard, git checkout --, git "+
 					"restore, git clean -f), werden ebenso abgelehnt — committe oder stashe die Änderungen "+
 					"zuerst. "+
@@ -240,9 +323,11 @@ func commandDefinitions(lang string) []llm.ToolDefinition {
 					"to check your own code: build, tests, linter, formatting, or a program you just wrote — "+
 					"the command runs in the project folder, so with the same relative paths as your file "+
 					"tools. An exit code other than 0 is a result, not a failure: read the output and work "+
-					"with it. There is no input (stdin is closed) and no administrator rights — commands "+
-					"with sudo, doas or pkexec are refused; suggest them to the user instead of repeating "+
-					"them. Commands that discard uncommitted work (git reset --hard, git checkout --, git "+
+					"with it. There is no input (stdin is closed). Commands with sudo are allowed on Linux "+
+					"and macOS — they ask for administrator rights, open a graphical password dialog and "+
+					"always need confirmation, even when commands are otherwise auto-approved; on Windows "+
+					"they are refused. Commands that "+
+					"discard uncommitted work (git reset --hard, git checkout --, git "+
 					"restore, git clean -f) are refused as well — commit or stash the changes first. Do not "+
 					"write commands that ask a question, and do not start a server or watcher that keeps "+
 					"running: it is stopped at the timeout. A pipe like `| tail` only writes when the "+
@@ -291,18 +376,12 @@ func (s *Service) runCommand(ctx context.Context, chatID, argsJSON string) (Resu
 	// Before the folder is even looked at: whether this machine can run the line at all does
 	// not depend on the project, and a question the app cannot act on should not be asked.
 	// The line stays on the card either way, which is where the person copies it from.
-	if program, ok := elevationRequest(line); ok {
-		return Result{}, uimsg.Detailf("tools.needsElevation",
-			fmt.Sprintf(text(lang,
-				"dieser Befehl verlangt Administratorrechte (%s), die diese App nicht geben kann: sie "+
-					"führt Befehle mit den Rechten des Nutzers aus und hat kein Terminal, um eine "+
-					"Passwortabfrage zu beantworten. Wiederhole ihn nicht — nenne dem Nutzer die genaue "+
-					"Zeile, damit er sie selbst ausführen kann, oder schlage einen Weg ohne "+
-					"Rechteerweiterung vor",
-				"this command asks for administrator rights (%s), which this app cannot supply: it "+
-					"runs commands with the user's own rights and has no terminal to answer a password "+
-					"prompt. Do not retry it — tell the user the exact line so they can run it themselves, "+
-					"or suggest a way that needs no elevation"), program))
+	//
+	// On Unix the line runs with an askpass helper, so sudo opens a graphical password
+	// dialog instead of failing on a closed stdin. Windows is refused before the card.
+	elevate, err := elevationFor(lang, line)
+	if err != nil {
+		return Result{}, err
 	}
 	root, err := s.workspaceFor(chatID)
 	if err != nil {
@@ -332,26 +411,18 @@ func (s *Service) runCommand(ctx context.Context, chatID, argsJSON string) (Resu
 			Dir:        root.Path(),
 			TimeoutSec: int(timeout / time.Second),
 			Shell:      shellLabel(),
+			Elevation:  elevate,
 		},
 	}
 	if err := s.approve(ctx, &request); err != nil {
 		return Result{}, err
 	}
 	if request.EditedLine != "" && request.EditedLine != line {
-		if program, ok := elevationRequest(request.EditedLine); ok {
-			return Result{}, uimsg.Detailf("tools.needsElevation",
-				fmt.Sprintf(text(lang,
-					"der Befehl, den du bestätigt hast, verlangt Administratorrechte (%s), die diese App "+
-						"nicht geben kann: sie führt Befehle mit den Rechten des Nutzers aus und hat kein "+
-						"Terminal, um eine Passwortabfrage zu beantworten. Wiederhole ihn nicht — nenne dem "+
-						"Nutzer die genaue Zeile, damit er sie selbst ausführen kann, oder schlage einen Weg "+
-						"ohne Rechteerweiterung vor",
-					"the command you approved asks for administrator rights (%s), which this app "+
-						"cannot supply: it runs commands with the user's own rights and has no terminal to "+
-						"answer a password prompt. Do not retry it — tell the user the exact line so they can "+
-						"run it themselves, or suggest a way that needs no elevation"), program))
-		}
 		line = request.EditedLine
+		elevate, err = elevationFor(lang, line)
+		if err != nil {
+			return Result{}, err
+		}
 		// The edited line is a new line, so it is checked like one: the card is a text field,
 		// and the one thing an edit must not do is turn a harmless command into a destructive one.
 		if err := refuseDestructiveGit(lang, root, line); err != nil {
@@ -362,7 +433,7 @@ func (s *Service) runCommand(ctx context.Context, chatID, argsJSON string) (Resu
 	// every file under a folder — so the read cache is dropped for the whole chat, whatever
 	// the line turned out to do.
 	defer s.forgetAllReads(chatID)
-	return s.execCommand(ctx, chatID, root, line, timeout)
+	return s.execCommand(ctx, chatID, root, line, timeout, elevate)
 }
 
 // commandTimeout clamps what the model asked for into the two limits, and turns "no
@@ -448,17 +519,27 @@ func (s *Service) endCommand(key commandKey) {
 }
 
 // execCommand runs one line in the project folder and renders the result.
-func (s *Service) execCommand(ctx context.Context, chatID string, root workspace.Root, line string, timeout time.Duration) (Result, error) {
+func (s *Service) execCommand(ctx context.Context, chatID string, root workspace.Root, line string, timeout time.Duration, elevate bool) (Result, error) {
 	// A context of its own, so the window's stop can end this command without ending the turn
 	// it belongs to. The turn's cancellation is still the parent: stopping the turn stops it.
 	key := commandKey{chatID: chatID, callID: toolCallFrom(ctx)}
 	ctx, handle := s.beginCommand(ctx, key)
 	defer s.endCommand(key)
 
-	program, argv := shellCommand(line)
+	program, argv := shellCommand(line, elevate)
 	lang := s.Language()
 	cmd := exec.Command(program, argv...)
 	cmd.Dir = root.Path()
+	if elevate {
+		askpass, cleanup, err := elevationAskpass()
+		if err != nil {
+			return Result{}, uimsg.Detailf("tools.commandFailed",
+				fmt.Sprintf(text(lang, "die Passwortabfrage ließ sich nicht vorbereiten: %v",
+					"the password dialog could not be prepared: %v"), err))
+		}
+		defer cleanup()
+		cmd.Env = append(os.Environ(), askpass...)
+	}
 	// No stdin. A command that stops to ask a question would otherwise wait for the
 	// timeout doing nothing, and the failure it gets instead is immediate and readable:
 	// an EOF at the prompt, which is `git commit` without -m complaining rather than a

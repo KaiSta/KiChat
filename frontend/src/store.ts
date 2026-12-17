@@ -325,6 +325,8 @@ interface State {
    * an unusable one is answered by the backend's own refusal, translated.
    */
   newProject: (workspace: string) => Promise<string | null>
+  /** A new repair session: a conversation that fixes this computer with the terminal. */
+  newRepair: () => Promise<string | null>
   deleteChat: (id: string) => Promise<void>
   renameChat: (id: string, title: string) => Promise<void>
   /**
@@ -361,6 +363,20 @@ export const useStore = create<State>((set, get) => {
     messages.push(message)
     messages.sort((a, b) => a.seq - b.seq)
     set({ chatState: { ...state.chatState, messages } })
+  }
+
+  /** Create a chat through one of the bridge's constructors, then open it. */
+  const openNewChat = async (create: () => Promise<storeTypes.Chat>) => {
+    try {
+      const created = await create()
+      await get().loadChats()
+      await get().selectChat(created.id)
+      set({ view: 'chat' })
+      return created.id
+    } catch (err) {
+      get().toast('error', errText(err))
+      return null
+    }
   }
 
   /** Drop the streaming buffers for a chat once its turn is finished. */
@@ -636,31 +652,11 @@ export const useStore = create<State>((set, get) => {
       }
     },
 
-    newChat: async (backend = '', model = '') => {
-      try {
-        const created = await App.CreateChat(backend, model)
-        await get().loadChats()
-        await get().selectChat(created.id)
-        set({ view: 'chat' })
-        return created.id
-      } catch (err) {
-        get().toast('error', errText(err))
-        return null
-      }
-    },
+    newChat: (backend = '', model = '') => openNewChat(() => App.CreateChat(backend, model)),
 
-    newProject: async (workspace) => {
-      try {
-        const created = await App.CreateProject(workspace)
-        await get().loadChats()
-        await get().selectChat(created.id)
-        set({ view: 'chat' })
-        return created.id
-      } catch (err) {
-        get().toast('error', errText(err))
-        return null
-      }
-    },
+    newProject: (workspace) => openNewChat(() => App.CreateProject(workspace)),
+
+    newRepair: () => openNewChat(() => App.CreateRepair()),
 
     deleteChat: async (id) => {
       try {
