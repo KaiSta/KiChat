@@ -213,7 +213,7 @@ because nfpm writes the header itself and no automatic dependency generator runs
 - **No rpmbuild and no Fedora host.** nfpm writes the package in pure Go, so the
   same Ubuntu runner that links the `.deb` also packs the `.rpm`. `check-nfpm`
   runs before the build and names the install (`go install
-  github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0`, or `dnf install nfpm`).
+  github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0`, or `dnf install nfpm`).
 - **The architecture has two spellings.** `arch:` in the nfpm config stays in
   Go's (`amd64`, `arm64`), because nfpm translates it; the file name and the RPM
   header say `x86_64` and `aarch64`. `RPM_ARCH` in the Makefile is the name.

@@ -165,7 +165,7 @@ jobs:
       # Pinned like the Wails CLI: the packer decides what users install.
       - name: Install nfpm
         run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       # One build, three packages: `make deb` links the cgo binary, and the two packers
@@ -331,7 +331,7 @@ jobs:
       # Pinned like the Wails CLI: the packer decides what users install.
       - name: Install nfpm
         run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       # One build, three packages: `make deb` links the cgo binary, and the two packers

@@ -708,7 +708,7 @@ check-nfpm:
 	$(call need-linux,packaging)
 	@if [ -z "$(NFPM)" ]; then \
 		echo "nfpm is required to build the RPM and the Arch package, and is not on PATH:" >&2; \
-		echo "  any Linux:  go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0" >&2; \
+		echo "  any Linux:  go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0" >&2; \
 		echo "  Fedora:     sudo dnf install nfpm" >&2; \
 		echo "  Arch:       sudo pacman -S nfpm" >&2; \
 		echo "It packs both in pure Go, so no rpmbuild, no makepkg and no Fedora or Arch host are needed." >&2; \
