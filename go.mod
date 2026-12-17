@@ -15,7 +15,7 @@ require (
 	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb
 	github.com/wailsapp/wails/v2 v2.17.2
 	github.com/xuri/excelize/v2 v2.11.1
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.61.0
 	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.51.0
