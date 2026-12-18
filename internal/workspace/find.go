@@ -27,7 +27,8 @@ const maxFindScanned = 20000
 // Found is what one glob turned up.
 type Found struct {
 	Pattern string
-	// Paths are workspace-relative and sorted, so two calls with the same tree agree.
+	// Paths are workspace-relative for a file inside the project folder and
+	// absolute for one outside it; they are sorted so two calls agree.
 	Paths []string
 	// Scanned is how many files were considered.
 	Scanned int
@@ -40,23 +41,34 @@ type Found struct {
 	Ignored int
 }
 
-// Find returns the files whose workspace-relative path matches pattern.
-//
-// A pattern without a slash matches the file's own name at any depth, which is what a person
-// typing `*.md` means. One with a slash is anchored to the project root. `*` and `?` stop at a
-// directory separator and `**` crosses them, so `internal/**/*_test.go` is the tree under
-// internal while `internal/*_test.go` is only its top level.
-//
-// The walk skips what a search skips — the fixed build and dependency folders, and whatever
-// the project's own .gitignore names — because a list of generated files is not the answer to
-// "where is this".
+// Find returns the files in the project folder whose path matches pattern.
 func (r Root) Find(pattern string, max int) (Found, error) {
+	return r.FindIn("", pattern, max)
+}
+
+// FindIn returns the files under rel whose path matches pattern.
+//
+// rel is relative to the project folder or an absolute path anywhere on disk; an
+// empty rel is the project folder. A pattern without a slash matches the file's own
+// name at any depth, which is what a person typing `*.md` means. One with a slash is
+// anchored to the folder being searched. `*` and `?` stop at a directory separator and
+// `**` crosses them, so `internal/**/*_test.go` is the tree under internal while
+// `internal/*_test.go` is only its top level.
+//
+// The walk skips what a search skips — the fixed build and dependency folders, and
+// whatever the searched folder's own .gitignore names — because a list of generated
+// files is not the answer to "where is this".
+func (r Root) FindIn(rel, pattern string, max int) (Found, error) {
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {
 		return Found{}, errors.New("the pattern is empty")
 	}
 	if r.path == "" {
 		return Found{}, ErrNoRoot
+	}
+	base, ignoreRoot, err := r.readFolder(rel)
+	if err != nil {
+		return Found{}, err
 	}
 	if max <= 0 || max > MaxFindResults {
 		max = MaxFindResults
@@ -66,8 +78,8 @@ func (r Root) Find(pattern string, max int) (Found, error) {
 		return Found{}, err
 	}
 	out := Found{Pattern: pattern}
-	ignores := newIgnoreTree(r.path)
-	walkErr := filepath.WalkDir(r.path, func(path string, entry fs.DirEntry, err error) error {
+	ignores := newIgnoreTree(ignoreRoot)
+	walkErr := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if entry != nil && entry.IsDir() {
 				return fs.SkipDir
@@ -75,7 +87,7 @@ func (r Root) Find(pattern string, max int) (Found, error) {
 			return nil
 		}
 		if entry.IsDir() {
-			if path != r.path && (skipDirs[entry.Name()] || ignores.ignored(path, true)) {
+			if path != base && (skipDirs[entry.Name()] || ignores.ignored(path, true)) {
 				out.Ignored++
 				return fs.SkipDir
 			}
@@ -90,13 +102,16 @@ func (r Root) Find(pattern string, max int) (Found, error) {
 			return fs.SkipAll
 		}
 		out.Scanned++
-		rel := r.Relative(path)
-		if re.MatchString(rel) {
+		match, relErr := filepath.Rel(base, path)
+		if relErr != nil {
+			return nil
+		}
+		if re.MatchString(filepath.ToSlash(match)) {
 			if len(out.Paths) >= max {
 				out.Truncated = true
 				return fs.SkipAll
 			}
-			out.Paths = append(out.Paths, rel)
+			out.Paths = append(out.Paths, r.Relative(path))
 		}
 		return nil
 	})

@@ -29,8 +29,8 @@ import (
 // The content is untrusted in the same sense a scraped page is, and more subtly: it is
 // written by whoever owns the repository, which is not necessarily the person running the
 // app — cloning somebody else's project is the ordinary way to get one. The system
-// prompt therefore states that this file is project guidance and never a change to the
-// rules about which folder may be read.
+// prompt therefore states that this file is project guidance and never a change to what
+// the tools may do.
 const (
 	agentsOpen  = "<project_agents_md"
 	agentsClose = "</project_agents_md>"

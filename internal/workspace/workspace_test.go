@@ -54,6 +54,111 @@ func TestAPathCannotLeaveTheFolder(t *testing.T) {
 	}
 }
 
+// TestReadResolvesPathsOutsideTheFolder is the other side of the boundary: read tools
+// may look at another folder, and their results name it absolutely so a follow-up read
+// can use the path.
+func TestReadResolvesPathsOutsideTheFolder(t *testing.T) {
+	root, dir := project(t, map[string]string{"main.go": "package main\n"})
+	dir = root.Path()
+	outside := filepath.Join(filepath.Dir(dir), filepath.Base(dir)+"-outside")
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(outside, "note.go")
+	if err := os.WriteFile(note, []byte("package other\n\nfunc Solved() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "sub", "deep.txt"), []byte("deep\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(dir, note)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{rel, note} {
+		got, err := root.ResolveRead(path)
+		if err != nil {
+			t.Fatalf("ResolveRead(%q): %v", path, err)
+		}
+		if got != note {
+			t.Errorf("ResolveRead(%q) = %q, want %q", path, got, note)
+		}
+		file, err := root.Read(path, 0, 0)
+		if err != nil {
+			t.Fatalf("Read(%q): %v", path, err)
+		}
+		if !strings.Contains(file.Text, "func Solved") || file.Path != note {
+			t.Errorf("Read(%q) = path %q, text %q; want absolute path and the file's text", path, file.Path, file.Text)
+		}
+	}
+
+	list, err := root.List(outside, 0)
+	if err != nil {
+		t.Fatalf("List outside: %v", err)
+	}
+	if list.Path != outside || len(list.Entries) == 0 {
+		t.Errorf("List outside = %q with %d entries; want %q with entries", list.Path, len(list.Entries), outside)
+	}
+
+	matches, err := root.SearchIn(outside, "Solved", 0)
+	if err != nil {
+		t.Fatalf("SearchIn outside: %v", err)
+	}
+	if len(matches.Hits) != 1 || matches.Hits[0].Path != note {
+		t.Errorf("SearchIn outside hits = %+v, want one hit at %q", matches.Hits, note)
+	}
+
+	found, err := root.FindIn(outside, "*.txt", 0)
+	if err != nil {
+		t.Fatalf("FindIn outside: %v", err)
+	}
+	if len(found.Paths) != 1 || found.Paths[0] != filepath.Join(outside, "sub", "deep.txt") {
+		t.Errorf("FindIn outside paths = %q, want the absolute deep file", found.Paths)
+	}
+	anchored, err := root.FindIn(outside, "sub/*.txt", 0)
+	if err != nil {
+		t.Fatalf("FindIn outside with a slash: %v", err)
+	}
+	if len(anchored.Paths) != 1 || !strings.HasSuffix(anchored.Paths[0], "sub/deep.txt") {
+		t.Errorf("FindIn outside anchored pattern = %q, want sub/deep.txt", anchored.Paths)
+	}
+
+	outline, err := root.Outline(note)
+	if err != nil {
+		t.Fatalf("Outline outside: %v", err)
+	}
+	if len(outline.Decls) == 0 || !strings.Contains(outline.Decls[0].Text, "Solved") {
+		t.Errorf("Outline outside lost the declaration: %+v", outline.Decls)
+	}
+
+	// The project folder is still the default when no path is given.
+	matches, err = root.SearchIn("", "package main", 0)
+	if err != nil || len(matches.Hits) != 1 || matches.Hits[0].Path != "main.go" {
+		t.Errorf("SearchIn project = %+v, %v; want one hit at main.go", matches.Hits, err)
+	}
+}
+
+// TestRelativeKeepsDotDotNamesInsideTheFolder pins the display format that tells an
+// inside path from an outside one: a file whose name starts with ".." is still inside.
+func TestRelativeKeepsDotDotNamesInsideTheFolder(t *testing.T) {
+	root, _ := project(t, map[string]string{"..notes.md": "notes\n"})
+	inside := filepath.Join(root.Path(), "..notes.md")
+	if !root.Contains(inside) {
+		t.Errorf("Contains(%q) = false, want true", inside)
+	}
+	if got := root.Relative(inside); got != "..notes.md" {
+		t.Errorf("Relative(%q) = %q, want ..notes.md", inside, got)
+	}
+	outside := filepath.Join(filepath.Dir(root.Path()), "outside", "file.md")
+	if root.Contains(outside) {
+		t.Errorf("Contains(%q) = true, want false", outside)
+	}
+	if got := root.Relative(outside); got != outside {
+		t.Errorf("Relative(%q) = %q, want the absolute path unchanged", outside, got)
+	}
+}
+
 // TestAPrefixIsNotContainment is the mistake a string comparison makes: a folder named
 // "proj" is a prefix of "project", and only a path-relative comparison tells them
 // apart.
@@ -89,6 +194,10 @@ func TestASymlinkOutOfTheFolderIsRefused(t *testing.T) {
 	}
 	if _, err := root.Resolve("link/secret.txt"); !errors.Is(err, ErrOutside) {
 		t.Fatalf("a symlink out of the folder was followed: %v", err)
+	}
+	// A read through the same link is allowed and follows its target.
+	if file, err := root.Read("link/secret.txt", 0, 0); err != nil || !strings.Contains(file.Text, "out") {
+		t.Fatalf("a read through a symlink out of the folder failed: %+v, %v", file, err)
 	}
 	// A link that stays inside is ordinary and has to keep working, or a project full
 	// of them would be unreadable.

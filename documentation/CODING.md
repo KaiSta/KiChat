@@ -47,15 +47,26 @@ still belong in the folder's `AGENTS.md`.
 
 ## 2. The folder boundary
 
-`internal/workspace` owns it. `Root.Resolve` resolves every path the model writes against the
-project root and refuses anything that leaves it, including through a symlink; `Root.Read`,
-`List`, `Search`, `DescribeWrite`/`Write` and `DescribeEdit`/`Edit` are the only operations
-there are, and none of them does its own path work.
+`internal/workspace` owns it, and splits reads from writes. `Root.Resolve` is the write
+boundary: it resolves every path the write tools use against the project root and refuses
+anything that leaves it, including through a symlink. `Root.ResolveRead` is the read side: a
+relative path starts at the project root, an absolute path is used as written, and a path
+outside the project is accepted, so a project can read another folder without any prior
+allowlist or confirmation. `Root.Read`, `List`, `SearchIn`, `FindIn` and `Outline` use the
+read resolution; `DescribeWrite`/`Write`, `DescribeEdit`/`Edit`, `Text` and `Remove` use the
+write resolution. None of them does its own path work.
 
-Nothing falls back. A chat with no folder, a folder that has been deleted, a path outside it —
-each is a refusal with a code the window translates, never a read from wherever the app
-happens to be running. `workspaceFor` in `internal/tools` is where that is enforced for every
-tool at once.
+`read_file`, `list_dir`, `search_files` and `find_files` are the read tools; `search_files`
+and `find_files` take an optional `path` folder, absolute or relative, and search it instead
+of the project root. The write tools and undo keep their boundary: a write or edit outside
+the project folder is refused with `tools.outsideWorkspace`.
+
+Nothing falls back. A chat with no folder, a folder that has been deleted, a write path
+outside it — each is a refusal with a code the window translates, never an operation from
+wherever the app happens to be running. `workspaceFor` in `internal/tools` is where the
+project folder is opened for every tool at once. The terminal is still the exception: an
+approved `run_command` runs with the user's rights and can leave the folder, because a shell
+is not sandboxed.
 
 **The text the model reads follows the interface's language.** A tool description, a refusal,
 a notice about what it was handed — all of it is written in the language the window is in, by
@@ -418,7 +429,9 @@ and nothing is marked as a fault. `proc.KillTree` ends the tree, not the shell a
 `read_file`, `list_dir`, `search_files` and `find_files` are the read side; `find_files` exists
 so a model can ask "which tests exist" in one call instead of walking a tree a level at a time,
 and `search_files`/`find_files` both skip what `.gitignore` excludes (counted in the result, so
-an empty answer does not read as an empty folder).
+an empty answer does not read as an empty folder). A read path may point outside the project
+folder; `search_files` and `find_files` accept an optional `path` folder for that case, and
+hits outside the project carry absolute paths so the next read can use them.
 
 **A hit is a window, not a line.** `search_files` returns at most `MaxHitLine` bytes per hit,
 taken *around* the match with an ellipsis on whichever side was cut (`workspace.clipHit`). A

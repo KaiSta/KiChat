@@ -3,9 +3,7 @@ package workspace
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -41,7 +39,8 @@ const (
 
 // Outline is what one file's declarations look like.
 type Outline struct {
-	// Path is the workspace-relative path, the form the model asked in.
+	// Path is workspace-relative for a file inside the project folder and absolute
+	// for one outside it.
 	Path string
 	// Decls are the declarations found, in file order.
 	Decls []Decl
@@ -68,22 +67,15 @@ type Decl struct {
 // The whole file is read here even though the result is small, and that is the point of the
 // feature: the cost this saves is the model's context, not this process's memory.
 func (r Root) Outline(rel string) (Outline, error) {
-	abs, err := r.Resolve(rel)
+	abs, err := r.ResolveRead(rel)
 	if err != nil {
 		return Outline{}, err
 	}
-	f, err := os.Open(abs)
+	f, err := r.openRegular(abs)
 	if err != nil {
 		return Outline{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return Outline{}, err
-	}
-	if info.IsDir() {
-		return Outline{}, fmt.Errorf("%s is a folder, not a file", r.Relative(abs))
-	}
 
 	out := Outline{Path: r.Relative(abs)}
 	// The cap is on the reader rather than on the loop so a single line larger than the whole

@@ -84,7 +84,7 @@ func TestTheLanguageFollowsTheInterface(t *testing.T) {
 
 	// A refusal is the other reader of the same rule, and the one the model has to act on.
 	_, err := service.Execute(context.Background(), chatID, ToolReadFile, `{"path":"fehlt.txt"}`)
-	if err == nil || !strings.Contains(uimsg.Sentence(err), "does not exist in the project folder") {
+	if err == nil || !strings.Contains(uimsg.Sentence(err), "does not exist") {
 		t.Errorf("the refusal is not in the English the default asks for: %v", err)
 	}
 }
@@ -194,20 +194,100 @@ func TestReadFileSaysWhenOneLineIsTooLongForTheWindow(t *testing.T) {
 	}
 }
 
-// TestReadFileRefusesAPathOutsideTheProject is the boundary as the model meets it: it
-// writes the path, so it is the one that has to be told no.
-func TestReadFileRefusesAPathOutsideTheProject(t *testing.T) {
+// TestReadToolsCanUseFoldersOutsideTheProject is the boundary as the model meets it:
+// reads may open another folder without an allowlist, while writes stay in the project.
+func TestReadToolsCanUseFoldersOutsideTheProject(t *testing.T) {
 	service, chatID, folder := projectService(t, map[string]string{"a.txt": "a\n"})
-	secret := filepath.Join(filepath.Dir(folder), "secret.txt")
-	if err := os.WriteFile(secret, []byte("nope\n"), 0o644); err != nil {
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = resolved
+	}
+	outside := filepath.Join(filepath.Dir(folder), filepath.Base(folder)+"-outside")
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../secret.txt", "/etc/passwd", secret} {
-		_, err := service.Execute(context.Background(), chatID, ToolReadFile,
-			`{"path": "`+path+`"}`)
-		if code := refusalCode(t, err); code != "tools.outsideWorkspace" {
-			t.Errorf("read_file(%q) refused with %q, want tools.outsideWorkspace", path, code)
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("outside text\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "sub", "other.txt"), []byte("nested\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "AGENTS.md"), []byte("outside instructions\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(folder, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{rel, secret} {
+		out, err := service.Execute(context.Background(), chatID, ToolReadFile,
+			fmt.Sprintf(`{"path":%q}`, path))
+		if err != nil {
+			t.Fatalf("read_file(%q): %v", path, err)
 		}
+		if !strings.Contains(out, "outside text") {
+			t.Errorf("read_file(%q) did not return the other folder's file:\n%s", path, out)
+		}
+		if strings.Contains(out, "outside instructions") {
+			t.Errorf("read_file(%q) attached another folder's AGENTS.md:\n%s", path, out)
+		}
+	}
+
+	out, err := service.Execute(context.Background(), chatID, ToolListDir,
+		fmt.Sprintf(`{"path":%q}`, outside))
+	if err != nil {
+		t.Fatalf("list_dir outside: %v", err)
+	}
+	if !strings.Contains(out, "secret.txt") {
+		t.Errorf("list_dir outside lost the other folder's files:\n%s", out)
+	}
+
+	out, err = service.Execute(context.Background(), chatID, ToolSearchFiles,
+		fmt.Sprintf(`{"path":%q,"query":"outside text"}`, outside))
+	if err != nil {
+		t.Fatalf("search_files outside: %v", err)
+	}
+	if !strings.Contains(out, "secret.txt") {
+		t.Errorf("search_files outside lost the hit:\n%s", out)
+	}
+
+	out, err = service.Execute(context.Background(), chatID, ToolFindFiles,
+		fmt.Sprintf(`{"path":%q,"pattern":"*.txt"}`, outside))
+	if err != nil {
+		t.Fatalf("find_files outside: %v", err)
+	}
+	if !strings.Contains(out, "secret.txt") {
+		t.Errorf("find_files outside lost the file:\n%s", out)
+	}
+	out, err = service.Execute(context.Background(), chatID, ToolFindFiles,
+		fmt.Sprintf(`{"path":%q,"pattern":"sub/*.txt"}`, outside))
+	if err != nil {
+		t.Fatalf("find_files outside with a slash: %v", err)
+	}
+	if !strings.Contains(out, "other.txt") {
+		t.Errorf("find_files outside did not anchor its pattern at the chosen folder:\n%s", out)
+	}
+
+	// Writes and edits still refuse a path outside the project folder.
+	for _, path := range []string{rel, secret} {
+		target := filepath.Join(filepath.Dir(path), "new.txt")
+		_, err := service.Execute(context.Background(), chatID, ToolWriteFile,
+			fmt.Sprintf(`{"path":%q,"content":"new\n"}`, target))
+		if code := refusalCode(t, err); code != "tools.outsideWorkspace" {
+			t.Errorf("write_file(%q) refused with %q, want tools.outsideWorkspace", target, code)
+		}
+		if _, statErr := os.Stat(filepath.Join(outside, "new.txt")); !os.IsNotExist(statErr) {
+			t.Errorf("write_file(%q) created a file outside the project: %v", target, statErr)
+		}
+	}
+	_, err = service.Execute(context.Background(), chatID, ToolEditFile,
+		fmt.Sprintf(`{"path":%q,"old_string":"outside","new_string":"changed"}`, secret))
+	if code := refusalCode(t, err); code != "tools.outsideWorkspace" {
+		t.Errorf("edit_file outside refused with %q, want tools.outsideWorkspace", code)
+	}
+	if got, readErr := os.ReadFile(secret); readErr != nil || string(got) != "outside text\n" {
+		t.Errorf("edit_file outside changed the file: %q, %v", got, readErr)
 	}
 }
 

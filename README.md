@@ -132,12 +132,13 @@ A copy is filed beside its source. A scale past 8× warns first.
 
 ### Code
 
-**New project** asks for one folder. The chat that opens is a coding agent, and it works inside
-that folder and nowhere else.
+**New project** asks for one folder. The chat that opens is a coding agent. Writes stay inside
+that folder; reads may open other folders without changing them.
 
-- **The folder is the boundary.** Every path resolves against that root. A path that leaves it,
-  through a symlink too, is refused with the reason. A long file can be had as an **outline**:
-  **1,597 tokens for `app.go` against 24,429**.
+- **The folder is the write boundary.** Every change resolves against that root. A path that
+  leaves it, through a symlink too, is refused with the reason. Reads can open other folders by
+  absolute path, so a chat can look at how another project solved something without changing it.
+  A long file can be had as an **outline**: **1,597 tokens for `app.go` against 24,429**.
 - **Every change is shown first.** `edit_file` and `write_file` arrive as a card with the diff.
   The **Changes** panel lists each file, with a **Revert** that refuses a file you changed yourself
   since. **Settings → Coding agent → Run without asking** survives a restart.

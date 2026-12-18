@@ -725,7 +725,7 @@ func (e *Engine) buildAssembly(ctx context.Context, chat *store.Chat,
 	if len(assembled.AgedReads) > 0 && e.Tools != nil && chat.Workspace != "" {
 		if root, err := workspace.Open(chat.Workspace); err == nil {
 			for _, rel := range assembled.AgedReads {
-				if abs, err := root.Resolve(rel); err == nil {
+				if abs, err := root.ResolveRead(rel); err == nil {
 					e.Tools.ForgetReads(chat.ID, abs)
 				}
 			}
