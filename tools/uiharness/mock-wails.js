@@ -2272,7 +2272,7 @@ Available tools: {{tool_list}}`,
           argsJson: JSON.stringify({ path: 'internal/store/missing.go', outline: true }),
           resultJson: JSON.stringify({
             content:
-              'Tool error: "internal/store/missing.go" does not exist in the project folder',
+              'Tool error: "internal/store/missing.go" does not exist',
           }),
           status: 'error',
           durationMs: 1,
@@ -2281,7 +2281,7 @@ Available tools: {{tool_list}}`,
             JSON.stringify({
               code: 'tools.fileUnreadable',
               args: ['internal/store/missing.go'],
-              detail: '"internal/store/missing.go" does not exist in the project folder',
+              detail: '"internal/store/missing.go" does not exist',
             }),
           sourceTokens: 0,
           contextTokens: 0,

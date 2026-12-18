@@ -9,7 +9,9 @@ package tools
 // model has not found yet.
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"kichat/internal/llm"
@@ -26,21 +28,27 @@ func findFilesDefinition(lang string) llm.ToolDefinition {
 	return llm.ToolDefinition{
 		Name: ToolFindFiles,
 		Description: text(lang,
-			"Sucht Dateien im Projektordner über ein Pfadmuster und liefert ihre Pfade, alphabetisch. "+
-				"Ein Muster ohne Schrägstrich passt auf den Dateinamen in jeder Tiefe (\"*.go\", \"Makefile\"); "+
-				"eines mit Schrägstrich gilt ab dem Projektordner (\"internal/**/*_test.go\"). `*` bleibt "+
-				"innerhalb eines Ordners, `**` geht über Ordner hinweg. Nutze dieses Tool, um eine Datei zu "+
-				"finden, statt Ordner einzeln aufzulisten; Build-Ausgaben, Abhängigkeiten und .gitignore "+
-				"bleiben außen vor.",
-			"Searches the project folder for files by a path pattern and returns their paths, "+
-				"alphabetically. A pattern without a slash matches the file name at any depth (\"*.go\", "+
-				"\"Makefile\"); one with a slash is anchored at the project folder "+
+			"Sucht Dateien im Projektordner oder in einem absoluten Ordner über ein Pfadmuster und "+
+				"liefert ihre Pfade, alphabetisch. Ein Muster ohne Schrägstrich passt auf den Dateinamen in "+
+				"jeder Tiefe (\"*.go\", \"Makefile\"); eines mit Schrägstrich gilt ab dem durchsuchten Ordner "+
+				"(\"internal/**/*_test.go\"). `*` bleibt innerhalb eines Ordners, `**` geht über Ordner "+
+				"hinweg. Nutze dieses Tool, um eine Datei zu finden, statt Ordner einzeln aufzulisten; "+
+				"Build-Ausgaben, Abhängigkeiten und .gitignore bleiben außen vor.",
+			"Searches the project folder or an absolute folder for files by a path pattern and returns "+
+				"their paths, alphabetically. A pattern without a slash matches the file name at any depth "+
+				"(\"*.go\", \"Makefile\"); one with a slash is anchored at the folder being searched "+
 				"(\"internal/**/*_test.go\"). `*` stays inside one folder, `**` crosses folders. Use it to "+
 				"find a file instead of listing folders one by one; build output, dependencies and "+
 				".gitignore stay out."),
 		Schema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"path": map[string]any{
+					"type": "string",
+					"description": text(lang,
+						"Ordner, der durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
+						"Folder to search (relative or absolute). Omit: the project folder."),
+				},
 				"pattern": map[string]any{
 					"type": "string",
 					"description": text(lang, "Pfadmuster, z. B. \"**/*.go\" oder \"internal/tools/*.go\".",
@@ -58,6 +66,7 @@ func findFilesDefinition(lang string) llm.ToolDefinition {
 }
 
 type findFilesArgs struct {
+	Path    string `json:"path"`
 	Pattern string `json:"pattern"`
 	Limit   any    `json:"limit"`
 }
@@ -82,8 +91,13 @@ func (s *Service) findFiles(chatID, argsJSON string) (Result, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	found, err := root.Find(pattern, limit)
+	path := strings.TrimSpace(args.Path)
+	found, err := root.FindIn(path, pattern, limit)
 	if err != nil {
+		if path != "" && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
+			errors.Is(err, workspace.ErrNotDir)) {
+			return Result{}, s.projectError(path, err)
+		}
 		return Result{}, uimsg.Detailf("tools.badPattern",
 			fmt.Sprintf(text(lang, "das Muster %q ließ sich nicht verwenden: %v",
 				"the pattern %q could not be used: %v"), pattern, err), pattern)

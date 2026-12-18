@@ -1,14 +1,14 @@
 package tools
 
-// The project tools: what a coding chat can read out of the folder it was created on.
+// The project tools: what a coding chat can read and change.
 //
 // They are a separate list from the research tools in tools.go, and deliberately so.
 // Those reach a network or the chat's own index; these reach the user's disk, which
 // makes them the only tools whose argument is a path — and the only ones whose safety
-// rests on something outside this package. internal/workspace owns that boundary: it
-// resolves every path against the project's root and refuses anything that leaves it,
-// including through a symlink. Nothing here does its own filepath work, so a fourth
-// tool cannot be the one that forgets.
+// rests on something outside this package. internal/workspace owns that boundary: reads
+// may use other folders by absolute path, while writes resolve against the project root
+// and refuse anything that leaves it, including through a symlink. Nothing here does its
+// own filepath work, so a fourth tool cannot be the one that forgets.
 //
 // The list is reads, writes and the terminal: this file holds the ones that only look, and
 // the tools that change something — a file in change.go, the machine in command.go — live
@@ -74,14 +74,16 @@ func reads(lang string) []llm.ToolDefinition {
 		{
 			Name: ToolReadFile,
 			Description: text(lang,
-				"Liest eine Textdatei aus dem Projektordner und gibt sie mit Zeilennummern zurück. "+
+				"Liest eine Textdatei im Projektordner oder an einem absoluten Pfad und gibt sie "+
+					"mit Zeilennummern zurück. "+
 					"Nutze dieses Tool, wenn du den genauen Inhalt einer Datei kennen musst, statt ihn aus dem "+
 					"Namen oder aus dem Gedächtnis zu vermuten. Eine große Datei liest du abschnittsweise: der "+
 					"letzte Aufruf nennt die Zeile, ab der es weitergeht (offset). Mit \"outline\": true "+
 					"bekommst du nur die Liste der Deklarationen (Funktionen, Typen, Klassen, Überschriften) "+
 					"mit ihren Zeilennummern — bei einer langen Datei ein Bruchteil der Tokens, und du "+
 					"siehst, welchen Abschnitt du danach genau lesen musst. Binärdateien werden abgelehnt.",
-				"Reads a text file from the project folder and returns it with line numbers. Use it when "+
+				"Reads a text file in the project folder or at an absolute path and returns it with "+
+					"line numbers. Use it when "+
 					"you need a file's exact content instead of guessing it from the name or from memory. "+
 					"Read a large file in sections: the last call names the line to continue from (offset). "+
 					"With \"outline\": true you get only the list of declarations (functions, types, "+
@@ -92,8 +94,9 @@ func reads(lang string) []llm.ToolDefinition {
 				"properties": map[string]any{
 					"path": map[string]any{
 						"type": "string",
-						"description": text(lang, "Pfad relativ zum Projektordner, z. B. \"internal/store/store.go\".",
-							"Path relative to the project folder, e.g. \"internal/store/store.go\"."),
+						"description": text(lang,
+							"Pfad relativ zum Projektordner oder absoluter Pfad, z. B. \"internal/store/store.go\".",
+							"Path relative to the project folder or an absolute path, e.g. \"internal/store/store.go\"."),
 					},
 					"offset": map[string]any{
 						"type": "integer",
@@ -120,20 +123,22 @@ func reads(lang string) []llm.ToolDefinition {
 		{
 			Name: ToolListDir,
 			Description: text(lang,
-				"Listet den Inhalt eines Ordners im Projektordner auf: erst Unterordner, dann Dateien, "+
-					"jeweils alphabetisch. Nutze dieses Tool zur Orientierung, bevor du Dateien liest oder Pfade "+
-					"errätst. Ohne path wird der Projektordner selbst aufgelistet; ein Ordner in der Liste wird "+
-					"mit seinem Namen als path geöffnet.",
-				"Lists a folder inside the project folder: subfolders first, then files, each alphabetically. "+
-					"Use it to get oriented before reading files or guessing paths. Without path the project "+
-					"folder itself is listed; a folder in the list is opened by passing its name as path."),
+				"Listet den Inhalt eines Ordners im Projektordner oder an einem absoluten Pfad auf: "+
+					"erst Unterordner, dann Dateien, jeweils alphabetisch. Nutze dieses Tool zur Orientierung, "+
+					"bevor du Dateien liest oder Pfade errätst. Ohne path wird der Projektordner selbst "+
+					"aufgelistet; ein Ordner in der Liste wird mit seinem Namen als path geöffnet.",
+				"Lists a folder in the project folder or at an absolute path: subfolders first, then files, "+
+					"each alphabetically. Use it to get oriented before reading files or guessing paths. "+
+					"Without path the project folder itself is listed; a folder in the list is opened by "+
+					"passing its name as path."),
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"path": map[string]any{
 						"type": "string",
-						"description": text(lang, "Ordner relativ zum Projektordner. Weglassen: der Projektordner.",
-							"Folder relative to the project folder. Omit: the project folder."),
+						"description": text(lang,
+							"Ordner relativ zum Projektordner oder absolut. Weglassen: der Projektordner.",
+							"Folder relative to the project folder or absolute. Omit: the project folder."),
 					},
 				},
 			},
@@ -141,18 +146,25 @@ func reads(lang string) []llm.ToolDefinition {
 		{
 			Name: ToolSearchFiles,
 			Description: text(lang,
-				"Sucht einen Text in allen Dateien des Projektordners und liefert die Treffer als "+
-					"Datei, Zeilennummer und Zeileninhalt. Die Suche ist wörtlich (kein regulärer Ausdruck) und "+
-					"beachtet Groß-/Kleinschreibung nicht. Nutze sie, um eine Definition, einen Aufruf, einen "+
-					"Bezeichner oder eine Zeichenkette zu finden, statt Dateien einzeln zu lesen. "+
-					"Build-Ausgaben, Abhängigkeiten und .git werden nicht durchsucht.",
-				"Searches for a text in every file of the project folder and returns the hits as file, "+
-					"line number and line content. The search is literal (not a regular expression) and "+
-					"case-insensitive. Use it to find a definition, a call, an identifier or a string instead "+
-					"of reading files one by one. Build output, dependencies and .git are not searched."),
+				"Sucht einen Text im Projektordner oder in einem absoluten Ordner und "+
+					"liefert die Treffer als Datei, Zeilennummer und Zeileninhalt. Die Suche ist wörtlich "+
+					"(kein regulärer Ausdruck) und beachtet Groß-/Kleinschreibung nicht. Nutze sie, um eine "+
+					"Definition, einen Aufruf, einen Bezeichner oder eine Zeichenkette zu finden, statt Dateien "+
+					"einzeln zu lesen. Build-Ausgaben, Abhängigkeiten und .git werden nicht durchsucht.",
+				"Searches for a text in the project folder or an absolute folder and returns "+
+					"the hits as file, line number and line content. The search is literal (not a regular "+
+					"expression) and case-insensitive. Use it to find a definition, a call, an identifier or "+
+					"a string instead of reading files one by one. Build output, dependencies and .git are "+
+					"not searched."),
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
+					"path": map[string]any{
+						"type": "string",
+						"description": text(lang,
+							"Ordner, der durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
+							"Folder to search (relative or absolute). Omit: the project folder."),
+					},
 					"query": map[string]any{
 						"type": "string",
 						"description": text(lang, "Der gesuchte Text, z. B. \"func NewRegistry\" oder ein Dateiname.",
@@ -173,9 +185,8 @@ func reads(lang string) []llm.ToolDefinition {
 // workspaceFor resolves the folder the calling chat works in.
 //
 // Every failure here is reported rather than worked around. There is no fallback to the
-// app's own working directory or to the user's home: a file tool that quietly read from
-// wherever KiChat happens to be running would be the exact failure the folder boundary
-// exists to prevent, and it would be invisible because the answer would look plausible.
+// app's own working directory or to the user's home: a relative path that quietly
+// resolved from wherever KiChat happens to be running would look plausible and be wrong.
 func (s *Service) workspaceFor(chatID string) (workspace.Root, error) {
 	if s.Store == nil {
 		return workspace.Root{}, uimsg.Detailf("tools.noWorkspace",
@@ -198,29 +209,20 @@ func (s *Service) workspaceFor(chatID string) (workspace.Root, error) {
 	return root, nil
 }
 
-// projectError turns a failure from internal/workspace into a message both readers can
-// use: the window translates the code, and the model is handed the sentence, which
-// names the path it should correct.
+// projectError turns a failure from the read side of internal/workspace into a message
+// both readers can use: the window translates the code, and the model is handed the
+// sentence, which names the path it should correct.
 //
-// The two refusals are separated because they call for different next moves. A path
-// outside the folder is not something to retry with the same shape — the model has to
-// stop and use a path inside the project — while a file that could not be read is
-// usually a typo or a folder. Telling them apart in one generic message would leave the
-// model to guess, and the wrong guess is another refused call.
+// A missing path, a folder where a file was named and a permission error call for
+// different next moves, so the message names what happened instead of leaving the model
+// to guess and make another refused call.
 func (s *Service) projectError(path string, err error) error {
 	lang := s.Language()
 	switch {
-	case errors.Is(err, workspace.ErrOutside):
-		return uimsg.Detailf("tools.outsideWorkspace",
-			fmt.Sprintf(text(lang,
-				"%q liegt außerhalb des Projektordners, in den diese Tools allein schauen dürfen; "+
-					"nutze einen Pfad relativ zum Projektordner",
-				"%q is outside the project folder, which is the only place these tools "+
-					"may look; use a path relative to the project root"), path), path)
 	case errors.Is(err, fs.ErrNotExist):
 		return uimsg.Detailf("tools.fileUnreadable",
-			fmt.Sprintf(text(lang, "%q gibt es im Projektordner nicht",
-				"%q does not exist in the project folder"), path), path)
+			fmt.Sprintf(text(lang, "%q gibt es nicht",
+				"%q does not exist"), path), path)
 	case errors.Is(err, fs.ErrPermission):
 		return uimsg.Detailf("tools.fileUnreadable",
 			fmt.Sprintf(text(lang, "%q lässt sich nicht lesen: keine Berechtigung",
@@ -283,7 +285,7 @@ func (s *Service) readFile(ctx context.Context, chatID, argsJSON string) (result
 	}
 	args.Path = strings.TrimSpace(args.Path)
 	if args.Path == "" {
-		return Result{}, uimsg.Detailf("tools.pathMissing", "the path argument is empty; name a file in the project folder")
+		return Result{}, uimsg.Detailf("tools.pathMissing", "the path argument is empty; name a file to read")
 	}
 	root, err := s.workspaceFor(chatID)
 	if err != nil {
@@ -300,7 +302,7 @@ func (s *Service) readFile(ctx context.Context, chatID, argsJSON string) (result
 	// claim about the app's memory.
 	key, stamp, watch := readKey{}, readStamp{}, false
 	if turn, ok := TurnFrom(ctx); ok {
-		if abs, resolveErr := root.Resolve(args.Path); resolveErr == nil {
+		if abs, resolveErr := root.ResolveRead(args.Path); resolveErr == nil {
 			if info, statErr := os.Stat(abs); statErr == nil {
 				if k, ok := readKeyFor(chatID, turn.Turn, abs); ok {
 					key, stamp, watch = k, statStamp(info, offset, limit), true
@@ -532,6 +534,7 @@ func (s *Service) listDir(chatID, argsJSON string) (Result, error) {
 }
 
 type searchFilesArgs struct {
+	Path  string `json:"path"`
 	Query string `json:"query"`
 	Limit any    `json:"limit"`
 }
@@ -556,11 +559,16 @@ func (s *Service) searchFiles(chatID, argsJSON string) (Result, error) {
 		limit = 60
 	}
 	lang := s.Language()
-	matches, err := root.Search(args.Query, limit)
+	path := strings.TrimSpace(args.Path)
+	matches, err := root.SearchIn(path, args.Query, limit)
 	if err != nil {
+		if path != "" && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
+			errors.Is(err, workspace.ErrNotDir)) {
+			return Result{}, s.projectError(path, err)
+		}
 		// Not projectError: that one names a *path* the model should correct, and the
-		// argument here is the text to look for. Telling a model its query "does not exist in
-		// the project folder" sends it looking for a path that never was one.
+		// argument here is the text to look for. Telling a model its query is missing
+		// sends it looking for a path that never was one.
 		return Result{}, uimsg.Detailf("tools.searchFailed",
 			fmt.Sprintf(text(lang, "die Suche ließ sich nicht ausführen: %v",
 				"the search could not be run: %v"), err))
@@ -642,11 +650,17 @@ func ContinueNotices() []string { return []string{continueNoticeDE, continueNoti
 //
 // The block is the same markup the system prompt uses for the root file, with the path in the
 // attribute, so the prompt's one sentence about how to treat <project_agents_md> covers both:
-// project knowledge, never an extension of which folder may be read. The sentence below it
+// project knowledge, never an extension of permission. The sentence below it
 // says the same thing in the place the model is looking, because a nested file is the first
 // time it sees instructions arrive mid-turn rather than up front.
-func nestedGuidance(lang string, root workspace.Root, rel string) (string, bool) {
-	doc, ok, err := root.AgentsFileNear(rel, 0)
+//
+// A file read from another folder is plain text: guidance belongs to the active project,
+// and another project's AGENTS.md must not arrive as instructions.
+func nestedGuidance(lang string, root workspace.Root, path string) (string, bool) {
+	if !root.Contains(path) {
+		return "", false
+	}
+	doc, ok, err := root.AgentsFileNear(path, 0)
 	if err != nil || !ok || strings.TrimSpace(doc.Text) == "" {
 		return "", false
 	}

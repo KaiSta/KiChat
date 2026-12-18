@@ -2,10 +2,11 @@
 //
 // It answers one question — which file on disk does this path mean — and it answers
 // it in one place, because the answer is a boundary rather than a convenience. The
-// model writes the paths in its tool calls, so a path that leaves the folder would
-// let it read anything the user can read; three tools each doing their own
-// filepath.Join would be three chances to get that wrong, and the next tool to be
-// added is the one that would forget.
+// model writes the paths in its tool calls, so a write path that leaves the folder
+// would let it change anything the user can change; every write therefore resolves
+// through Resolve, which refuses a path outside the root. Reads use ResolveRead: they
+// may name another folder on the machine, because looking at another project is useful
+// and cannot change anything.
 //
 // It reads, and it writes exactly two things: a file's whole contents, and a string
 // inside one (edit.go). Every modification is described before it is made, so the person
@@ -83,9 +84,11 @@ var (
 	// ErrNoRoot is a chat with no folder. It is a state rather than a mistake: the
 	// file tools are only advertised to a chat that has one.
 	ErrNoRoot = errors.New("this chat has no workspace folder")
-	// ErrOutside is a path that resolves outside the folder, including a symlink that
-	// leaves it. It is the refusal this package exists for.
+	// ErrOutside is a write path that resolves outside the folder, including a symlink
+	// that leaves it. It is the refusal this package exists for.
 	ErrOutside = errors.New("the path is outside the workspace folder")
+	// ErrNotDir is a read path that names a file where a folder was needed.
+	ErrNotDir = errors.New("the path is not a folder")
 )
 
 // Root is a resolved project folder.
@@ -130,13 +133,14 @@ func Open(dir string) (Root, error) {
 // Path is the folder as it is on disk, absolute.
 func (r Root) Path() string { return r.path }
 
-// Resolve turns a path the model wrote into an absolute path inside the folder.
+// Resolve turns a write path the model wrote into an absolute path inside the folder.
 //
 // An absolute path is accepted when it points inside the folder: a model that has just
 // been shown /home/me/proj/main.go will reasonably write that back, and refusing it
 // costs a round for nothing. Everything else is ErrOutside — a `..` that climbs out,
 // another folder, an empty string that would have meant "wherever the app is", and a
-// symlink that leaves the tree even though the link itself is inside it.
+// symlink that leaves the tree even though the link itself is inside it. Reads use
+// ResolveRead instead, which accepts those paths.
 //
 // A path whose last element does not exist is checked through its deepest existing
 // ancestor, so the answer is about the folder it would land in rather than about the
@@ -172,6 +176,30 @@ func (r Root) Resolve(rel string) (string, error) {
 		return "", fmt.Errorf("%s: %w", candidate, ErrOutside)
 	}
 	return real, nil
+}
+
+// ResolveRead turns a path the model wrote into an absolute path it may read.
+//
+// A relative path is taken from the project root, and an absolute path is used as
+// written. Unlike Resolve, a path outside the project folder is accepted: reading
+// another folder is allowed, and only writes stay inside the project. The deepest
+// existing ancestor is resolved through symlinks so a read follows the target.
+func (r Root) ResolveRead(rel string) (string, error) {
+	if r.path == "" {
+		return "", ErrNoRoot
+	}
+	rel = strings.TrimSpace(rel)
+	rel = strings.Trim(rel, `"'`)
+	// The empty path is the project folder; a written "/" stays the filesystem root.
+	if rel == "" {
+		return r.path, nil
+	}
+	candidate := rel
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(r.path, candidate)
+	}
+	candidate = filepath.Clean(candidate)
+	return resolveExisting(candidate)
 }
 
 // resolveExisting resolves candidate through its deepest existing ancestor.
@@ -227,11 +255,23 @@ func inside(root, path string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// Contains reports whether path is the project folder or inside it. A relative path
+// is taken from the project root.
+func (r Root) Contains(path string) bool {
+	if r.path == "" {
+		return false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.path, path)
+	}
+	return inside(r.path, filepath.Clean(path))
+}
+
 // Relative renders an absolute path inside the folder the way the model wrote it: as a
 // slash-separated path relative to the folder's root. A path outside the folder is
 // returned unchanged, because the only caller that has one is reporting on it.
 func (r Root) Relative(abs string) string {
-	if r.path == "" {
+	if r.path == "" || !inside(r.path, abs) {
 		return abs
 	}
 	rel, err := filepath.Rel(r.path, abs)
@@ -240,9 +280,6 @@ func (r Root) Relative(abs string) string {
 	}
 	if rel == "." {
 		return "."
-	}
-	if strings.HasPrefix(rel, "..") {
-		return abs
 	}
 	return filepath.ToSlash(rel)
 }
@@ -353,7 +390,8 @@ func (r Root) Absolute(rel string) string {
 
 // File is one file's text, bounded, with what it takes to say what was left out.
 type File struct {
-	// Path is the workspace-relative path, the form the model asked in.
+	// Path is workspace-relative for a file inside the project folder and absolute
+	// for one outside it.
 	Path string
 	// Text is the window, line-numbered from From.
 	Text string
@@ -371,13 +409,31 @@ type File struct {
 	Binary bool
 }
 
+// openRegular opens a file for a read tool after checking it is a regular file.
+//
+// The check runs before the open because opening a FIFO or device can block the
+// turn; now that a read path may point anywhere on disk, a model can name one.
+func (r Root) openRegular(abs string) (*os.File, error) {
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("%s is a folder, not a file", r.Relative(abs))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", r.Relative(abs))
+	}
+	return os.Open(abs)
+}
+
 // Read returns a window of a text file.
 //
 // Lines are numbered because the model will be asked to change one of them, and a
 // number it read is what lets it name the line it means. offset is 1-based, so it can
 // be handed back exactly as it appeared in a previous window.
 func (r Root) Read(rel string, offset, lines int) (File, error) {
-	abs, err := r.Resolve(rel)
+	abs, err := r.ResolveRead(rel)
 	if err != nil {
 		return File{}, err
 	}
@@ -391,18 +447,11 @@ func (r Root) Read(rel string, offset, lines int) (File, error) {
 		offset = 1
 	}
 
-	f, err := os.Open(abs)
+	f, err := r.openRegular(abs)
 	if err != nil {
 		return File{}, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return File{}, err
-	}
-	if info.IsDir() {
-		return File{}, fmt.Errorf("%s is a folder, not a file", r.Relative(abs))
-	}
 
 	out := File{Path: r.Relative(abs), From: offset}
 	reader := bufio.NewReaderSize(f, 64<<10)
@@ -478,7 +527,8 @@ type Entry struct {
 
 // Listing is one folder's contents.
 type Listing struct {
-	// Path is the workspace-relative folder, "." for the folder itself.
+	// Path is workspace-relative for a folder inside the project, absolute for one
+	// outside it, and "." for the project folder itself.
 	Path string
 	// Entries are folders first, then files, each alphabetically.
 	Entries []Entry
@@ -494,7 +544,7 @@ type Listing struct {
 // node_modules nobody asked about. Directories are marked so the model can descend by
 // asking for one by name.
 func (r Root) List(rel string, entries int) (Listing, error) {
-	abs, err := r.Resolve(rel)
+	abs, err := r.ResolveRead(rel)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -547,6 +597,8 @@ func sortEntries(entries []Entry) {
 
 // Hit is one matching line.
 type Hit struct {
+	// Path is workspace-relative for a hit inside the project folder and absolute
+	// for one outside it.
 	Path string
 	Line int
 	Text string
@@ -635,7 +687,37 @@ var skipDirs = map[string]bool{
 	".idea": true, ".vscode": true, "Pods": true, "DerivedData": true,
 }
 
-// Search finds a literal string in the folder's files.
+// readFolder resolves rel for a read walk and returns the folder to walk plus the
+// root its .gitignore rules belong to: the project root for a folder inside the
+// project, or the folder itself for a folder outside it.
+func (r Root) readFolder(rel string) (base, ignoreRoot string, err error) {
+	base, err = r.ResolveRead(rel)
+	if err != nil {
+		return "", "", err
+	}
+	info, err := os.Stat(base)
+	if err != nil {
+		return "", "", err
+	}
+	if !info.IsDir() {
+		return "", "", fmt.Errorf("%s: %w", r.Relative(base), ErrNotDir)
+	}
+	if inside(r.path, base) {
+		return base, r.path, nil
+	}
+	return base, base, nil
+}
+
+// Search finds a literal string in the project folder's files.
+func (r Root) Search(query string, maxHits int) (Matches, error) {
+	return r.SearchIn("", query, maxHits)
+}
+
+// SearchIn finds a literal string in the files under rel.
+//
+// rel is relative to the project folder or an absolute path anywhere on disk; an
+// empty rel is the project folder. Reading another folder does not require an
+// allowlist, because Search only reads.
 //
 // Literal rather than a regular expression: the model writes the argument, a pattern
 // it meant as text is the common case, and a malformed pattern would be answered with
@@ -645,22 +727,23 @@ var skipDirs = map[string]bool{
 // It is a walk with a budget rather than `grep` because the first release of coding
 // mode has no command tool, and because a search the app performs is one the window
 // can show a count for.
-func (r Root) Search(query string, maxHits int) (Matches, error) {
+func (r Root) SearchIn(rel, query string, maxHits int) (Matches, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return Matches{}, errors.New("the search text is empty")
 	}
-	if r.path == "" {
-		return Matches{}, ErrNoRoot
+	base, ignoreRoot, err := r.readFolder(rel)
+	if err != nil {
+		return Matches{}, err
 	}
 	if maxHits <= 0 || maxHits > MaxSearchHits {
 		maxHits = MaxSearchHits
 	}
 	out := Matches{Query: query}
 	needle := strings.ToLower(query)
-	ignores := newIgnoreTree(r.path)
+	ignores := newIgnoreTree(ignoreRoot)
 
-	walkErr := filepath.WalkDir(r.path, func(path string, entry fs.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			// An unreadable folder inside the tree is skipped rather than fatal: the
 			// search is about the rest of the project.
@@ -670,7 +753,7 @@ func (r Root) Search(query string, maxHits int) (Matches, error) {
 			return nil
 		}
 		if entry.IsDir() {
-			if path != r.path && (skipDirs[entry.Name()] || ignores.ignored(path, true)) {
+			if path != base && (skipDirs[entry.Name()] || ignores.ignored(path, true)) {
 				out.Ignored++
 				return fs.SkipDir
 			}

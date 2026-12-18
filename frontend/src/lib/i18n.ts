@@ -1223,7 +1223,7 @@ const de = {
   // und nicht der Vorgang, um den es geht.
   'tool.read_file': 'Datei lesen',
   'tool.list_dir': 'Ordner auflisten',
-  'tool.search_files': 'Im Projekt suchen',
+  'tool.search_files': 'Dateien durchsuchen',
   'tool.write_file': 'Datei schreiben',
   'tool.edit_file': 'Stelle ersetzen',
   'tool.run_command': 'Befehl ausführen',
@@ -1662,7 +1662,7 @@ const de = {
   'err.tools.workspaceGone':
     'Der Projektordner {{1}} lässt sich nicht öffnen — existiert er noch?',
   'err.tools.outsideWorkspace':
-    '{{1}} liegt außerhalb des Projektordners. Pfade müssen innerhalb des Projekts liegen.',
+    '{{1}} liegt außerhalb des Projektordners. Schreiben ist nur innerhalb des Projekts erlaubt.',
   'err.tools.fileUnreadable': '{{1}} ist nicht lesbar',
   'err.tools.searchFailed': 'Die Suche ließ sich nicht ausführen: {{1}}',
   'err.project.badFolder':
@@ -3043,7 +3043,7 @@ const en: Record<keyof typeof de, string> = {
   // the thing being done.
   'tool.read_file': 'Read file',
   'tool.list_dir': 'List folder',
-  'tool.search_files': 'Search the project',
+  'tool.search_files': 'Search files',
   'tool.write_file': 'Write file',
   'tool.edit_file': 'Replace text',
   'tool.run_command': 'Run command',
@@ -3468,7 +3468,7 @@ const en: Record<keyof typeof de, string> = {
   'err.tools.noWorkspace': 'this chat has no project folder, so there is nothing in it to read',
   'err.tools.workspaceGone': 'the project folder {{1}} cannot be opened — is it still there?',
   'err.tools.outsideWorkspace':
-    '{{1}} is outside the project folder. Paths have to be inside the project.',
+    '{{1}} is outside the project folder. Writes must stay inside the project.',
   'err.tools.fileUnreadable': '{{1}} cannot be read',
   'err.tools.searchFailed': 'The search could not be run: {{1}}',
   'err.project.badFolder': '{{1}} is not a folder a project can use.',
@@ -4748,7 +4748,7 @@ const zh: Record<keyof typeof de, string> = {
   // 项目工具。显示 read_file 的工具卡片给出的是代码里的名字，而不是实际动作。
   'tool.read_file': '读取文件',
   'tool.list_dir': '列出文件夹',
-  'tool.search_files': '在项目中搜索',
+  'tool.search_files': '搜索文件',
   'tool.write_file': '写入文件',
   'tool.edit_file': '替换文本',
   'tool.run_command': '运行命令',
@@ -5120,7 +5120,7 @@ const zh: Record<keyof typeof de, string> = {
   'err.tools.pathMissing': '缺少 path',
   'err.tools.noWorkspace': '该对话没有项目文件夹，因此没有可读取的内容。',
   'err.tools.workspaceGone': '无法打开项目文件夹 {{1}} —— 它还存在吗？',
-  'err.tools.outsideWorkspace': '{{1}} 位于项目文件夹之外。路径必须位于项目内部。',
+  'err.tools.outsideWorkspace': '{{1}} 位于项目文件夹之外。写入只能位于项目内部。',
   'err.tools.fileUnreadable': '无法读取 {{1}}',
   'err.tools.searchFailed': '无法执行搜索：{{1}}',
   'err.project.badFolder': '{{1}} 不是项目可以使用的文件夹。',
