@@ -222,12 +222,15 @@ because nfpm writes the header itself and no automatic dependency generator runs
 
 ## Arch / pacman
 
-`make pacman` packs `build/arch/kichat-<version>-1-<arch>.pkg.tar.zst` with the
-same nfpm, the same staged tree and the same `INSTALL_FILES` — one package for Arch,
-CachyOS and Manjaro, which share pacman and the two libraries this build links,
-`gtk3` and `webkit2gtk-4.1` (ABI 4.1, the tag `-tags webkit2_41` exists for).
-`pacman-pack` is the packing without the build, so the release job runs
-`make deb rpm-pack pacman-pack` and links the cgo binary once per architecture.
+`make pacman` packs `build/arch/kichat-<version>-1-x86_64.pkg.tar.zst` with the same
+nfpm, the same staged tree and the same `INSTALL_FILES` — one package for Arch and
+CachyOS, which ship pacman and the two libraries this build links, `gtk3` and
+`webkit2gtk-4.1` (ABI 4.1, the tag `-tags webkit2_41` exists for). `pacman-pack` is the
+packing without the build, so the amd64 release job runs `make deb rpm-pack
+pacman-pack` and links the cgo binary once.
+
+- **x86_64 only.** Arch and CachyOS ship no arm64 packages, so this is the one Linux
+  artifact with no arm64 twin; the arm64 job packs the `.deb` and the `.rpm` only.
 
 - **`PACMAN_VERSION` is not `VERSION`.** A Debian pre-release is `0.8.2~beta1`;
   Arch writes it without a separator, `0.8.2beta1`, because `~` is not legal in a
@@ -243,7 +246,6 @@ CachyOS and Manjaro, which share pacman and the two libraries this build links,
 - **Never verified on a machine with pacman.** The archive's `.PKGINFO`, its arch and
   its file list are read back with `tar --zstd`; a `pacman -U` on Arch or CachyOS is
   the check still missing.
-- The `aarch64` package is for Arch Linux ARM: CachyOS and Arch ship x86_64 only.
 
 ## What CI runs, and what ships
 

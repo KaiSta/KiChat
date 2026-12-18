@@ -1,17 +1,17 @@
 # The only workflow that publishes anything.
 #
 # ci.yml is the gate: it proves every platform compiles, links and type-checks, and
-# keeps nothing. This one turns a pushed tag into the nine downloads a user picks
-# between — a Debian package, an RPM and an Arch package, each for amd64 and arm64, a
-# Windows Setup.exe
-# for each of amd64 and arm64, and a universal macOS disk image — and attaches them to
+# keeps nothing. This one turns a pushed tag into the eight downloads a user picks
+# between — a Debian package and an RPM, each for amd64 and arm64, an Arch package for
+# amd64, a Windows Setup.exe for each of amd64 and arm64, and a universal macOS disk
+# image — and attaches them to
 # one GitHub Release. It runs the same Makefile targets the release procedure has always
 # run by hand, on the host each one needs: dpkg on Ubuntu for both arches, because the
 # Linux build is cgo against webkit2gtk and an arm64 link cannot be made on an x64 host;
 # makensis on Windows for both, because the Windows path is pure Go and arm64 needs no
-# second runner; hdiutil and the Apple toolchain on macOS. The RPM and the Arch package
-# are packed in the same two Linux jobs as the .deb, from the binary they just linked:
-# one cgo link per architecture, not three. A
+# second runner; hdiutil and the Apple toolchain on macOS. The RPM is packed in the same
+# two Linux jobs as the .deb, and the Arch package in the amd64 one, from the binary
+# they just linked: one cgo link per architecture, not three. A
 # workflow that spelled the packaging out itself would be a second copy of
 # Makefile recipes that can drift from the first, and drift is how a release
 # ships a binary that reports the wrong version.
@@ -286,11 +286,10 @@ jobs:
   # same apt line installs arm64 headers and `dpkg --print-architecture` names the
   # package arm64 — the recipe needed nothing but the Tailwind binding named by host
   # arch. This is the package a DGX Spark installs, which ships DGX OS (Ubuntu).
-  # The arm64 RPM and Arch package are packed here as well, from the same binary: nfpm
-  # is pure Go and needs neither a Fedora nor an Arch host, so the other two packages
-  # cost seconds rather than a link.
+  # The arm64 RPM is packed here as well, from the same binary: nfpm is pure Go and
+  # needs no Fedora host, so the second package costs seconds rather than a link.
   deb-arm64:
-    name: .deb, .rpm, Arch package (linux/arm64)
+    name: .deb and .rpm (linux/arm64)
     needs: verify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
@@ -315,13 +314,12 @@ jobs:
       # gcc, because cgo needs a C compiler for the webkit2gtk layer and these images
       # are Arm LLC's rather than GitHub's — the x64 image's gcc is not evidence about
       # this one, and its absence would fail as `cgo: C compiler "gcc" not found`.
-      # rpm and zstd are Ubuntu's readers for the other two packages this job makes, not
-      # build dependencies.
+      # rpm is Ubuntu's reader for the package this job makes, not a build dependency.
       - name: Install the GTK and WebKit headers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc rpm zstd
+            libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config gcc rpm
 
       - name: Install the Wails CLI
         run: |
@@ -387,27 +385,6 @@ jobs:
           rm -f "$listing"
           echo "$pkg ($(wc -c < "$pkg") bytes)"
 
-      # The same check as the amd64 job, on the arch this runner builds.
-      - name: Verify the Arch package
-        run: |
-          set -euo pipefail
-          version="${RELEASE_TAG//'~'/}"
-          pkg="build/arch/kichat-$version-1.aarch64.pkg.tar.zst"
-          test -f "$pkg" || { echo "no $pkg" >&2; exit 1; }
-          info="$(mktemp)"
-          tar --zstd -xOf "$pkg" .PKGINFO > "$info"
-          grep -qx "pkgver = $version-1" "$info" \
-            || { echo "$pkg does not say pkgver = $version-1" >&2; cat "$info" >&2; exit 1; }
-          grep -qx 'arch = aarch64' "$info" \
-            || { echo "$pkg is not aarch64" >&2; exit 1; }
-          rm -f "$info"
-          listing="$(mktemp)"
-          tar --zstd -tf "$pkg" > "$listing"
-          grep -qx 'usr/bin/kichat' "$listing" \
-            || { echo "$pkg carries no /usr/bin/kichat" >&2; exit 1; }
-          rm -f "$listing"
-          echo "$pkg ($(wc -c < "$pkg") bytes): pkgver $version-1"
-
       - uses: actions/upload-artifact@v7
         with:
           name: deb-arm64
@@ -418,12 +395,6 @@ jobs:
         with:
           name: rpm-arm64
           path: build/rpm/*.rpm
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: pacman-arm64
-          path: build/arch/*.pkg.tar.zst
           if-no-files-found: error
 
   # The Setup.exe is built with makensis, which is in no platform's default
@@ -634,7 +605,7 @@ jobs:
           path: build/dmg/*.dmg
           if-no-files-found: error
 
-  # One release, nine assets. It runs only after every build succeeded and verified its
+  # One release, eight assets. It runs only after every build succeeded and verified its
   # own artifact, so a partial release is not a state this can reach: a failed build
   # means no release page at all.
   publish:
@@ -688,7 +659,6 @@ jobs:
             "kichat-${RELEASE_TAG}-1.x86_64.rpm"
             "kichat-${RELEASE_TAG}-1.aarch64.rpm"
             "kichat-${pkgver}-1.x86_64.pkg.tar.zst"
-            "kichat-${pkgver}-1.aarch64.pkg.tar.zst"
             "kichat-amd64-installer.exe"
             "kichat-arm64-installer.exe"
             "kichat_${RELEASE_TAG}_universal.dmg"

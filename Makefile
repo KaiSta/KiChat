@@ -195,17 +195,14 @@ RPM_ARCH    ?= $(if $(filter amd64,$(HOSTARCH)),x86_64,$(if $(filter arm64,$(HOS
 RPM_RELEASE ?= 1
 RPM_STAGE   := build/rpm/root
 RPM_FILE    := build/rpm/$(APP)-$(VERSION)-$(RPM_RELEASE).$(RPM_ARCH).rpm
-# The Arch package (Arch, CachyOS, Manjaro) wants the same two arch spellings, so the
-# RPM's variable is reused rather than a second copy of the same three branches. Its
-# version is a different string: a Debian pre-release is `0.8.2~beta1`, Arch writes a
-# pre-release without a separator (`0.8.2beta1`), and `~` is not a legal pkgver —
-# nfpm's own file-name filter would drop it and leave the file and `.PKGINFO` naming
-# two different versions.
-PACMAN_ARCH    ?= $(RPM_ARCH)
-PACMAN_RELEASE ?= 1
+# The Arch package's version is not VERSION: a Debian pre-release is `0.8.2~beta1`,
+# Arch writes one without a separator (`0.8.2beta1`), and `~` is not legal in a pkgver
+# — nfpm's file-name filter would drop it while `.PKGINFO` kept it, and one package
+# would name two versions. pkgrel is 1 because the version is the tag, and the arch is
+# RPM_ARCH's spelling because Arch says x86_64 too.
 PACMAN_VERSION := $(subst ~,,$(VERSION))
 PACMAN_STAGE   := build/arch/root
-PACMAN_FILE    := build/arch/$(APP)-$(PACMAN_VERSION)-$(PACMAN_RELEASE).$(PACMAN_ARCH).pkg.tar.zst
+PACMAN_FILE    := build/arch/$(APP)-$(PACMAN_VERSION)-1.$(RPM_ARCH).pkg.tar.zst
 # nfpm needs no rpmbuild, no makepkg and no Fedora or Arch host: it writes the package
 # in pure Go, so the same runner that links the .deb can pack all three.
 NFPM ?= $(shell command -v nfpm 2>/dev/null || true)
@@ -734,29 +731,22 @@ rpm-pack: check-nfpm $(BIN)
 
 # --- the Arch package -------------------------------------------------------
 #
-# One package serves Arch, CachyOS and Manjaro: they share pacman and the two
-# libraries this build links, `gtk3` and `webkit2gtk-4.1` — the 4.1 ABI, which is the
-# one `-tags webkit2_41` links. nfpm writes `.PKGINFO` and `.MTREE` itself, so there is
-# no makepkg, no PKGBUILD and no Arch host in the release job.
-#
-# No maintainer script: pacman's own hooks refresh the icon cache and the desktop
-# database for a package that installs into those directories, which is what a Debian
-# postinst would do here.
-#
-# The payload is the same INSTALL_FILES the other two use, plus PACKAGE_DOCS; the
-# archive's name is the one the Makefile sets with --target, not the one nfpm would
-# derive, so the file a release publishes is the file this target names.
+# One package serves Arch and CachyOS: both ship pacman and the two libraries this
+# build links, `gtk3` and `webkit2gtk-4.1` (the 4.1 ABI `-tags webkit2_41` links), and
+# both are x86_64 only. nfpm writes `.PKGINFO` and `.MTREE` itself, so there is no
+# makepkg, no PKGBUILD and no Arch host in the release job, and no maintainer script:
+# pacman's own hooks refresh the icon cache and the desktop database.
 pacman: check-nfpm build pacman-pack
 
 pacman-pack: check-nfpm $(BIN)
 	rm -rf $(PACMAN_STAGE)
 	$(call INSTALL_FILES,$(CURDIR)/$(PACMAN_STAGE))
 	@$(call PACKAGE_DOCS,$(CURDIR)/$(PACMAN_STAGE))
-	NFPM_ARCH=$(HOSTARCH) PACMAN_VERSION=$(PACMAN_VERSION) PACMAN_RELEASE=$(PACMAN_RELEASE) \
+	NFPM_ARCH=$(HOSTARCH) PACMAN_VERSION=$(PACMAN_VERSION) \
 		$(NFPM) package --config packaging/arch/nfpm.yaml --packager archlinux --target $(PACMAN_FILE)
 	@test -s $(PACMAN_FILE) || { echo "nfpm wrote no $(PACMAN_FILE)" >&2; exit 1; }
 	@file $(PACMAN_FILE)
-	@echo "built $(PACMAN_FILE) ($(PACMAN_ARCH)) — install with: sudo pacman -U ./$(PACMAN_FILE)"
+	@echo "built $(PACMAN_FILE) — install with: sudo pacman -U ./$(PACMAN_FILE)"
 
 # Two lintian runs on purpose. The first is raw and only reports: a self-built
 # package is allowed to carry findings a Debian upload is not, so it does not
