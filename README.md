@@ -26,16 +26,16 @@ machine unless you picked a hosted model or asked for a web search.
 
 ## Download
 
-CI builds each release from its tag. It attaches nine files to a
-[GitHub Release](https://github.com/KaiSta/KiChat/releases): a `.deb`, an `.rpm` and an Arch
-package (`.pkg.tar.zst`, each for `amd64` and `arm64`), a Windows `Setup.exe` for `amd64` and
+CI builds each release from its tag. It attaches eight files to a
+[GitHub Release](https://github.com/KaiSta/KiChat/releases): a `.deb` and an `.rpm` (each for
+`amd64` and `arm64`), an Arch package for `amd64`, a Windows `Setup.exe` for `amd64` and
 `arm64`, and a universal macOS `.dmg`.
 
 | Platform | File | Install |
 | --- | --- | --- |
 | Debian, Ubuntu, Mint | `kichat_<version>_amd64.deb` (or `_arm64`) | `sudo apt install ./kichat_<version>_amd64.deb`. apt resolves webkit2gtk |
 | Fedora 40 or later | `kichat-<version>-1.x86_64.rpm` (or `.aarch64`) | `sudo dnf install ./kichat-<version>-1.x86_64.rpm`. dnf resolves webkit2gtk4.1, which Fedora 40 and later ships |
-| Arch Linux, CachyOS | `kichat-<version>-1-x86_64.pkg.tar.zst` (or `.aarch64`, for Arch Linux ARM) | `sudo pacman -U ./kichat-<version>-1-x86_64.pkg.tar.zst`. pacman installs gtk3 and webkit2gtk-4.1 first if they are missing |
+| Arch Linux, CachyOS | `kichat-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./kichat-<version>-1-x86_64.pkg.tar.zst`. pacman installs gtk3 and webkit2gtk-4.1 first if they are missing |
 | Windows 10/11 | `kichat-amd64-installer.exe` (or `kichat-arm64-installer.exe`) | run it. WebView2 is already there on Windows 11, and on 10 from 21H2 |
 | macOS | `kichat_<version>_universal.dmg` | drag it to Applications, then clear quarantine once. It is ad-hoc signed, not notarized |
 

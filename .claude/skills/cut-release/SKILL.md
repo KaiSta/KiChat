@@ -162,8 +162,8 @@ Only for a version that really was released, and never an invented note.
   user-facing bullet list that the release page will show.
 - The annotated tag sits on that commit (`git describe --tags --exact-match HEAD`).
 - Nothing was pushed; the tag is local until the user asks.
-- Once it is pushed: the release page carries exactly nine assets — a `.deb`, an
-  `.rpm` and an Arch package for amd64 and for arm64, the two Setup.exe files (one per
-  architecture) and the universal `.dmg` — and each one reports the tag's version in
-  the form its platform shows it (`.deb` Version, RPM Version, `.PKGINFO` pkgver,
-  installer ProductVersion, bundle CFBundleShortVersionString).
+- Once it is pushed: the release page carries exactly eight assets — a `.deb` and an
+  `.rpm` for amd64 and for arm64, an Arch package for amd64, the two Setup.exe files
+  (one per architecture) and the universal `.dmg` — and each one reports the tag's
+  version in the form its platform shows it (`.deb` Version, RPM Version, `.PKGINFO`
+  pkgver, installer ProductVersion, bundle CFBundleShortVersionString).

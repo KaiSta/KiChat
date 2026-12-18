@@ -1,32 +1,28 @@
-# The Arch Linux package — Arch, CachyOS and Manjaro — packed by nfpm from the tree
+# The Arch Linux package (Arch and CachyOS), packed by nfpm from the tree
 # `make pacman-pack` stages with the same INSTALL_FILES the .deb and .rpm install, so
-# the three cannot carry different files.
+# the three cannot carry different files. nfpm writes it in pure Go: no makepkg, no
+# PKGBUILD and no Arch host to build on.
 #
-# nfpm writes it in pure Go: no makepkg, no Arch host to build on, and no PKGBUILD to
-# keep in step with VERSION. ${PACMAN_VERSION}, ${PACMAN_RELEASE} and ${NFPM_ARCH} come
-# from the environment and are set by the Makefile. arch stays in Go spelling (amd64,
-# arm64) because nfpm translates it into the `pkgname-pkgver-pkgrel-arch.pkg.tar.zst`
-# name pacman expects; the file the Makefile names carries the translation.
-#
-# PACMAN_VERSION is not VERSION: a Debian pre-release is `0.8.2~beta1`, Arch writes
-# one without a separator (`0.8.2beta1`), and a `~` in a pkgver is not legal.
+# ${PACMAN_VERSION} and ${NFPM_ARCH} come from the Makefile: the version is Arch's
+# spelling of VERSION (a pre-release loses its `~`), the release is fixed at 1 because
+# the version is the tag, and arch stays in Go spelling because nfpm translates it.
 name: kichat
 arch: ${NFPM_ARCH}
 version: ${PACMAN_VERSION}
-release: ${PACMAN_RELEASE}
+release: 1
 homepage: https://github.com/KaiSta/KiChat
 license: Apache-2.0
 
-# Arch has no maintainer field of its own; `.PKGINFO` wants the person who packed it,
-# and nfpm otherwise writes "Unknown Packager".
+# `.PKGINFO` wants the person who packed it, and nfpm otherwise writes "Unknown
+# Packager". Arch has no separate maintainer field.
 archlinux:
   packager: Kai Stadtmueller <kai.stadtmueller@live.de>
 
 # One line, because `.PKGINFO`'s pkgdesc is one line: nfpm joins a multi-line
-# description into one sentence, and pacman then shows all of it in `pacman -Qi`.
+# description into one sentence, and `pacman -Qi` then shows all of it.
 description: Local-first LLM research chat
 
-# The two libraries this binary names in its own DT_NEEDED, in pacman's spelling.
+# The two libraries the binary names in its own DT_NEEDED, in pacman's spelling.
 # webkit2gtk-4.1 is the ABI `-tags webkit2_41` links; pacman pulls the rest of the
 # stack (glib, soup3, javascriptcoregtk-4.1, gdk-pixbuf) in with these two.
 depends:
