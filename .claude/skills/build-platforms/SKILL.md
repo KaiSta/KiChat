@@ -17,7 +17,7 @@ tools from `PATH` with fallbacks.
 | `make dmg` | `build/dmg/kichat_<version>_<arch>.dmg` |
 | `make deb` | `build/deb/kichat_<version>_<arch>.deb` |
 | `make rpm` | `build/rpm/kichat-<version>-1.<arch>.rpm` (Fedora 40+, needs nfpm) |
-| `make pacman` | `build/arch/kichat-<version>-1-<arch>.pkg.tar.zst` (Arch, CachyOS; needs nfpm) |
+| `make pacman` | `build/arch/kichat-<version>-1.x86_64.pkg.tar.zst` (Arch, CachyOS; needs nfpm) |
 | `make install` / `make uninstall` | into `$(PREFIX)` (default `/usr`), Linux only |
 | `make vet-arm64` | compiles the linux/arm64 and windows/arm64 halves on any host |
 
@@ -222,7 +222,7 @@ because nfpm writes the header itself and no automatic dependency generator runs
 
 ## Arch / pacman
 
-`make pacman` packs `build/arch/kichat-<version>-1-x86_64.pkg.tar.zst` with the same
+`make pacman` packs `build/arch/kichat-<version>-1.x86_64.pkg.tar.zst` with the same
 nfpm, the same staged tree and the same `INSTALL_FILES` — one package for Arch and
 CachyOS, which ship pacman and the two libraries this build links, `gtk3` and
 `webkit2gtk-4.1` (ABI 4.1, the tag `-tags webkit2_41` exists for). `pacman-pack` is the
@@ -259,7 +259,7 @@ job.
 No job uploads an artifact. **A pushed tag is what ships**:
 [`release.yml`](../../../.github/workflows/release.yml) runs `make deb` and
 `make rpm-pack` in one job per Linux arch, `make nsis` and `make dmg` for the tag,
-checks each artifact reports its version, and attaches the nine files to a GitHub
+checks each artifact reports its version, and attaches the eight files to a GitHub
 Release whose notes are the tag's annotation — [`cut-release`](../cut-release/SKILL.md)
 has the consequences, including that a plain `git push` carries local annotated tags.
 

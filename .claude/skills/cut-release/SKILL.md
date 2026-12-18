@@ -113,7 +113,7 @@ triggers on a tag whose name starts with a digit, and it does four things.
    `ProductVersion` resource, and `CFBundleShortVersionString` read out of the
    bundle *inside* the mounted image. A missing or mismatched file fails the run.
 4. **Publish** `kichat_<version>_<arch>.deb`, `kichat-<version>-1.<arch>.rpm`,
-   `kichat-<version>-1-<arch>.pkg.tar.zst`, `kichat-<arch>-installer.exe` and
+   `kichat-<version>-1.x86_64.pkg.tar.zst`, `kichat-<arch>-installer.exe` and
    `kichat_<version>_universal.dmg` on a GitHub Release titled `KiChat <version>`,
    whose notes are the tag's annotation — the same text as the bump commit's body,
    so the page and the tag cannot disagree.
