@@ -332,10 +332,10 @@ jobs:
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # One build, three packages: `make deb` links the cgo binary, and the two packers
-      # pack that same binary instead of linking it again.
-      - name: make deb, rpm and pacman
-        run: make deb rpm-pack pacman-pack
+      # One build, two packages: `make deb` links the cgo binary, and the RPM packer
+      # packs that same binary instead of linking it again.
+      - name: make deb and rpm
+        run: make deb rpm-pack
 
       - name: Verify the package
         run: |

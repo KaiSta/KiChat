@@ -35,7 +35,7 @@ CI builds each release from its tag. It attaches eight files to a
 | --- | --- | --- |
 | Debian, Ubuntu, Mint | `kichat_<version>_amd64.deb` (or `_arm64`) | `sudo apt install ./kichat_<version>_amd64.deb`. apt resolves webkit2gtk |
 | Fedora 40 or later | `kichat-<version>-1.x86_64.rpm` (or `.aarch64`) | `sudo dnf install ./kichat-<version>-1.x86_64.rpm`. dnf resolves webkit2gtk4.1, which Fedora 40 and later ships |
-| Arch Linux, CachyOS | `kichat-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./kichat-<version>-1-x86_64.pkg.tar.zst`. pacman installs gtk3 and webkit2gtk-4.1 first if they are missing |
+| Arch Linux, CachyOS | `kichat-<version>-1.x86_64.pkg.tar.zst` | `sudo pacman -U ./kichat-<version>-1.x86_64.pkg.tar.zst`. pacman installs gtk3 and webkit2gtk-4.1 first if they are missing |
 | Windows 10/11 | `kichat-amd64-installer.exe` (or `kichat-arm64-installer.exe`) | run it. WebView2 is already there on Windows 11, and on 10 from 21H2 |
 | macOS | `kichat_<version>_universal.dmg` | drag it to Applications, then clear quarantine once. It is ad-hoc signed, not notarized |
 
