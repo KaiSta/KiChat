@@ -1750,9 +1750,9 @@ const de = {
   'hub.projector': 'Projektor',
   'hub.projectorHint': 'Wird neben ein Modell geladen, nicht als eigenes.',
   'hub.install': 'Installieren',
-  'hub.installedHeading': 'Installiert',
+  'hub.installedHeading': 'Installierte Modelle',
   'hub.installedTotal': '{{count}} Modelle · {{size}}',
-  'hub.installedEmpty': 'Der Ordner des Stores enthält noch kein Modell.',
+  'hub.installedEmpty': 'Noch keine Modelle im Ordner des Stores. Installiere eines im Tab „Text“.',
   'hub.installedBadge': 'Installiert',
   'hub.uninstall': 'Deinstallieren',
   'hub.uninstallConfirm': '{{size}} löschen?',
@@ -1812,6 +1812,8 @@ const de = {
 
   'hub.tabModels': 'Text',
   'hub.tabPictures': 'Bilder',
+  'hub.tabInstalled': 'Installiert',
+  'hub.installedSubtitle': 'Modelle im Ordner des Stores verwalten.',
   'hub.picturesSubtitle':
     'Ein Bildmodell einrichten: die Dateien laden und als Zeichen-Konfiguration übernehmen.',
   'hub.picturesHeading': 'Bildmodelle',
@@ -3553,9 +3555,9 @@ const en: Record<keyof typeof de, string> = {
   'hub.projector': 'Projector',
   'hub.projectorHint': 'Loaded beside a model, not as one.',
   'hub.install': 'Install',
-  'hub.installedHeading': 'Installed',
+  'hub.installedHeading': 'Installed models',
   'hub.installedTotal': '{{count}} models · {{size}}',
-  'hub.installedEmpty': 'The store’s folder holds no model yet.',
+  'hub.installedEmpty': 'No models in the store’s folder yet. Install one from the Text tab.',
   'hub.installedBadge': 'Installed',
   'hub.uninstall': 'Uninstall',
   'hub.uninstallConfirm': 'Delete {{size}}?',
@@ -3613,6 +3615,8 @@ const en: Record<keyof typeof de, string> = {
 
   'hub.tabModels': 'Text',
   'hub.tabPictures': 'Pictures',
+  'hub.tabInstalled': 'Installed',
+  'hub.installedSubtitle': 'Manage the models in the store’s folder.',
   'hub.picturesSubtitle':
     'Set up picture generation: download a model set and make it the draw configuration.',
   'hub.picturesHeading': 'Picture models',
@@ -5194,9 +5198,9 @@ const zh: Record<keyof typeof de, string> = {
   'hub.projector': '投影器',
   'hub.projectorHint': '与模型一同加载，而不是作为模型。',
   'hub.install': '安装',
-  'hub.installedHeading': '已安装',
+  'hub.installedHeading': '已安装的模型',
   'hub.installedTotal': '{{count}} 个模型 · {{size}}',
-  'hub.installedEmpty': '商店文件夹中还没有模型。',
+  'hub.installedEmpty': '商店文件夹中还没有模型。请在“文本”标签中安装一个。',
   'hub.installedBadge': '已安装',
   'hub.uninstall': '卸载',
   'hub.uninstallConfirm': '删除 {{size}}？',
@@ -5254,6 +5258,8 @@ const zh: Record<keyof typeof de, string> = {
 
   'hub.tabModels': '文本',
   'hub.tabPictures': '图像',
+  'hub.tabInstalled': '已安装',
+  'hub.installedSubtitle': '管理商店文件夹中的模型。',
   'hub.picturesSubtitle': '设置图像生成：下载模型文件并设为绘图配置。',
   'hub.picturesHeading': '图像模型',
   'hub.picturesHint':
