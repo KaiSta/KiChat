@@ -1804,6 +1804,8 @@ const de = {
   'hub.why.speed': 'Derselbe Speicher für Tempo: 3,6B aktiv',
   'hub.why.allround': 'Der beste Allrounder: dicht, Bilder, 262k, Apache 2.0',
   'hub.why.inkling': 'Ein 26B-Mix, 3,4B aktiv: Bilder und 1M Kontext',
+  'hub.why.glimmer': 'Metas 30B-Agent: 1M Kontext, Bilder und Video, Apache 2.0',
+  'hub.why.glimmerText': 'Metas 30B-Coding-Agent, nur Text: 1M Kontext, Apache 2.0',
   'hub.why.memory': 'Speicher in Quantisierung und Kontext statt in Größe',
 
   // --- the picture shelf (documentation/STORE.md §7.5) ----------------------
@@ -3605,6 +3607,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.speed': 'the same memory spent on speed: 3.6B active',
   'hub.why.allround': 'the best all-round answer: dense, vision, 262k, Apache 2.0',
   'hub.why.inkling': 'a 26B mixture, 3.4B active: vision and a 1M window',
+  'hub.why.glimmer': 'Meta’s 30B agent: 1M context, images and video, Apache 2.0',
+  'hub.why.glimmerText': 'Meta’s 30B coding agent, text only: 1M context, Apache 2.0',
   'hub.why.memory': 'memory into quantisation and context rather than size',
 
   'hub.tabModels': 'Text',
@@ -5244,6 +5248,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.speed': '同样的显存换速度：激活 3.6B',
   'hub.why.allround': '最全面的选择：稠密、读图、262k、Apache 2.0',
   'hub.why.inkling': '26B 混合专家，激活 3.4B：读图与 1M 上下文',
+  'hub.why.glimmer': 'Meta 的 30B 智能体模型：1M 上下文，支持读图和视频，Apache 2.0',
+  'hub.why.glimmerText': 'Meta 的 30B 编程智能体（纯文本）：1M 上下文，Apache 2.0',
   'hub.why.memory': '把显存用在量化和上下文上，而不是更大的模型',
 
   'hub.tabModels': '文本',

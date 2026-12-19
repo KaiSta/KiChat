@@ -503,8 +503,8 @@ func TestHubRecommendationsWithoutAMeasurementAsksForARuntime(t *testing.T) {
 
 // TestHubRecommendationsSplitsTheMixtureTier: a mixture larger than the card is its own
 // group, placed as experts in system RAM — not as a dense model that does not fit.
-// mixtureApp is the app the three mixture-grouping tests resolve against: one tree server
-// holding the rows of the 12, 16 and 24 GiB tiers, so each test states a card size and a
+// mixtureApp is the app the mixture-grouping and Muse tests resolve against: one tree server
+// holding the rows of the 12, 16, 20 and 24 GiB tiers, so each test states a card size and a
 // conclusion instead of a fixture.
 func mixtureApp(t *testing.T) *App {
 	t.Helper()
@@ -531,6 +531,14 @@ func mixtureApp(t *testing.T) *App {
 			hubTree("Qwen3.8-27B-UD-Q4_K_M.gguf", 16_560_000_000) + `,` +
 			hubTree("Qwen3.8-27B-Q8_0.gguf", 29_050_000_000) + `,` +
 			hubTree("mmproj-Qwen3.8-27B-BF16.gguf", 930_000_000) + `]`,
+		"meta-models/Muse-Glimmer-1.5-30B-GGUF": `[` +
+			hubTree("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", 15_686_273_440) + `,` +
+			hubTree("dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", 1_883_980_192) + `,` +
+			hubTree("mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", 1_664_293_760) + `]`,
+		"unsloth/Muse-Glimmer-1.5-30B-GGUF": `[` +
+			hubTree("Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf", 15_686_273_120) + `,` +
+			hubTree("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 1_883_987_232) + `,` +
+			hubTree("mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 1_664_293_824) + `]`,
 	})
 	t.Cleanup(srv.Close)
 	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
@@ -643,6 +651,41 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 	}
 }
 
+// TestHubRecommendationsShowsMuseGlimmerTextOnlyAtTwenty: a 20 GiB card gets the
+// text-only Unsloth row and not the 24 GiB official row, with no projector downloaded or
+// counted against the card.
+func TestHubRecommendationsShowsMuseGlimmerTextOnlyAtTwenty(t *testing.T) {
+	a := mixtureApp(t)
+	shelf, err := a.HubRecommendations(20*hub.GiB, 20*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations: %v", err)
+	}
+	if !shelf.Measured || shelf.MinVRAM != 20 {
+		t.Fatalf("shelf = %+v, want the measured 20 GiB tier", shelf)
+	}
+	muse := shelfPick(t, shelf, "muse-glimmer-1.5-30b-20")
+	if muse.Path != "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf" {
+		t.Errorf("Muse path = %q, want Unsloth's text model", muse.Path)
+	}
+	if muse.ProjectorPath != "" || muse.ProjectorName != "" || muse.ProjectorSize != 0 {
+		t.Errorf("Muse pick = %s, want no projector", hubJSON(t, muse))
+	}
+	if muse.Needs == nil || len(muse.Needs) != 0 {
+		t.Errorf("Muse needs = %#v, want an empty list", muse.Needs)
+	}
+	if muse.Placement != "fits" || muse.Size != 15_686_273_120 || muse.OnCardBytes != 15_686_273_120 || muse.InRamBytes != 0 {
+		t.Errorf("Muse placement = %s, want the text model fitting the card with no projector", hubJSON(t, muse))
+	}
+	if muse.Why != "hub.why.glimmerText" {
+		t.Errorf("Muse why = %q, want hub.why.glimmerText", muse.Why)
+	}
+	for _, row := range shelf.Groups[0].Rows {
+		if row.ID == "muse-glimmer-1.5-30b" {
+			t.Error("the 24 GiB official Muse row appeared on the 20 GiB shelf")
+		}
+	}
+}
+
 // TestHubRecommendationsDropsACarriedMixtureOnceItFits: the mixture group is a heading
 // about system RAM, so a row the card holds *with* its context window is dropped rather
 // than carried up as an overflow. A card that holds it only by leaving no room for the
@@ -663,8 +706,18 @@ func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	for _, row := range shelf.Groups[0].Rows {
 		ids = append(ids, row.ID)
 	}
-	if got, want := strings.Join(ids, ","), "qwen38-27b,inkling-2-mini"; got != want {
-		t.Fatalf("dense rows = %q, want the tier's own two picks", got)
+	if got, want := strings.Join(ids, ","), "qwen38-27b,inkling-2-mini,muse-glimmer-1.5-30b"; got != want {
+		t.Fatalf("dense rows = %q, want the tier's own three picks (want %q)", got, want)
+	}
+	muse := shelfPick(t, shelf, "muse-glimmer-1.5-30b")
+	if muse.Path != "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" || muse.ProjectorPath != "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" {
+		t.Errorf("Muse pick = %s, want Meta's model and projector, not the drafter", hubJSON(t, muse))
+	}
+	if muse.Placement != "fits" || muse.Size != 15_686_273_440 || muse.OnCardBytes != 15_686_273_440+1_664_293_760 {
+		t.Errorf("Muse placement = %s, want fits with model and projector on the card", hubJSON(t, muse))
+	}
+	if muse.Why != "hub.why.glimmer" {
+		t.Errorf("Muse why = %q, want hub.why.glimmer", muse.Why)
 	}
 	mo := shelfPick(t, shelf, "qwen36-35b-a3b")
 	if want := int64(23_030_000_000) - (24*hub.GiB - hub.VRAMMargin - hub.KVReserve); mo.Placement != "experts-ram" || mo.InRamBytes != want {
