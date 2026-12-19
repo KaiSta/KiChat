@@ -3859,6 +3859,13 @@ Available tools: {{tool_list}}`,
   const hubInstalledAt = (repo, path) =>
     hubInstalledRows.some((m) => m.path === `${hubDir}/${repo}/${path}`)
 
+  // Models already in LM Studio's configured folder, for the Migrate tab: the same
+  // filenames the folder fixture holds, with the source folder and kind the bridge reports.
+  let hubLMStudioRows = [
+    { path: '/mnt/models/lmstudio/lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf', name: 'Ministral-3-3B-Instruct-2512-Q4_K_M.gguf', model: 'lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF', folder: '/mnt/models/lmstudio', kind: 'lmstudio-configured', size: 2146498240 },
+    { path: '/mnt/models/lmstudio/unsloth/Qwen3.6-35B-A3B-GGUF/Qwen3.6-35B-A3B-Q4_K_M.gguf', name: 'Qwen3.6-35B-A3B-Q4_K_M.gguf', model: 'unsloth/Qwen3.6-35B-A3B-GGUF', folder: '/mnt/models/lmstudio', kind: 'lmstudio-configured', size: 20395000000 },
+  ]
+
   /* The picture shelf (documentation/STORE.md §7.5). A row is a set: the diffusion model,
    * its VAE and its text encoder, from two or three repositories. `?pictures=installed`
    * starts them installed, which is the state that draws Use for drawing and Uninstall;
@@ -5383,6 +5390,24 @@ Available tools: {{tool_list}}`,
       if (!gone) return Promise.reject(new Error(`err.hub.notInstalled: ${path}`))
       hubInstalledRows = hubInstalledRows.filter((m) => m.path !== path)
       return Promise.resolve(gone.size)
+    },
+    HubLMStudioModels: () => Promise.resolve(hubLMStudioRows.map((m) => ({ ...m }))),
+    HubMigrateLMStudioModel: (path) => {
+      const row = hubLMStudioRows.find((m) => m.path === path)
+      if (!row) return Promise.reject(new Error(`i18n:{"code":"hub.notLMStudioModel","args":["${path}"]}`))
+      const target = `${hubDir}/${row.model}/${row.name}`
+      if (hubInstalledRows.some((m) => m.path === target)) {
+        return Promise.reject(new Error(`i18n:{"code":"hub.migrateExists","args":["${path}"]}`))
+      }
+      hubLMStudioRows = hubLMStudioRows.filter((m) => m.path !== path)
+      hubInstalledRows.push({ path: target, name: row.name, model: row.model, size: row.size })
+      return Promise.resolve(row.size)
+    },
+    HubDeleteLMStudioModel: (path) => {
+      const row = hubLMStudioRows.find((m) => m.path === path)
+      if (!row) return Promise.reject(new Error(`i18n:{"code":"hub.notLMStudioModel","args":["${path}"]}`))
+      hubLMStudioRows = hubLMStudioRows.filter((m) => m.path !== path)
+      return Promise.resolve(row.size)
     },
     StartHubDownload: (spec) => {
       const id = `${spec.repo}:${spec.path}`

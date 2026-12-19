@@ -80,11 +80,24 @@ and each surface polls `GetHubStatus` while it is mounted (`useHubQueue` in
 overlay is therefore free, and closing an overlay cancels nothing — measured by starting a
 download in the overlay and watching it advance in the view afterwards.
 
-The store has three tabs: **Text**, **Pictures** and **Installed**. The Installed tab lists
-the models already in the store's folder: one row per model with its size and quant, and
-an **Uninstall** that asks once (naming the bytes it would delete) before it deletes. A
-shelf row or repository file whose bytes are already there says **Installed** in place of
-Install, because a second download of the same file is not an offer anyone wants (§6.4).
+The store has four tabs: **Text**, **Pictures**, **Installed** and **Migrate**. The
+Installed tab lists the models already in the store's folder: one row per model with its
+size and quant, and an **Uninstall** that asks once (naming the bytes it would delete)
+before it deletes. A shelf row or repository file whose bytes are already there says
+**Installed** in place of Install, because a second download of the same file is not an
+offer anyone wants (§6.4).
+
+The Migrate tab lists the models already in LM Studio's folders — the configured folder
+first, then `~/.lmstudio/models` and the legacy `~/.cache/lm-studio/models`; LM Studio's
+bundled-models folder is never offered. Each row has **Migrate**, which moves the complete
+set (split shards and matching projector included) into the store's models folder with the
+same `<org>/<repo>/` layout, so it is directly usable without a new download, and **Delete**,
+which asks once and removes the LM Studio copy. Migrate never overwrites a file already in
+the store; a collision is refused and shown as an error. A projector shared by two LM
+Studio quants is copied for the first migration and reused for the second, so the remaining
+quant stays usable until it moves too. A shared projector also stays on delete while another
+LM Studio quant still needs it. A folder that happens to be the store's own folder is not
+listed, so KiChat's models are never offered to migrate into themselves.
 
 Escape closes the overlay and, in the view, returns to the chat — the same handling the
 settings view already has.

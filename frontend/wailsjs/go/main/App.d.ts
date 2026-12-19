@@ -108,7 +108,13 @@ export function GetUpscalerInstall():Promise<main.UpscalerInstall>;
 
 export function GetUpscalerStatus():Promise<tools.UpscalerStatus>;
 
+export function HubDeleteLMStudioModel(arg1:string):Promise<number>;
+
 export function HubInstalled():Promise<Array<main.HubInstalledModel>>;
+
+export function HubLMStudioModels():Promise<Array<main.HubLMStudioModel>>;
+
+export function HubMigrateLMStudioModel(arg1:string):Promise<number>;
 
 export function HubPictureSets(arg1:number):Promise<Array<main.HubPictureSet>>;
 
