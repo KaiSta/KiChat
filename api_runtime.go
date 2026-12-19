@@ -641,6 +641,13 @@ type ManagedModelProbe struct {
 	// SuggestedMTPConfidence is the starting `--spec-draft-p-min`, and 0 for a file
 	// without MTP heads or for a start that should use no floor at all.
 	SuggestedMTPConfidence float64 `json:"suggestedMtpConfidence"`
+	// DraftPath is the matching DFlash drafter beside the model, empty when there is
+	// none. It is separate from the model file because llama.cpp loads it with
+	// `--model-draft` rather than `-m`.
+	DraftPath string `json:"draftPath,omitempty"`
+	// SuggestedDFlashTokens is the starting DFlash `--spec-draft-n-max`, 0 when no
+	// drafter sits beside the model.
+	SuggestedDFlashTokens int `json:"suggestedDflashTokens"`
 }
 
 // InspectManagedModel reads one GGUF's header for the fields above.
@@ -664,11 +671,18 @@ func (a *App) InspectManagedModel(path string, modelBytes, freeBytes int64) (Man
 		modelBytes = modelFileSize(path)
 	}
 	traits := managedModelTraits(info)
+	draftPath := rt.MatchDrafter(path)
+	suggestedDFlash := 0
+	if draftPath != "" {
+		suggestedDFlash = rt.SuggestedDFlashDraftTokens
+	}
 	return ManagedModelProbe{
 		Traits:                 traits,
 		SuggestedLayers:        rt.SuggestForModel(info, modelBytes, freeBytes),
 		SuggestedMTPTokens:     rt.SuggestMTPDraftTokens(info),
 		SuggestedMTPConfidence: rt.SuggestMTPConfidence(info),
+		DraftPath:              draftPath,
+		SuggestedDFlashTokens:  suggestedDFlash,
 	}, nil
 }
 

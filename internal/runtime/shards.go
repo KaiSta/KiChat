@@ -49,8 +49,8 @@ func SplitShard(name string) (prefix string, index, count int, ok bool) {
 }
 
 // ModelFiles lists every file one installed model occupies: the shards of a split set —
-// beside the first shard, or in the engram folder's copy of that folder — and the projector
-// that sits beside it.
+// beside the first shard, or in the engram folder's copy of that folder — the projector
+// and the DFlash drafter that sit beside it.
 //
 // It is what an uninstall deletes, so a set installed across two roots leaves nothing behind,
 // and a folder holding two quants of one model loses only the one that was asked for. The
@@ -69,19 +69,21 @@ func ModelFiles(path, modelsRoot, engramDir string) []string {
 			}
 		}
 	}
-	// A projector belongs to the model it was installed with: the store puts one beside the
-	// model file, and for a quant in its own folder (`UD-Q4_K_M/`) at the repository root
-	// above it. An uninstall that left one behind would keep a gigabyte for a model that is
-	// gone.
-	projector := MatchProjector(path)
-	if projector == "" && modelsRoot != "" {
-		repoRoot := filepath.Dir(filepath.Dir(path))
-		if strings.HasPrefix(repoRoot, filepath.Clean(modelsRoot)+string(filepath.Separator)) {
-			projector = matchProjectorIn(repoRoot, path)
+	// A projector or DFlash drafter belongs to the model it was installed with: the
+	// store puts one beside the model file, and for a quant in its own folder
+	// (`UD-Q4_K_M/`) at the repository root above it. An uninstall that left one behind
+	// would keep a gigabyte for a model that is gone.
+	for _, kind := range []func(string) bool{IsProjector, IsDrafter} {
+		found := matchCompanionIn(filepath.Dir(path), path, kind)
+		if found == "" && modelsRoot != "" {
+			repoRoot := filepath.Dir(filepath.Dir(path))
+			if strings.HasPrefix(repoRoot, filepath.Clean(modelsRoot)+string(filepath.Separator)) {
+				found = matchCompanionIn(repoRoot, path, kind)
+			}
 		}
-	}
-	if projector != "" {
-		files = append(files, projector)
+		if found != "" {
+			files = append(files, found)
+		}
 	}
 	return files
 }

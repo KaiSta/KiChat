@@ -6,13 +6,14 @@ import (
 	"strings"
 )
 
-// CardBytes is what a start asks the device for before the KV cache: the model's weights
-// and its projector, less the engram table when the start pins that to the CPU.
+// CardBytes is what a start asks the device for before the KV cache: the model's weights,
+// its projector and its DFlash drafter, less the engram table when the start pins that to
+// the CPU.
 //
 // A single file counts as itself; a split set counts every shard, wherever the engram folder
 // put it. An incomplete set answers 0: a number that is not known must not become a figure a
 // start is refused on.
-func CardBytes(modelPath, mmproj, modelsRoot, engramDir string, tableOnCPU bool) int64 {
+func CardBytes(modelPath, mmproj, draft, modelsRoot, engramDir string, tableOnCPU bool) int64 {
 	path := strings.TrimSpace(modelPath)
 	if path == "" {
 		return 0
@@ -38,9 +39,11 @@ func CardBytes(modelPath, mmproj, modelsRoot, engramDir string, tableOnCPU bool)
 		}
 		total = info.Size()
 	}
-	if p := strings.TrimSpace(mmproj); p != "" {
-		if info, err := os.Stat(p); err == nil {
-			total += info.Size()
+	for _, extra := range []string{mmproj, draft} {
+		if p := strings.TrimSpace(extra); p != "" {
+			if info, err := os.Stat(p); err == nil {
+				total += info.Size()
+			}
 		}
 	}
 	return total

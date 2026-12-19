@@ -523,6 +523,19 @@ override would make llama.cpp reinterpret trunk layers.
 One caveat belongs with the flags: MTP is documented for a single slot, so a `--parallel` above 1
 typed into the further arguments is outside what llama.cpp measures for it.
 
+**A DFlash drafter is the separate-file version of the same idea.** Muse Glimmer 1.5 ships a
+1.88 GB `dflash-…gguf` beside its model; llama.cpp turns it on with `--model-draft <file>`,
+`--spec-type draft-dflash` and `--spec-draft-n-max 15` (`documentation/STORE.md` §7 installs
+the matching one with either Muse row). 15 is what Meta's guide and the published runs use,
+and it is the drafter's trained block size (16) less one: llama.cpp clamps a larger request
+to that block. The start pairs the file by the same model-token rule as the projector, uses a
+stored per-file count or 0 for off, and sends `--spec-draft-ngl all` or `0` when the model's
+offload is explicit so draft and target stay on the same side of the card; in automatic
+placement llama.cpp's own fit handles it. DFlash and MTP are alternatives — only one
+`--spec-type` is sent. The 15 token value is also what the graphometer measurement on one
+RTX 5090 reports for structured prompts (median 116.5 tok/s at the default 3 against 253.2
+tok/s with the full block).
+
 **Slots cost memory, but as buffers rather than as cache, and the price is large enough to matter.**
 Measured in use on 2026-11-10, same 27B IQ3_S MTP file: the four slots of the auto default held
 18.45 GiB after two or three messages, and `-np 1` held **17.10 GiB** through the same kind of
@@ -873,7 +886,8 @@ asking for more memory than exists, which on ROCm stalls the desktop instead of 
 typed `-ot` for the same tensor wins over the built-in one.
 
 Before a managed start the app also checks the card itself. `rt.CardBytes` counts the set's
-shards and the projector — adding the table only when this start leaves it on the card — and
+shards, the projector and any DFlash drafter — adding the table only when this start leaves
+it on the card — and
 `hub.KVReserve` adds the context window the store's placement keeps beside the weights; a
 start whose every layer is pinned to the device is refused with both figures when that sum
 exceeds the free memory, because the ROCm driver answers an oversized request by spilling

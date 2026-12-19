@@ -278,10 +278,10 @@ func TestSharedEngramTableCompletesASplitSet(t *testing.T) {
 	if got, ok := ModelSetSize(weights, root, ""); !ok || got != int64(10+len(tableData)) {
 		t.Errorf("ModelSetSize = %d, %v; want the complete set", got, ok)
 	}
-	if got := CardBytes(weights, "", root, "", false); got != int64(10+len(tableData)) {
+	if got := CardBytes(weights, "", "", root, "", false); got != int64(10+len(tableData)) {
 		t.Errorf("CardBytes with the table on the card = %d, want the whole set", got)
 	}
-	if got := CardBytes(weights, "", root, "", true); got != 10 {
+	if got := CardBytes(weights, "", "", root, "", true); got != 10 {
 		t.Errorf("CardBytes with the table on the CPU = %d, want the weights only", got)
 	}
 
@@ -298,7 +298,7 @@ func TestSharedEngramTableCompletesASplitSet(t *testing.T) {
 	if got := LazyTableSize(weights, root, engram); got != int64(len(tableData)) {
 		t.Errorf("LazyTableSize in the engram folder = %d, want %d", got, len(tableData))
 	}
-	if got := CardBytes(weights, "", root, engram, true); got != 10 {
+	if got := CardBytes(weights, "", "", root, engram, true); got != 10 {
 		t.Errorf("CardBytes with the moved table pinned = %d, want the weights only", got)
 	}
 	if files := ModelFiles(weights, root, engram); len(files) != 2 || files[1] != moved {
@@ -321,7 +321,7 @@ func TestSharedEngramTableCompletesASplitSet(t *testing.T) {
 	if _, ok := ModelSetSize(weights, root, engram); ok {
 		t.Error("a set with no matching table is still reported complete")
 	}
-	if got := CardBytes(weights, "", root, engram, false); got != 0 {
+	if got := CardBytes(weights, "", "", root, engram, false); got != 0 {
 		t.Errorf("CardBytes of an incomplete set = %d, want 0", got)
 	}
 }
@@ -343,5 +343,21 @@ func TestSharedEngramTableInAQuantSubfolder(t *testing.T) {
 	files := ModelFiles(weights, root, "")
 	if len(files) != 2 || files[1] != table {
 		t.Errorf("ModelFiles = %v, want weights and %s", files, table)
+	}
+}
+
+// TestModelFilesIncludesTheDFlashDrafter: an uninstall has to delete the drafter with
+// the model, including one at the repository root above a quant subfolder.
+func TestModelFilesIncludesTheDFlashDrafter(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "meta-models", "Muse-Glimmer-1.5-30B-GGUF")
+	model := filepath.Join(repo, "UD-Q4_K_M", "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	drafter := filepath.Join(repo, "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	writeTestFile(t, model, make([]byte, 10))
+	writeTestFile(t, drafter, make([]byte, 4))
+
+	files := ModelFiles(model, root, "")
+	if len(files) != 2 || files[0] != model || files[1] != drafter {
+		t.Errorf("ModelFiles = %v, want the model and %s", files, drafter)
 	}
 }

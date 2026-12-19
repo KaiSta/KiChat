@@ -650,3 +650,10 @@ func SuggestMTPConfidence(info GGUFInfo) float64 {
 	}
 	return 0.75
 }
+
+// SuggestedDFlashDraftTokens is the starting `--spec-draft-n-max` for a DFlash drafter.
+//
+// 15 is what Meta's llama.cpp guide and the published Muse Glimmer runs use, and it is
+// the drafter's own trained block size (16) less one: llama.cpp clamps a request to that
+// block, so 15 is the furthest useful draft without asking for a token it cannot propose.
+const SuggestedDFlashDraftTokens = 15

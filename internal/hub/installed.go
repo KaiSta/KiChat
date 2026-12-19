@@ -25,11 +25,11 @@ type Installed struct {
 	// Model is the folder under the models root — `unsloth/Qwen4-35B-A3B-GGUF/UD-Q4_K_M` —
 	// which is what tells two quants of one model apart in the list.
 	Model string
-	// Size is every file of the model, projector included: the figure the row shows and the
-	// one an uninstall frees.
+	// Size is every file of the model, projector and DFlash drafter included: the figure
+	// the row shows and the one an uninstall frees.
 	Size int64
 	// Files is what uninstall deletes: the shards wherever they were installed, and the
-	// projector.
+	// projector and DFlash drafter that belong to it.
 	Files []string
 }
 
@@ -39,8 +39,8 @@ type Installed struct {
 // about all three.
 //
 // A split set is one row at its first shard, complete when its other shards are beside it or
-// in the engram folder (runtime.ScanModelFolder). A projector is not a row of its own: it
-// belongs to the model beside it, and leaves with it.
+// in the engram folder (runtime.ScanModelFolder). A projector or DFlash drafter is not a row
+// of its own: it belongs to the model beside it, and leaves with it.
 func InstalledModels(modelsRoot, engramDir string) ([]Installed, error) {
 	scan, err := rt.ScanModelFolder(modelsRoot, engramDir)
 	if err != nil {
@@ -94,9 +94,9 @@ func fileAt(dir, repo, path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// PickInstalled reports whether every file a pick installs is already on disk at one of the
-// places a start would look for it — the shards, the lazy one in the engram folder or beside
-// its siblings, and the projector at the model's folder.
+// PickInstalled reports whether every file a pick installs is already on disk where an
+// install puts it — the shards, the lazy one in the engram folder or beside its siblings,
+// and the projector and DFlash drafter.
 //
 // It is the shelf's answer to "Install or Installed", and it has to agree with what a start
 // needs: a row whose shard 2 is in the engram folder is installed, not half installed, and
@@ -113,7 +113,10 @@ func PickInstalled(pick Pick, modelsRoot, engramDir string) bool {
 			return false
 		}
 	}
-	return pick.Projector == "" || fileAt(modelsRoot, pick.Repo, pick.Projector)
+	if pick.Projector != "" && !fileAt(modelsRoot, pick.Repo, pick.Projector) {
+		return false
+	}
+	return pick.Drafter == "" || fileAt(modelsRoot, pick.Repo, pick.Drafter)
 }
 
 // Uninstall deletes exactly the files InstalledModels lists for the model whose start file is

@@ -158,6 +158,29 @@ func TestOffloadAndTraceReachTheCommandLine(t *testing.T) {
 	if !has(otherKey, "--override-kv", "qwen35.nextn_predict_layers=int:1") {
 		t.Errorf("a different key suppressed the app's override: %v", otherKey)
 	}
+	// DFlash uses a separate drafter file: the model path, its own spec type and the
+	// count, and the draft follows the model's side of the card when offload is explicit.
+	dflash := argsOf(Options{Model: "/m.gguf", DraftModel: "/d.gguf", DFlashDraft: 15})
+	if !has(dflash, "--model-draft", "/d.gguf") || !has(dflash, "--spec-type", SpecTypeDraftDFlash) || !has(dflash, "--spec-draft-n-max", "15") {
+		t.Errorf("a DFlash start = %v, want --model-draft, --spec-type draft-dflash and --spec-draft-n-max 15", dflash)
+	}
+	if contains(dflash, "--spec-draft-ngl") {
+		t.Errorf("automatic placement pinned the draft layers: %v", dflash)
+	}
+	if all := argsOf(Options{Model: "/m.gguf", Offload: OffloadAll, DraftModel: "/d.gguf", DFlashDraft: 15}); !has(all, "--spec-draft-ngl", "all") {
+		t.Errorf("a fully offloaded DFlash start = %v, want --spec-draft-ngl all", all)
+	}
+	if cpu := argsOf(Options{Model: "/m.gguf", Offload: OffloadOff, DraftModel: "/d.gguf", DFlashDraft: 15}); !has(cpu, "--spec-draft-ngl", "0") {
+		t.Errorf("a CPU DFlash start = %v, want --spec-draft-ngl 0", cpu)
+	}
+	if quiet := argsOf(Options{Model: "/m.gguf", DraftModel: "/d.gguf"}); contains(quiet, "--model-draft") || contains(quiet, "--spec-type") {
+		t.Errorf("a drafter path with no count sent speculative flags: %v", quiet)
+	}
+	// Only one spec type can be sent; DFlash wins when both are present.
+	bothSpec := argsOf(Options{Model: "/m.gguf", MTPDraft: 3, DraftModel: "/d.gguf", DFlashDraft: 15})
+	if !has(bothSpec, "--spec-type", SpecTypeDraftDFlash) || contains(bothSpec, SpecTypeDraftMTP) {
+		t.Errorf("both spec types in one start = %v, want only DFlash", bothSpec)
+	}
 	// Both new flags come before the user's own, so a verbosity or a layer count
 	// typed into *Further arguments* is the one that counts.
 	both := argsOf(Options{Model: "/m.gguf", Offload: OffloadAll, Trace: true, Extra: []string{"-ngl", "24"}})

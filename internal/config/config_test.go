@@ -1369,6 +1369,38 @@ func TestMTPCountStaysWithItsFile(t *testing.T) {
 	}
 }
 
+// The DFlash count follows the same per-file rules as MTP: zero is a stored off,
+// negatives and blank paths drop out, and a count past the drafter's block size clamps.
+func TestDFlashCountStaysWithItsFile(t *testing.T) {
+	s := Default()
+	s.Runtime = RuntimeSettings{Models: map[string]ManagedModel{"llamacpp": {
+		ModelPath: "/models/a.gguf",
+		DFlash: map[string]int{
+			"/models/a.gguf": 15,
+			"/models/b.gguf": 0,
+			"/models/c.gguf": -2,
+			"/models/d.gguf": 99,
+			"  ":             2,
+		},
+	}}}
+	s.normalise()
+	got := s.Runtime.Models["llamacpp"]
+	if got.DFlash["/models/a.gguf"] != 15 {
+		t.Errorf("the chosen count became %d, want 15", got.DFlash["/models/a.gguf"])
+	}
+	if drafts, ok := got.DFlash["/models/b.gguf"]; !ok || drafts != 0 {
+		t.Errorf("the stored off for /models/b.gguf became %d (present=%v), want 0", drafts, ok)
+	}
+	for _, path := range []string{"/models/c.gguf", "  "} {
+		if _, ok := got.DFlash[path]; ok {
+			t.Errorf("%q kept an entry, want it dropped", path)
+		}
+	}
+	if got.DFlash["/models/d.gguf"] != MaxDFlashDrafts {
+		t.Errorf("an oversized count became %d, want it clamped to %d", got.DFlash["/models/d.gguf"], MaxDFlashDrafts)
+	}
+}
+
 // The confidence floor is stored the same way and for the same reason, but it is a
 // probability: 0 is a deliberate "no floor" and is kept, 1 passes no draft at all and a
 // negative value is not a probability, so those two drop out. A number in between is

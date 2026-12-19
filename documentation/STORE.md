@@ -90,7 +90,8 @@ offer anyone wants (§6.4).
 The Migrate tab lists the models already in LM Studio's folders — the configured folder
 first, then `~/.lmstudio/models` and the legacy `~/.cache/lm-studio/models`; LM Studio's
 bundled-models folder is never offered. Each row has **Migrate**, which moves the complete
-set (split shards and matching projector included) into the store's models folder with the
+set (split shards, matching projector and DFlash drafter included) into the store's models
+folder with the
 same `<org>/<repo>/` layout, so it is directly usable without a new download, and **Delete**,
 which asks once and removes the LM Studio copy. Migrate never overwrites a file already in
 the store; a collision is refused and shown as an error. A projector shared by two LM
@@ -221,8 +222,8 @@ file name, size, placement, vision badge when an `mmproj` sits beside it, and *I
   projector, matched by the same token rule `MatchProjector` uses locally.
 - **One row installs its whole set**: `HubRepoFiles` carries the expanded `InstallSet`
   (`Files` plus `EngramDir`), so a search row for a split quant or a shared-table quant
-  queues every shard, the lazy table and the matching projector in one click. A shelf
-  pick carries the same per-part `installed` flags. The view skips those parts, so a
+  queues every shard, the lazy table and the matching projector or DFlash drafter in one
+  click. A shelf pick carries the same per-part `installed` flags. The view skips those parts, so a
   retry or a second quant that shares one `ngram/` table downloads only what is missing.
 
 Header probes are **lazy and cached**: per repo as it is expanded (or the first ~12
@@ -403,21 +404,21 @@ mixture that fits sits with the tier's own picks instead of under the system-RAM
 and is dropped entirely one tier up, where it would fit on any card the tier serves.
 
 **Muse Glimmer 1.5 is the 24 GiB tier's dense pick from Meta:** Meta's official INT4 QAD
-GGUF (`meta-models/Muse-Glimmer-1.5-30B-GGUF`) is 15.69 GB and its 1.66 GB projector
-brings the pair to 17.35 GB — inside 23 GiB usable and above the 15 GiB usable a 16 GiB
-card leaves, so the floor is 24. The row is dense, multimodal (images and video), has a 1M+
-context and is Apache 2.0. The repository also ships a 1.88 GB `dflash-…-Q4_K.gguf` draft
-model; the row installs only the main model and projector, and its pattern does not match
-the draft name.
+GGUF (`meta-models/Muse-Glimmer-1.5-30B-GGUF`) is 15.69 GB, its 1.66 GB projector and its
+1.88 GB `dflash-…-Q4_K.gguf` drafter bring the set to 19.23 GB — inside 23 GiB usable and
+above the 15 GiB usable a 16 GiB card leaves, so the floor is 24. The row is dense,
+multimodal (images and video), has a 1M+ context and is Apache 2.0. The drafter is installed
+by the same click and loaded beside the model; its own pattern never matches the model row.
 
 **Muse Glimmer 1.5 also has a 20 GiB text-only row:** Unsloth's
 `Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` (`unsloth/Muse-Glimmer-1.5-30B-GGUF`) is 15.69 GB
-(14.61 GiB) and installs without a projector. That leaves 4.39 GiB of a 20 GiB card's 19 GiB
-usable for the KV cache and runtime buffers; a 16 GiB card's 15 GiB usable leaves only
-0.39 GiB after the weights, not enough for Meta's 2.5–3.5 GiB buffers and a context, so the
-floor is 20. It is dense, text only, has a 1M+ context and is Apache 2.0. Unsloth calls
-`UD-Q4_K_XL` a near-lossless conversion of Meta's trained INT4 weights, and its pattern
-does not match the repository's `dflash` drafter.
+(14.61 GiB) and installs without a projector but with its 1.88 GB `dflash` drafter
+(`dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf`). The pair is 17.57 GB, leaving 2.83 GB of a
+20 GiB card's 19 GiB usable for the KV cache and runtime buffers; a 16 GiB card's 15 GiB
+usable is too small for the pair alone, so the floor is 20. It is dense, text only, has a 1M+
+context and is Apache 2.0. Unsloth calls `UD-Q4_K_XL` a near-lossless conversion of Meta's
+trained INT4 weights, and the model row's pattern does not match the repository's `dflash`
+drafter; `Needs: ["dflash"]` makes the install carry it.
 
 The same model has a row at 16 GiB, where it does **not** fit: 17.25 GB against 15 GiB
 usable leaves 3.29 GB of experts in system RAM, and that is the card a 26.4B with a 3.4B
@@ -502,10 +503,10 @@ things this section left open:
   spell them by precision alone (`mmproj-BF16`, `-F16`, `-F32`), so the smallest is BF16
   and the larger ones buy nothing the model can see; a tie is broken by name. Projectors
   are found with `runtime.IsProjector`, the same token rule the folder scan uses. Its
-  bytes count against the card: placement weighs the model and the projector together,
-  because a card that cannot hold both does not hold the pick — a machine with 7 GiB free
-  holds the ternary row's 5.99 GB of weights alone and not the 6.62 GB it installs with
-  the projector, so that row reads *CPU only* there.
+  bytes count against the card: placement weighs the model, the projector and any DFlash
+  drafter together, because a card that cannot hold all of them does not hold the pick — a
+  machine with 7 GiB free holds the ternary row's 5.99 GB of weights alone and not the
+  6.62 GB it installs with the projector, so that row reads *CPU only* there.
 - **A row names the quant that fits the tier it is written for.** The 8 GiB ternary row
   took the smaller `PTQ1_0` (5.99 GB) rather than the larger `PQ2_0` (7.25 GB): with the
   0.63 GB projector the pair is 6.62 GB, inside the 7.5 GB an 8 GiB card leaves, where
@@ -519,6 +520,11 @@ things this section left open:
   tier — while the 2.5 build, 2.60 GB, stays on the 4 GiB floor and is what gives a 6 GB card
   a 4B at all. The live test walks every dense row against the real Hub and fails one whose
   size does not fit its own floor.
+- **A DFlash drafter is part of the set.** `Needs: ["dflash"]` finds the matching
+  `dflash-…gguf` by model tokens, downloads it with the model, counts it in `Resident` and
+  `OnCard` like the projector, and leaves it beside the model for the launch path to pair.
+  A row that asks for one is not offered when the repository has no matching file; a
+  drafter file is never listed as a model of its own.
 - **A row with a `Need` nothing can satisfy is not offered.** `Needs: ["mmproj"]` fails
   resolution when the repository has no projector, the same way a pattern that matches
   nothing fails: half a vision model is a 404 one step later.
@@ -556,8 +562,8 @@ Every Unsloth quant is two files, and the second is not a shard of the weights b
 are credible (32–34 tok/s on an 8–12 GB card with 32 GB of RAM, 40–65 with a 9 GiB MoE
 cache on 16 GB). The table therefore says which shard that is (`LazyShard`): a row that
 weighed all 35.18 GB would claim 11.5 GB of RAM the engine never uses, so `Resolve` places
-`Resident` — the set less the engram, plus the projector — and only the download figure is
-the sum. A runtime older than Qwen4's tokenizer (b12774 and below) refuses the file with
+`Resident` — the set less the engram, plus the projector and any DFlash drafter — and only
+the download figure is the sum. A runtime older than Qwen4's tokenizer (b12774 and below) refuses the file with
 `unknown pre-tokenizer type: 'qwen4'`; the distribution installs the latest build, so that
 only bites a hand-installed binary.
 
@@ -826,7 +832,7 @@ A new `api_hub.go` (the store is a domain of its own, like `api_peer.go` and
 | Method | Answers |
 | --- | --- |
 | `HubSearch(query, sort, limit)` | repos: id, downloads, likes, lastModified, gated, tags |
-| `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector candidates |
+| `HubRepoFiles(repo, revision)` | one entry per GGUF: name, size, sha256, plus the projector and DFlash drafter candidates |
 | `HubInspect(repo, revision, path)` | the header probe: architecture, block count, experts, active experts, MTP heads, suggested layers |
 | `HubRecommendations(freeVRAM, totalVRAM)` | the curated rows for a tier, each already resolved against the tree — built in 0.9.0; the tier comes from `totalVRAM`, placement from `freeVRAM`; returns the tier floors too, so the view can offer the others |
 | `StartHubDownload(repo, revision, path, targetDir, withProjector)` | starts or resumes |

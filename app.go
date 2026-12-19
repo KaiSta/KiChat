@@ -748,6 +748,25 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	// 48-layer mixture is the wrong answer for a 32-layer one, and the chat's picker
 	// moves only the path. A file with no stored choice gets llama.cpp's own placement.
 	experts := mm.ExpertFor(mm.ModelPath)
+	// DFlash uses a separate drafter model beside the target. The drafter is found by
+	// name like the projector, and a stored 0 turns speculation off without removing it.
+	// Absent means undecided, so a folder with a matching drafter starts with the
+	// recommendation (15 tokens); that is what makes a pick in the chat agree with the
+	// panel. A missing drafter sends nothing, which is the honest answer after the helper
+	// was deleted or replaced.
+	draftModel := rt.MatchDrafter(mm.ModelPath)
+	dflashDraft := 0
+	if draftModel != "" {
+		path := strings.TrimSpace(mm.ModelPath)
+		drafts, decided := mm.DFlash[path]
+		if !decided {
+			drafts = rt.SuggestedDFlashDraftTokens
+		}
+		dflashDraft = drafts
+		if dflashDraft == 0 {
+			draftModel = ""
+		}
+	}
 	// Multi-token prediction is per file as well, and the header decides whether the
 	// flag can be used at all: `--spec-type draft-mtp` on a file without the heads is
 	// not ignored, it stops the server. A stored count on a file that was replaced
@@ -757,24 +776,28 @@ func (a *App) startManagedModel(backendID string) (err error) {
 	// An entry nobody has written is not "off": it is undecided, and a file whose header
 	// has the heads starts with the recommendation — which is what makes a pick in the chat
 	// get the same numbers the panel shows. The stored 0 is the one that says off.
+	// DFlash and MTP are alternatives, so an active DFlash drafter suppresses MTP: only
+	// one speculative type can be sent.
 	mtpDraft, mtpConfidence, mtpOverride := 0, 0.0, ""
-	if info, err := rt.ProbeGGUF(mm.ModelPath); err == nil && info.MTP() {
-		path := strings.TrimSpace(mm.ModelPath)
-		drafts, decided := mm.MTP[path]
-		if !decided {
-			drafts = rt.SuggestMTPDraftTokens(info)
-		}
-		mtpDraft = drafts
-		if mtpDraft > 0 {
-			if floor, ok := mm.MTPConfidence[path]; ok {
-				mtpConfidence = floor
-			} else {
-				mtpConfidence = rt.SuggestMTPConfidence(info)
+	if dflashDraft == 0 {
+		if info, err := rt.ProbeGGUF(mm.ModelPath); err == nil && info.MTP() {
+			path := strings.TrimSpace(mm.ModelPath)
+			drafts, decided := mm.MTP[path]
+			if !decided {
+				drafts = rt.SuggestMTPDraftTokens(info)
 			}
-			// A file whose conversion kept the head tensors and dropped the count needs
-			// that count back before llama.cpp will use them; the probe says so, and this
-			// is the one line that carries it to the command line.
-			mtpOverride = info.MTPKVOverride()
+			mtpDraft = drafts
+			if mtpDraft > 0 {
+				if floor, ok := mm.MTPConfidence[path]; ok {
+					mtpConfidence = floor
+				} else {
+					mtpConfidence = rt.SuggestMTPConfidence(info)
+				}
+				// A file whose conversion kept the head tensors and dropped the count needs
+				// that count back before llama.cpp will use them; the probe says so, and this
+				// is the one line that carries it to the command line.
+				mtpOverride = info.MTPKVOverride()
+			}
 		}
 	}
 	// Only the build this app installed is asked for its trace log. The placement
@@ -800,6 +823,8 @@ func (a *App) startManagedModel(backendID string) (err error) {
 		MTPDraft:       mtpDraft,
 		MTPConfidence:  mtpConfidence,
 		MTPKVOverride:  mtpOverride,
+		DraftModel:     draftModel,
+		DFlashDraft:    dflashDraft,
 		Trace:          verboseTrace,
 		Parallel:       mm.Parallel,
 		Extra:          rt.SplitArgs(mm.ExtraArgs),
@@ -854,7 +879,7 @@ func (a *App) refuseOvercommittedCard(opts rt.Options, settings config.Settings,
 	if opts.Offload != rt.OffloadAll {
 		return nil
 	}
-	need := rt.CardBytes(opts.Model, opts.MMProj, a.hubDownloadDir(), settings.Runtime.EngramDir, opts.KeepsTableOnCPU()) + hub.KVReserve
+	need := rt.CardBytes(opts.Model, opts.MMProj, opts.DraftModel, a.hubDownloadDir(), settings.Runtime.EngramDir, opts.KeepsTableOnCPU()) + hub.KVReserve
 	if rt.DeviceShortfall(opts.Offload, need, freeBytes, hub.VRAMMargin) == 0 {
 		return nil
 	}

@@ -588,6 +588,16 @@ function LocalModelSection({
   // The fallback follows the count, not the header: with MTP off nothing is sent, so a
   // suggested floor sitting in the disabled field would claim a setting in effect.
   const mtpFloor = storedFloor ?? (mtpDrafts > 0 && mtpSupported ? suggestedMTPFloor : 0)
+  // DFlash is the separate-drafter path: the probe names the drafter sitting beside
+  // the model, and the same three states apply — absent follows the recommendation, a
+  // stored 0 is off, and a stored count is used as it is.
+  const storedDFlash = (model.dflash ?? {})[model.modelPath]
+  const dflashSupported = (probe?.draftPath ?? '') !== ''
+  const suggestedDFlash = probe?.suggestedDflashTokens ?? 0
+  const dflashDrafts = storedDFlash ?? (dflashSupported ? suggestedDFlash : 0)
+  const dflashActive = dflashDrafts > 0
+  // A stored 0 with no drafter needs no row: there is nothing to turn off.
+  const dflashRow = dflashSupported || (storedDFlash ?? 0) > 0
 
   // The expert placement of the file on screen. It is kept per file, not per entry: a
   // layer count that fits a 48-layer mixture is the wrong answer for a 32-layer one,
@@ -640,6 +650,13 @@ function LocalModelSection({
     const path = model.modelPath
     if (!path) return
     update({ mtpConfidence: { ...(model.mtpConfidence ?? {}), [path]: floor } })
+  }
+  // The DFlash count for the file on screen. Turning it on fills the recommendation;
+  // turning it off writes a 0 so the next start does not turn it back on.
+  const setDFlash = (drafts: number) => {
+    const path = model.modelPath
+    if (!path) return
+    update({ dflash: { ...(model.dflash ?? {}), [path]: drafts } })
   }
 
   // Probed again when the numbers it is computed from change, so the suggestion is not
@@ -1530,7 +1547,8 @@ function LocalModelSection({
             <input
               type="checkbox"
               className="h-3 w-3"
-              checked={mtpDrafts > 0}
+              checked={mtpDrafts > 0 && !dflashActive}
+              disabled={dflashActive}
               onChange={(e) =>
                 setMTP(e.target.checked ? (suggestedMTP > 0 ? suggestedMTP : 1) : 0)
               }
@@ -1550,7 +1568,7 @@ function LocalModelSection({
                 min={1}
                 max={16}
                 step={1}
-                disabled={mtpDrafts <= 0}
+                disabled={mtpDrafts <= 0 || dflashActive}
                 defaultValue={mtpDrafts}
                 onBlur={(e) => {
                   const typed = Math.round(Number(e.target.value))
@@ -1585,7 +1603,7 @@ function LocalModelSection({
                 min={0.05}
                 max={0.95}
                 step={0.05}
-                disabled={mtpDrafts <= 0}
+                disabled={mtpDrafts <= 0 || dflashActive}
                 defaultValue={mtpFloor}
                 onBlur={(e) => {
                   const typed = Number(e.target.value)
@@ -1600,8 +1618,60 @@ function LocalModelSection({
               {t('settings.managed.mtpFloorSuggested', { p: formatNumber(suggestedMTPFloor) })}
             </div>
           )}
+          {dflashActive && mtpDrafts > 0 && (
+            <div className="mb-2 text-[11px] faint">{t('settings.managed.mtpSuppressedByDflash')}</div>
+          )}
           <div className="mb-2 text-[11px] faint">{t('settings.managed.mtpFloorHint')}</div>
           <div className="mb-2 text-[11px] faint">{t('settings.managed.mtpHint')}</div>
+        </>
+      )}
+
+      {/* The separate DFlash drafter found beside the model. The row appears only when
+          the probe named one (or a stored value has to be turned off after the file was
+          replaced), because llama.cpp stops on missing draft files rather than ignoring
+          them. */}
+      {dflashRow && (
+        <>
+          <div className="mb-2 flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-3 w-3"
+              checked={dflashDrafts > 0}
+              onChange={(e) =>
+                setDFlash(e.target.checked ? (suggestedDFlash > 0 ? suggestedDFlash : 1) : 0)
+              }
+            />
+            <span className="text-[11px]">{t('settings.managed.dflash')}</span>
+          </div>
+          <div className="mb-2">
+            <label className="text-[11px]">
+              {t('settings.managed.dflashDraft')}
+              <input
+                key={`dflash-count:${model.modelPath}:${dflashDrafts}`}
+                className="input mono mt-1"
+                type="number"
+                min={1}
+                max={16}
+                step={1}
+                disabled={dflashDrafts <= 0}
+                defaultValue={dflashDrafts}
+                onBlur={(e) => {
+                  const typed = Math.round(Number(e.target.value))
+                  if (!Number.isFinite(typed) || typed <= 0) setDFlash(0)
+                  else setDFlash(Math.min(typed, 16))
+                }}
+              />
+            </label>
+          </div>
+          {dflashSupported && suggestedDFlash > 0 && (
+            <div className="mb-2 text-[11px] faint">
+              {t('settings.managed.dflashSuggested', { n: formatNumber(suggestedDFlash) })}
+            </div>
+          )}
+          {dflashDrafts > 0 && !dflashSupported && (
+            <div className="mb-2 text-[11px] faint">{t('settings.managed.dflashStale')}</div>
+          )}
+          <div className="mb-2 text-[11px] faint">{t('settings.managed.dflashHint')}</div>
         </>
       )}
 

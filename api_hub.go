@@ -60,11 +60,15 @@ type HubFile struct {
 	// runtime.IsProjector, shared with the folder scan that skips the same files — see
 	// the comment there for how publishers spell the token.
 	Projector bool `json:"projector"`
+	// Drafter marks a DFlash speculation drafter. Like a projector it is loaded beside
+	// its target model, never started as one.
+	Drafter bool `json:"drafter"`
 	// Installed says this file already sits where the store would put it, so the row shows
 	// that instead of offering a second download of the same bytes (§6.4).
 	Installed bool `json:"installed"`
 	// Files is every file an install queues: the model, split shards, a shared engram
-	// table (marked lazy) and a matching projector. Never nil, because the view maps it.
+	// table (marked lazy) and the matching projector or DFlash drafter. Never nil, because
+	// the view maps it.
 	Files []HubPickFile `json:"files"`
 	// EngramDir is where lazy files go when Runtime.EngramDir names a folder.
 	EngramDir string `json:"engramDir"`
@@ -153,10 +157,10 @@ func (a *App) HubSearch(query, sort string, limit int) ([]HubRepo, error) {
 // HubRepoFiles lists the files of one repository worth downloading.
 //
 // The tree also holds READMEs, tokenizer configs and quantisation notes of every other
-// file in the repository; only GGUFs are offered, and the mmproj entries are marked so
-// the view can offer one as an addition to a model rather than as a model. Every row
+// file in the repository; only GGUFs are offered, and mmproj and dflash entries are marked
+// so the view can offer one as an addition to a model rather than as a model. Every row
 // carries the complete set an Install queues, including split shards, a shared engram
-// table and the matching projector.
+// table, the matching projector and a DFlash drafter.
 func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 	client, _, err := a.hubServices()
 	if err != nil {
@@ -198,6 +202,7 @@ func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 			Size:      file.Size,
 			Digest:    file.Digest,
 			Projector: rt.IsProjector(name),
+			Drafter:   rt.IsDrafter(name),
 			Installed: installed,
 			Files:     partFiles,
 			EngramDir: engramDir,
@@ -387,8 +392,8 @@ type HubPick struct {
 	// it as the target of the lazy file only, because relocating the weights too would
 	// lose the sibling llama.cpp loads them from.
 	EngramDir string `json:"engramDir"`
-	// OnCardBytes and InRamBytes split what the pick installs — the model and, for a
-	// vision pick, its projector — because that is what the card has to hold. InRamBytes
+	// OnCardBytes and InRamBytes split what the pick installs — the model and the projector
+	// or DFlash drafter it brings — because that is what the card has to hold. InRamBytes
 	// is 0 when everything fits, and both are 0 when nothing was measured.
 	OnCardBytes int64 `json:"onCardBytes"`
 	InRamBytes  int64 `json:"inRamBytes"`
@@ -414,6 +419,11 @@ type HubPick struct {
 	ProjectorName   string `json:"projectorName"`
 	ProjectorSize   int64  `json:"projectorSize"`
 	ProjectorDigest string `json:"projectorDigest"`
+	// The DFlash drafter a pick installs beside its model, when it has one.
+	DrafterPath   string `json:"drafterPath"`
+	DrafterName   string `json:"drafterName"`
+	DrafterSize   int64  `json:"drafterSize"`
+	DrafterDigest string `json:"drafterDigest"`
 }
 
 // HubPickFile is one file of a pick or a repository row: what StartHubDownload takes.
@@ -601,6 +611,10 @@ func mapHubPick(pick hub.Pick, prismInstalled bool, engramDir string) HubPick {
 		ProjectorName:   pick.ProjectorName,
 		ProjectorSize:   pick.ProjectorSize,
 		ProjectorDigest: pick.ProjectorDigest,
+		DrafterPath:     pick.Drafter,
+		DrafterName:     pick.DrafterName,
+		DrafterSize:     pick.DrafterSize,
+		DrafterDigest:   pick.DrafterDigest,
 	}
 }
 

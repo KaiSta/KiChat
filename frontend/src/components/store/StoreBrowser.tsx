@@ -31,7 +31,7 @@ const placementKeys: Record<string, MessageKey> = {
  * The shelf above the search box is the curated table (§7): the picks for the tier this
  * machine's free device memory falls into, plus any mixture that outgrows it, which the
  * bridge groups separately because its experts run from system RAM. Its rows install
- * through the same `StartHubDownload` a search result uses, projector included, so a pick
+ * through the same `StartHubDownload` a search result uses, companions included, so a pick
  * has no download path of its own.
  */
 export function StoreBrowser({
@@ -257,9 +257,9 @@ export function StoreBrowser({
   }
 
   // One click installs every file a pick installs: the shards of a split set — each its
-  // own queue row, because the queue is per file — and the projector a vision pick brings
-  // as one more file (§8). A single-file pick is a one-entry list, so there is no second
-  // path to keep in step with this one.
+  // own queue row, because the queue is per file — and the projector and DFlash drafter
+  // the pick brings as one more file each (§8). A single-file pick is a one-entry list,
+  // so there is no second path to keep in step with this one.
   const installPick = async (pick: hub.Pick) => {
     try {
       for (const file of pick.files) {
@@ -275,14 +275,18 @@ export function StoreBrowser({
           digest: file.digest,
         })
       }
-      if (pick.projectorPath !== '') {
+      for (const extra of [
+        { path: pick.projectorPath, size: pick.projectorSize, digest: pick.projectorDigest },
+        { path: pick.drafterPath, size: pick.drafterSize, digest: pick.drafterDigest },
+      ]) {
+        if (extra.path === '') continue
         await App.StartHubDownload({
           repo: pick.repo,
           revision: 'main',
-          path: pick.projectorPath,
+          path: extra.path,
           targetDir: '',
-          size: pick.projectorSize,
-          digest: pick.projectorDigest,
+          size: extra.size,
+          digest: extra.digest,
         })
       }
       await onInstalled()
@@ -330,8 +334,8 @@ export function StoreBrowser({
   const install = async (file: hub.File) => {
     if (!repo) return
     try {
-      // One click installs the complete set: split shards, a shared engram table and
-      // the matching projector. Older rows without the list fall back to the file itself.
+      // One click installs the complete set: split shards, a shared engram table, and
+      // the matching projector or DFlash drafter. Older rows fall back to the file itself.
       const parts = file.files?.length
         ? file.files
         : [{ path: file.path, size: file.size, digest: file.digest, lazy: false, installed: false }]
@@ -654,6 +658,12 @@ export function StoreBrowser({
                                 <span>{t('hub.projectorIncluded')}</span>
                               </>
                             )}
+                            {pick.drafterPath !== '' && (
+                              <>
+                                <span>·</span>
+                                <span>{t('hub.drafterIncluded')}</span>
+                              </>
+                            )}
                             {pick.needs.includes('prism') && (
                               <span className="badge badge-warn" title={t('hub.needPrismHint')}>
                                 {t('hub.needPrism')}
@@ -775,6 +785,14 @@ export function StoreBrowser({
                               <span>·</span>
                               <span className="badge" title={t('hub.projectorHint')}>
                                 {t('hub.projector')}
+                              </span>
+                            </>
+                          )}
+                          {file.drafter && (
+                            <>
+                              <span>·</span>
+                              <span className="badge" title={t('hub.drafterHint')}>
+                                {t('hub.drafter')}
                               </span>
                             </>
                           )}
