@@ -155,6 +155,35 @@ func IsProjector(name string) bool {
 	return false
 }
 
+// IsEngramTable reports whether a GGUF is a standalone per-layer embedding table
+// rather than a model: publishers call it `engram` or `ngram` as a name token, and keep
+// it apart so several quants of one model can share it.
+func IsEngramTable(name string) bool {
+	lower := strings.ToLower(name)
+	if !strings.HasSuffix(lower, ".gguf") {
+		return false
+	}
+	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+	}) {
+		if token == "engram" || token == "ngram" {
+			return true
+		}
+	}
+	return false
+}
+
+// ProjectorFitsModel reports whether a projector's name can belong to a model, by the
+// same token rule that matches a projector sitting beside a local model file.
+func ProjectorFitsModel(modelName, projectorName string) bool {
+	return subsetOf(modelTokens(projectorName), modelTokens(modelName))
+}
+
+// TableFitsModel reports whether a standalone engram table's name can belong to a model.
+func TableFitsModel(modelName, tableName string) bool {
+	return IsEngramTable(tableName) && subsetOf(modelTokens(tableName), modelTokens(modelName))
+}
+
 // EngramCounterpart is where the engram folder keeps what dir keeps in the models folder:
 // the same repository layout under the other root, which is where the store installs a split
 // set's read-from-disk shard.
@@ -245,7 +274,7 @@ func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 			if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
 				continue
 			}
-			if IsProjector(name) {
+			if IsProjector(name) || IsEngramTable(name) {
 				continue
 			}
 			fileInfo, err := entry.Info()
@@ -258,11 +287,11 @@ func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 			// is a first shard whose siblings are not all there yet: both would offer a file
 			// that cannot load on its own.
 			size := fileInfo.Size()
-			if prefix, index, count, ok := SplitShard(name); ok {
+			if _, index, _, ok := SplitShard(name); ok {
 				if index != 1 {
 					continue
 				}
-				total, complete := ShardSetSize(current.dir, EngramCounterpart(base, current.dir, engramDir), prefix, count)
+				total, complete := ModelSetSize(full, base, engramDir)
 				if !complete {
 					continue
 				}
@@ -301,7 +330,7 @@ func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 // sits beside `mmproj-Qwen3-VL-8B-Instruct-F16.gguf` — and counting them would make a
 // model and its own projector look less alike than two projectors of that model look
 // to each other.
-var fileTypeToken = regexp.MustCompile(`^(mmproj|f\d+|bf\d+|fp\d+|i?q\d+.*)$`)
+var fileTypeToken = regexp.MustCompile(`^(mmproj|ngram|engram|f\d+|bf\d+|fp\d+|i?q\d+.*)$`)
 
 // modelTokens is the set of tokens in a GGUF file name that identify the model,
 // lowercased and with the file-type tokens above removed.
@@ -315,15 +344,37 @@ var fileTypeToken = regexp.MustCompile(`^(mmproj|f\d+|bf\d+|fp\d+|i?q\d+.*)$`)
 func modelTokens(name string) map[string]bool {
 	lower := strings.TrimSuffix(strings.ToLower(name), ".gguf")
 	tokens := map[string]bool{}
+	quantTail := false
 	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
 	}) {
-		if token == "" || fileTypeToken.MatchString(token) {
+		if token == "" {
 			continue
 		}
+		if fileTypeToken.MatchString(token) {
+			// A quant is written as a token plus its tail (`Q4_K_M`, `Q8_0`,
+			// `IQ3_XXS`): the tail pieces are part of the precision, not the model.
+			if token != "mmproj" && token != "ngram" && token != "engram" {
+				quantTail = true
+			}
+			continue
+		}
+		if quantTail && isQuantTailToken(token) {
+			continue
+		}
+		quantTail = false
 		tokens[token] = true
 	}
 	return tokens
+}
+
+// isQuantTailToken reports whether one piece can continue a quantization name.
+func isQuantTailToken(token string) bool {
+	switch token {
+	case "k", "m", "s", "l", "xs", "xxs", "xl", "nl", "0", "1":
+		return true
+	}
+	return false
 }
 
 // ProjectorsBeside lists the projector GGUFs in the folder a model file lives in,

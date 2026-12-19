@@ -360,6 +360,13 @@ func TestMatchProjectorPairsAModelWithItsOwnProjector(t *testing.T) {
 			want:   "mmproj-Qwen3-VL-8B-Instruct-F16.gguf",
 			reason: "the separators differ between two spellings of one name, and neither separator is a token",
 		},
+		{
+			name:   "a Q8_0 projector beside a Q4_K_M model",
+			files:  []string{"mmproj-LFM3-VL-2B-Q8_0.gguf"},
+			model:  "LFM3-VL-2B-Q4_K_M.gguf",
+			want:   "mmproj-LFM3-VL-2B-Q8_0.gguf",
+			reason: "the quantization tail (_K_M, _0) is not part of the model's name",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

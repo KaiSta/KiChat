@@ -206,6 +206,11 @@ file name, size, placement, vision badge when an `mmproj` sits beside it, and *I
   (Bonsai's `…-mmproj-BF16.gguf` was offered as a model and refused by llama.cpp). Export
   that rule; do not write a second one. A vision install fetches the model **and** its
   projector, matched by the same token rule `MatchProjector` uses locally.
+- **One row installs its whole set**: `HubRepoFiles` carries the expanded `InstallSet`
+  (`Files` plus `EngramDir`), so a search row for a split quant or a shared-table quant
+  queues every shard, the lazy table and the matching projector in one click. A shelf
+  pick carries the same per-part `installed` flags. The view skips those parts, so a
+  retry or a second quant that shares one `ngram/` table downloads only what is missing.
 
 Header probes are **lazy and cached**: per repo as it is expanded (or the first ~12
 quants of a 40-file repo), keyed by `(repo, revision, file)` for the session. The resolver
@@ -273,9 +278,10 @@ zero.
 The installed list is not a table at all: `hub.InstalledModels` scans the store's folder
 (and the engram folder's counterpart of each quant folder) on every read, so a folder
 copied in by hand, a download that finished and a model installed before the list existed
-all appear the same way. An uninstall deletes exactly the files `runtime.ModelFiles`
-names for that model — every shard wherever it was installed, the projector included —
-and then removes the folders it left empty, up to the models root and the engram folder.
+all appear the same way. An uninstall deletes the files `runtime.ModelFiles` names for
+that model — every shard or shared table wherever it was installed, the projector
+included — and then removes the folders it left empty, up to the models root and the
+engram folder. A shared `ngram/` table another installed quant still names is kept.
 The bridge accepts only a path that list already holds, so it cannot be asked to delete
 something by name.
 
@@ -523,6 +529,19 @@ weighed all 35.18 GB would claim 11.5 GB of RAM the engine never uses, so `Resol
 the sum. A runtime older than Qwen4's tokenizer (b12774 and below) refuses the file with
 `unknown pre-tokenizer type: 'qwen4'`; the distribution installs the latest build, so that
 only bites a hand-installed binary.
+
+**ISTA-DASLab's Qwen4 is a second 16 GiB row** (`qwen4-35b-a3b-gsq`, `Since:
+"unreleased"`): `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` publishes the quant as
+`…-IQ3_XXS-00001-of-00002.gguf` and no shard 2 at all. The shared table is one file for
+every quant, `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf` (21.76 GB; the BF16 one is 40.96 GB),
+and the projector is `mmproj-Qwen4-35B-A3B-BF16.gguf` (0.90 GB). `Recommendation.TablePattern`
+names it; `Resolve` fetches the smallest matching table, marks it `Lazy`, and treats it as
+the set's missing companion, so the row is refused when no table resolves. The runtime
+finds the table by model tokens in the repo or its `ngram/`/`engram/` folders (and the
+engram-folder counterpart), `managedShards` passes it via `--shard`/`--ple` when there is
+no `-00002-of-00002.gguf` to name, and the folder scan counts its bytes in the set and
+hides it as a model. The row's weights are 15.54 GB, its resident set 16.44 GB, and on a
+16 GiB card it sits in the mixture group with 13 GiB on the card.
 
 ### 7.4 Keeping a hardcoded list from rotting
 
@@ -1010,8 +1029,10 @@ pinned model is the runtime's business: see the memory check in `documentation/L
    (`Recommendation.LazyShard`) with `Resident`/`LazyBytes` on the pick and
    `residentBytes`/`lazyBytes` on the bridge, rather than the header probe: Unsloth's
    engram is the last shard of every set it publishes, and the live test fails when the
-   count stops matching that. The probe remains the honest way to know without a vendor
-   fact, and is what a second publisher would need.
+   count stops matching that. A shared standalone table (`TablePattern`, ISTA-DASLab's
+   `ngram/…-Q8_0.gguf`) is the same idea without a shard count: it is matched by name
+   token and marked `Lazy` directly. The probe remains the honest way to know without a
+   vendor fact, and is what a second publisher would need.
 3. *The rows themselves* — Qwen4-35B-A3B at 16 GiB shipped in 0.9.1; Flash-Next is §7.3.
 4. *The ledger on another disk* — shipped in 0.9.1: `Runtime.EngramDir` (Settings →
    Backends → *Engram folder*) moves the lazy shard's download there, under the same
@@ -1024,6 +1045,12 @@ pinned model is the runtime's business: see the memory check in `documentation/L
    11.5 GB table where the disk is faster or has room. Not shipped: showing the resolved
    shard in the model panel (it is one directory in the row's text, and a second path there
    needs three languages of new string).
+5. *Shared tables* — in the tree, not released: ISTA-DASLab's Qwen4 publishes no second
+   shard; `runtime.EngramTable` finds the one `ngram/` table by model tokens, treats it as
+   the set's companion for the folder scan, `ModelSetSize`, `LazyTableSize` and the card
+   guard, and `managedShards` names it with `--shard` on start. `HubRepoFiles` now carries
+   the expanded `InstallSet` so a repository row installs the weights, shared table and
+   projector together, skipping parts already on disk.
 
 **Risks.**
 
@@ -1043,8 +1070,11 @@ pinned model is the runtime's business: see the memory check in `documentation/L
   or the shelf quotes one number with the other's meaning. This is the silent one.
 - **A wrong lazy claim understates RAM** — the dangerous direction for `OverSystemRAM`;
   header detection and a live assertion on the shard's tensor set are what make it safe.
-- **The store's file list** — `HubRepoFiles` returns one entry per GGUF, so the browser
-  would offer shard 2 as its own install; it needs the same grouping.
+- **The store's file list** — was a risk; fixed. `HubRepoFiles` carries the complete
+  `InstallSet` (`Files` and `EngramDir`) and per-part installed flags, so a repository row
+  installs its shards, shared table and projector in one click. File rows remain one per
+  GGUF; a split shard row installs its whole set, while a table or projector row installs
+  only that file.
 
 ## 14. How this is verified
 

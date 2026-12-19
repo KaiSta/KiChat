@@ -991,14 +991,25 @@ func managedShards(mm config.ManagedModel, settings config.Settings, modelsRoot 
 		// place to look — no folder is set, or this model is outside the store's own — and
 		// then the set has to stay together.
 		counterpart := rt.EngramCounterpart(modelsRoot, filepath.Dir(model), settings.Runtime.EngramDir)
+		if counterpart != "" {
+			elsewhere := filepath.Join(counterpart, name)
+			if _, err := os.Stat(elsewhere); err == nil {
+				shards = append(shards, elsewhere)
+				continue
+			}
+		}
+		// A publisher that keeps one shared table in `ngram/` or `engram/` names it
+		// differently from the shard; llama.cpp's --shard/--ple takes that file directly.
+		if i == count {
+			if table, _, ok := rt.EngramTable(model, modelsRoot, settings.Runtime.EngramDir); ok {
+				shards = append(shards, table)
+				continue
+			}
+		}
 		if counterpart == "" {
 			return nil, uimsg.Errorf("runtime.shardMissing", name)
 		}
-		elsewhere := filepath.Join(counterpart, name)
-		if _, err := os.Stat(elsewhere); err != nil {
-			return nil, uimsg.Errorf("runtime.shardMissing", elsewhere)
-		}
-		shards = append(shards, elsewhere)
+		return nil, uimsg.Errorf("runtime.shardMissing", filepath.Join(counterpart, name))
 	}
 	return shards, nil
 }

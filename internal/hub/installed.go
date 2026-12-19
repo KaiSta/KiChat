@@ -77,7 +77,8 @@ func InstalledFile(modelsRoot, engramDir, repo, path string) bool {
 	if fileAt(modelsRoot, repo, path) {
 		return true
 	}
-	if strings.TrimSpace(engramDir) == "" || !rt.IsSplitShard(filepath.Base(path)) {
+	name := filepath.Base(path)
+	if strings.TrimSpace(engramDir) == "" || !(rt.IsSplitShard(name) || rt.IsEngramTable(name)) {
 		return false
 	}
 	return fileAt(engramDir, repo, path)
@@ -137,16 +138,37 @@ func Uninstall(modelsRoot, engramDir, path string) (int64, error) {
 	if found == nil {
 		return 0, ErrNotInstalled
 	}
+	// A shared engram table (ngram/) can belong to several quants of one model; keep it
+	// while another installed row still uses it.
+	shared := map[string]bool{}
+	for i := range models {
+		if models[i].Path == found.Path {
+			continue
+		}
+		for _, file := range models[i].Files {
+			shared[file] = true
+		}
+	}
+	var freed int64
 	for _, file := range found.Files {
+		if shared[file] {
+			continue
+		}
+		if info, err := os.Stat(file); err == nil {
+			freed += info.Size()
+		}
 		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, err
 		}
 	}
 	for _, file := range found.Files {
+		if shared[file] {
+			continue
+		}
 		pruneEmpty(filepath.Dir(file), modelsRoot)
 		pruneEmpty(filepath.Dir(file), engramDir)
 	}
-	return found.Size, nil
+	return freed, nil
 }
 
 // pruneEmpty removes dir and then its parents while they are empty and still below root. A

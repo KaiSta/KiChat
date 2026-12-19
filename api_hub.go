@@ -63,6 +63,11 @@ type HubFile struct {
 	// Installed says this file already sits where the store would put it, so the row shows
 	// that instead of offering a second download of the same bytes (§6.4).
 	Installed bool `json:"installed"`
+	// Files is every file an install queues: the model, split shards, a shared engram
+	// table (marked lazy) and a matching projector. Never nil, because the view maps it.
+	Files []HubPickFile `json:"files"`
+	// EngramDir is where lazy files go when Runtime.EngramDir names a folder.
+	EngramDir string `json:"engramDir"`
 }
 
 // HubDownloadSpec is one file the window asks for. It is the bridge's own type rather
@@ -149,7 +154,9 @@ func (a *App) HubSearch(query, sort string, limit int) ([]HubRepo, error) {
 //
 // The tree also holds READMEs, tokenizer configs and quantisation notes of every other
 // file in the repository; only GGUFs are offered, and the mmproj entries are marked so
-// the view can offer one as an addition to a model rather than as a model.
+// the view can offer one as an addition to a model rather than as a model. Every row
+// carries the complete set an Install queues, including split shards, a shared engram
+// table and the matching projector.
 func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 	client, _, err := a.hubServices()
 	if err != nil {
@@ -162,11 +169,28 @@ func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 	// The other place a shard can be: an install names the engram folder for the one file
 	// llama.cpp reads from disk, so the row for that file has to count it there too.
 	engramFolder := strings.TrimSpace(a.Settings().Runtime.EngramDir)
+	modelsRoot := a.hubDownloadDir()
 	out := make([]HubFile, 0, len(files))
 	for _, file := range files {
 		name := path.Base(file.Path)
 		if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
 			continue
+		}
+		parts := hub.InstallSet(files, file)
+		engramDir := ""
+		for _, part := range parts {
+			if part.Lazy {
+				engramDir = engramFolder
+				break
+			}
+		}
+		partFiles := hubPickFiles(parts)
+		installed := len(partFiles) > 0
+		for i := range partFiles {
+			partFiles[i].Installed = hub.InstalledFile(modelsRoot, engramFolder, repo, parts[i].Path)
+			if !partFiles[i].Installed {
+				installed = false
+			}
 		}
 		out = append(out, HubFile{
 			Path:      file.Path,
@@ -174,7 +198,9 @@ func (a *App) HubRepoFiles(repo, revision string) ([]HubFile, error) {
 			Size:      file.Size,
 			Digest:    file.Digest,
 			Projector: rt.IsProjector(name),
-			Installed: hub.InstalledFile(a.hubDownloadDir(), engramFolder, repo, file.Path),
+			Installed: installed,
+			Files:     partFiles,
+			EngramDir: engramDir,
 		})
 	}
 	return out, nil
@@ -390,13 +416,16 @@ type HubPick struct {
 	ProjectorDigest string `json:"projectorDigest"`
 }
 
-// HubPickFile is one file of a pick: what StartHubDownload takes.
+// HubPickFile is one file of a pick or a repository row: what StartHubDownload takes.
 type HubPickFile struct {
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	Digest string `json:"digest"`
 	// Lazy is the shard llama.cpp reads from disk per token instead of holding.
 	Lazy bool `json:"lazy"`
+	// Installed says this file already sits where the install would put it, so a
+	// partly installed set fetches only the files it is missing.
+	Installed bool `json:"installed"`
 }
 
 // hubPickFiles is Pick.Files as the bridge sends it: never nil, because the view maps
@@ -506,6 +535,9 @@ func (a *App) HubRecommendations(freeVRAM, totalVRAM int64) (HubShelf, error) {
 			engramDir = engramFolder
 		}
 		row := mapHubPick(pick, prismInstalled, engramDir)
+		for i := range row.Files {
+			row.Files[i].Installed = hub.InstalledFile(modelsRoot, engramFolder, pick.Repo, pick.Files[i].Path)
+		}
 		row.OverRam = hub.OverSystemRAM(pick.InRAM, systemRAM)
 		row.Installed = hub.PickInstalled(pick, modelsRoot, engramFolder)
 		if pick.Placement == hub.PlacementExpertsRAM {

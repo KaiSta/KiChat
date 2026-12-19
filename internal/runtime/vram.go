@@ -17,12 +17,10 @@ func CardBytes(modelPath, mmproj, modelsRoot, engramDir string, tableOnCPU bool)
 	if path == "" {
 		return 0
 	}
-	dir := filepath.Dir(path)
-	prefix, _, count, split := SplitShard(filepath.Base(path))
+	_, _, count, split := SplitShard(filepath.Base(path))
 	var total int64
 	if split && count > 1 {
-		elsewhere := EngramCounterpart(modelsRoot, dir, engramDir)
-		size, complete := ShardSetSize(dir, elsewhere, prefix, count)
+		size, complete := ModelSetSize(path, modelsRoot, engramDir)
 		if !complete {
 			return 0
 		}

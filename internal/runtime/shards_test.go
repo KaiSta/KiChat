@@ -233,3 +233,115 @@ func TestLazyTableSizeAsksTheLastShard(t *testing.T) {
 		t.Errorf("a single file = %d bytes of table, want none", got)
 	}
 }
+
+// TestSharedEngramTableCompletesASplitSet: ISTA-DASLab publishes a quant as shard 1
+// of 2 and keeps one shared table in ngram/ for every quant. The scan must list the
+// quant with the table counted, hide the table, and the start must find the table for
+// --shard and for the CPU pin.
+func TestSharedEngramTableCompletesASplitSet(t *testing.T) {
+	root := t.TempDir()
+	engram := t.TempDir()
+	repo := filepath.Join(root, "ISTA-DASLab", "Qwen4-35B-A3B-GSQ-RCO-GGUF")
+	weights := filepath.Join(repo, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+	table := filepath.Join(repo, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf")
+	bigger := filepath.Join(repo, "ngram", "Qwen4-35B-A3B-ngram-BF16.gguf")
+	other := filepath.Join(repo, "ngram", "Other-7B-ngram-Q8_0.gguf")
+	tableData := splitSetHeader("per_layer_token_embd.weight")
+	writeTestFile(t, weights, make([]byte, 10))
+	writeTestFile(t, table, tableData)
+	writeTestFile(t, bigger, append(append([]byte{}, tableData...), make([]byte, 100)...))
+	writeTestFile(t, other, make([]byte, 5))
+
+	scan, err := ScanModelFolder(root, "")
+	if err != nil {
+		t.Fatalf("ScanModelFolder: %v", err)
+	}
+	if len(scan.Files) != 1 {
+		t.Fatalf("files = %+v, want the quant once and no table row", scan.Files)
+	}
+	if got := scan.Files[0].Path; got != weights {
+		t.Errorf("listed %q, want the first shard %q", got, weights)
+	}
+	if want := int64(10 + len(tableData)); scan.Files[0].Size != want {
+		t.Errorf("set size = %d, want %d", scan.Files[0].Size, want)
+	}
+
+	// The smaller matching table is the set's companion; the larger BF16 table and the
+	// other model's table are not part of this model.
+	files := ModelFiles(weights, root, "")
+	if len(files) != 2 || files[1] != table {
+		t.Errorf("ModelFiles = %v, want weights and %s only", files, table)
+	}
+	if got, want := LazyTableSize(weights, root, ""), int64(len(tableData)); got != want {
+		t.Errorf("LazyTableSize = %d, want the table's %d", got, want)
+	}
+	if got, ok := ModelSetSize(weights, root, ""); !ok || got != int64(10+len(tableData)) {
+		t.Errorf("ModelSetSize = %d, %v; want the complete set", got, ok)
+	}
+	if got := CardBytes(weights, "", root, "", false); got != int64(10+len(tableData)) {
+		t.Errorf("CardBytes with the table on the card = %d, want the whole set", got)
+	}
+	if got := CardBytes(weights, "", root, "", true); got != 10 {
+		t.Errorf("CardBytes with the table on the CPU = %d, want the weights only", got)
+	}
+
+	// The same table in the configured engram folder is still found, and removing it
+	// leaves the quant incomplete rather than offering a model that cannot load.
+	if err := os.Remove(table); err != nil {
+		t.Fatalf("remove table: %v", err)
+	}
+	moved := filepath.Join(engram, "ISTA-DASLab", "Qwen4-35B-A3B-GSQ-RCO-GGUF", "ngram", filepath.Base(table))
+	writeTestFile(t, moved, tableData)
+	if got, ok := ModelSetSize(weights, root, engram); !ok || got != int64(10+len(tableData)) {
+		t.Errorf("ModelSetSize with the table in engram = %d, %v; want complete", got, ok)
+	}
+	if got := LazyTableSize(weights, root, engram); got != int64(len(tableData)) {
+		t.Errorf("LazyTableSize in the engram folder = %d, want %d", got, len(tableData))
+	}
+	if got := CardBytes(weights, "", root, engram, true); got != 10 {
+		t.Errorf("CardBytes with the moved table pinned = %d, want the weights only", got)
+	}
+	if files := ModelFiles(weights, root, engram); len(files) != 2 || files[1] != moved {
+		t.Errorf("ModelFiles with the moved table = %v, want weights and %s", files, moved)
+	}
+	if scan, err := ScanModelFolder(root, engram); err != nil || len(scan.Files) != 1 || scan.Files[0].Path != weights {
+		t.Errorf("ScanModelFolder with the moved table = %+v, %v; want the quant once", scan, err)
+	}
+	if err := os.Remove(moved); err != nil {
+		t.Fatalf("remove moved table: %v", err)
+	}
+	// With Q8_0 gone the larger matching BF16 table is the fallback, not a missing
+	// companion; only removing every matching table makes the set incomplete.
+	if got, ok := ModelSetSize(weights, root, engram); !ok || got != int64(10+len(tableData)+100) {
+		t.Errorf("ModelSetSize after removing Q8_0 = %d, %v; want the BF16 fallback", got, ok)
+	}
+	if err := os.Remove(bigger); err != nil {
+		t.Fatalf("remove BF16 table: %v", err)
+	}
+	if _, ok := ModelSetSize(weights, root, engram); ok {
+		t.Error("a set with no matching table is still reported complete")
+	}
+	if got := CardBytes(weights, "", root, engram, false); got != 0 {
+		t.Errorf("CardBytes of an incomplete set = %d, want 0", got)
+	}
+}
+
+// TestSharedEngramTableInAQuantSubfolder: a publisher may keep each quant's table in
+// the quant's own folder; the search includes that folder as well as the repo root.
+func TestSharedEngramTableInAQuantSubfolder(t *testing.T) {
+	root := t.TempDir()
+	quant := filepath.Join(root, "org", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M")
+	weights := filepath.Join(quant, "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf")
+	table := filepath.Join(quant, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf")
+	tableData := splitSetHeader("per_layer_token_embd.weight")
+	writeTestFile(t, weights, make([]byte, 10))
+	writeTestFile(t, table, tableData)
+
+	if got, ok := ModelSetSize(weights, root, ""); !ok || got != int64(10+len(tableData)) {
+		t.Errorf("ModelSetSize = %d, %v; want the quant and its own ngram table", got, ok)
+	}
+	files := ModelFiles(weights, root, "")
+	if len(files) != 2 || files[1] != table {
+		t.Errorf("ModelFiles = %v, want weights and %s", files, table)
+	}
+}

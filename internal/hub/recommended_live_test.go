@@ -56,6 +56,17 @@ func TestRecommendedRowsStillExist(t *testing.T) {
 		} else if len(pick.Files) != 1 || rec.LazyShard != 0 {
 			t.Errorf("%s: a single file resolved with %d entries and LazyShard %d", rec.ID, len(pick.Files), rec.LazyShard)
 		}
+		if rec.TablePattern != "" {
+			lazy := 0
+			for _, file := range pick.Files {
+				if file.Lazy {
+					lazy++
+				}
+			}
+			if lazy != 1 || pick.LazyBytes <= 0 {
+				t.Errorf("%s: shared table resolved with %d lazy files and %d lazy bytes", rec.ID, lazy, pick.LazyBytes)
+			}
+		}
 		// A dense row has to fit the card its own floor names — weights plus the projector it
 		// installs — or that tier reads the pick *CPU only*: the defect `PTQ1_0` and the
 		// Spark 2.5 row exist to avoid. A mixture is exempt, its cost being the active path.

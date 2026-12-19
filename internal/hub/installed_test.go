@@ -222,4 +222,66 @@ func TestInstalledFileCountsAShardInEitherPlace(t *testing.T) {
 	if !InstalledFile(modelsRoot, engramDir, repo, shard) {
 		t.Fatal("a shard beside its siblings is installed too")
 	}
+	// A shared table is looked for in the engram folder as well, because the store moves
+	// it there like a lazy shard.
+	const table = "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+	if InstalledFile(modelsRoot, engramDir, repo, table) {
+		t.Fatal("the table is not installed yet")
+	}
+	put(t, at(engramDir, table), 6)
+	if !InstalledFile(modelsRoot, engramDir, repo, table) {
+		t.Fatal("the shared table in the engram folder is installed")
+	}
+}
+
+// TestUninstallKeepsASharedEngramTable: one ngram/ table serves several quants of a model;
+// removing one quant must leave the table for the other, and removing the last frees it.
+func TestUninstallKeepsASharedEngramTable(t *testing.T) {
+	root := t.TempDir()
+	modelsRoot := filepath.Join(root, "models")
+	engramDir := filepath.Join(root, "engram")
+	const repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+	const tablePath = "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+	const firstPath = "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+	const secondPath = "Qwen4-35B-A3B-GSQ-RCO-Q4_K_M-00001-of-00002.gguf"
+	at := func(path string) string {
+		t.Helper()
+		target, err := TargetPath(modelsRoot, repo, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+	first, second, table := at(firstPath), at(secondPath), at(tablePath)
+	put(t, first, 8)
+	put(t, second, 16)
+	put(t, table, 6)
+
+	models, err := InstalledModels(modelsRoot, engramDir)
+	if err != nil || len(models) != 2 {
+		t.Fatalf("InstalledModels = %+v, %v; want two quants sharing one table", models, err)
+	}
+	freed, err := Uninstall(modelsRoot, engramDir, first)
+	if err != nil {
+		t.Fatalf("Uninstall first: %v", err)
+	}
+	if freed != 8 {
+		t.Errorf("first uninstall freed %d, want only its 8 weights", freed)
+	}
+	if _, err := os.Stat(table); err != nil {
+		t.Fatalf("the shared table was removed while the second quant uses it: %v", err)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatalf("the second quant was removed: %v", err)
+	}
+	freed, err = Uninstall(modelsRoot, engramDir, second)
+	if err != nil {
+		t.Fatalf("Uninstall second: %v", err)
+	}
+	if freed != 22 {
+		t.Errorf("second uninstall freed %d, want 16 weights plus the 6 table", freed)
+	}
+	if _, err := os.Stat(table); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the shared table is still there after the last quant: %v", err)
+	}
 }
