@@ -1512,6 +1512,28 @@ export namespace main {
 	        this.size = source["size"];
 	    }
 	}
+	export class HubLMStudioModel {
+	    path: string;
+	    name: string;
+	    model: string;
+	    folder: string;
+	    kind: string;
+	    size: number;
+
+	    static createFrom(source: any = {}) {
+	        return new HubLMStudioModel(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	        this.folder = source["folder"];
+	        this.kind = source["kind"];
+	        this.size = source["size"];
+	    }
+	}
 	export class HubPick {
 	    id: string;
 	    repo: string;

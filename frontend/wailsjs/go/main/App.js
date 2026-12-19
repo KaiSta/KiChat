@@ -194,8 +194,20 @@ export function GetUpscalerStatus() {
   return window['go']['main']['App']['GetUpscalerStatus']();
 }
 
+export function HubDeleteLMStudioModel(arg1) {
+  return window['go']['main']['App']['HubDeleteLMStudioModel'](arg1);
+}
+
 export function HubInstalled() {
   return window['go']['main']['App']['HubInstalled']();
+}
+
+export function HubLMStudioModels() {
+  return window['go']['main']['App']['HubLMStudioModels']();
+}
+
+export function HubMigrateLMStudioModel(arg1) {
+  return window['go']['main']['App']['HubMigrateLMStudioModel'](arg1);
 }
 
 export function HubPictureSets(arg1) {

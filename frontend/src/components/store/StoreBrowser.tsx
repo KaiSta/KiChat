@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { App, formatBytes, formatNumber, timeAgo, type hub } from '../../lib/api'
+import { StoreMigrate } from './StoreMigrate'
 import { StorePictures } from './StorePictures'
 import type { HubQueue } from './StoreQueue'
 import type { MessageKey } from '../../lib/i18n'
@@ -369,10 +370,12 @@ export function StoreBrowser({
                 ? t('hub.picturesSubtitle')
                 : tab === 'installed'
                   ? t('hub.installedSubtitle')
-                  : t('hub.subtitle')}
+                  : tab === 'migrate'
+                    ? t('hub.migrateSubtitle')
+                    : t('hub.subtitle')}
             </p>
-            {/* The catalog shelves share this component; Installed lists what is already
-                in the store's folder instead of what could be downloaded. */}
+            {/* The catalog shelves share this component; Installed and Migrate list what is
+                already on disk instead of what could be downloaded. */}
             <div className="mb-2 flex gap-1" role="tablist">
               <button
                 type="button"
@@ -400,6 +403,15 @@ export function StoreBrowser({
                 onClick={() => setTab('installed')}
               >
                 {t('hub.tabInstalled')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'migrate'}
+                className={`btn btn-sm ${tab === 'migrate' ? 'btn-primary' : ''}`}
+                onClick={() => setTab('migrate')}
+              >
+                {t('hub.tabMigrate')}
               </button>
             </div>
           </div>
@@ -438,7 +450,7 @@ export function StoreBrowser({
             way to put a new one in its place was to remove it first. Saving one over the
             old is the refresh: SetHFToken replaces what the keyring holds, and the flag
             below is read again so a gated row follows it at once. */}
-        {tab !== 'installed' && (
+        {tab !== 'installed' && tab !== 'migrate' && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
           {tokenSet && <span className="faint">{t('hub.tokenSet')}</span>}
           <input
@@ -486,6 +498,10 @@ export function StoreBrowser({
         {tab === 'pictures' && (
           <StorePictures onInstalled={onInstalled} queue={queue} tokenSet={tokenSet} />
         )}
+
+        {/* Models LM Studio already holds, moved into the store's folder or deleted
+            from LM Studio without a new download. */}
+        {tab === 'migrate' && <StoreMigrate onMigrated={refresh} />}
 
         {/* What is already on disk, in its own tab: the same folder the shelf and the
             search would install into, read as a list (§6.4). */}
