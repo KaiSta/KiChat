@@ -671,6 +671,15 @@ const de = {
   'settings.managed.mtpFloorSuggested': 'Empfohlen: {{p}} — damit lohnen sich auch mehr Entwürfe.',
   'settings.managed.mtpFloorHint':
     'Unterhalb dieses Werts hört der MTP-Kopf auf zu entwerfen, statt zu raten; genau das lässt vier bis sechs Entwürfe etwas bringen. 0 schaltet die Grenze aus. Wirkt ab dem nächsten Start.',
+  'settings.managed.dflash': 'DFlash-Drafter (Spekulative Dekodierung)',
+  'settings.managed.dflashDraft': 'Entwurfs-Token (N)',
+  'settings.managed.dflashSuggested': 'Empfohlen für diese Datei: {{n}} Entwurfs-Token.',
+  'settings.managed.dflashHint':
+    'Ein kleiner DFlash-Drafter schlägt Blöcke von Token vor, die das Modell in einem Durchlauf prüft; Muse Glimmer 1.5 wird damit deutlich schneller. 15 Token ist der Wert aus Metas Anleitung und die Blockgröße des Drafters minus eins. Nur eine Datei mit passendem Drafter im selben Ordner kann das — deshalb erscheint die Zeile nur bei ihr. Wirkt ab dem nächsten Start.',
+  'settings.managed.dflashStale':
+    'Neben dieser Datei liegt kein DFlash-Drafter — der gespeicherte Wert bleibt, beim Start wird aber nichts gesendet.',
+  'settings.managed.mtpSuppressedByDflash':
+    'Ein DFlash-Drafter ist aktiv, deshalb wird MTP nicht gesendet. Schalte DFlash aus, um MTP zu nutzen.',
   'settings.managed.tooLarge':
     'Die Gewichte ({{model}}) sind größer als der freie Speicher der erkannten Geräte ({{free}}) — das Modell passt nicht vollständig auf die GPU und wird ganz oder teilweise auf der CPU gerechnet. Eine stärker quantisierte Datei passt eher.',
   'settings.managed.ctx': 'Kontextfenster (-c)',
@@ -1753,6 +1762,8 @@ const de = {
   'hub.noFiles': 'Dieses Repository enthält keine GGUF-Datei.',
   'hub.projector': 'Projektor',
   'hub.projectorHint': 'Wird neben ein Modell geladen, nicht als eigenes.',
+  'hub.drafter': 'DFlash-Drafter',
+  'hub.drafterHint': 'Wird zur schnelleren Texterzeugung neben das Modell geladen, nicht als eigenes.',
   'hub.install': 'Installieren',
   'hub.installedHeading': 'Installierte Modelle',
   'hub.installedTotal': '{{count}} Modelle · {{size}}',
@@ -1794,6 +1805,7 @@ const de = {
   'hub.why.ternary': 'Ein 27B in 6 GB — ternär, nur mit dem PrismML-Build',
   'hub.incomplete': 'Nicht alle Vorschläge konnten gerade geprüft werden.',
   'hub.projectorIncluded': 'Projektor wird mitgeladen · zählt gegen die Karte',
+  'hub.drafterIncluded': 'DFlash-Drafter enthalten · zählt gegen die Karte',
   'hub.shardCount': '{{count}} Dateien',
   'hub.lazyRead': '{{size}} pro Token von der Platte gelesen',
   'hub.why.tiny': '1,1 GB und 256k Kontext: der Agent, der auf eine 4-GB-Karte passt',
@@ -2526,6 +2538,15 @@ const en: Record<keyof typeof de, string> = {
   'settings.managed.mtpFloorSuggested': 'Recommended: {{p}} — this is what makes a longer draft pay.',
   'settings.managed.mtpFloorHint':
     'Below this probability the MTP head stops drafting instead of guessing, which is what lets four to six drafts help. 0 turns the floor off. Applies from the next start.',
+  'settings.managed.dflash': 'DFlash drafter (speculative decoding)',
+  'settings.managed.dflashDraft': 'Draft tokens (N)',
+  'settings.managed.dflashSuggested': 'Recommended for this file: {{n}} draft tokens.',
+  'settings.managed.dflashHint':
+    'A small DFlash drafter proposes blocks of tokens that the model verifies in one pass; it makes Muse Glimmer 1.5 noticeably faster. 15 tokens is the value from Meta\'s guide and the drafter\'s block size less one. Only a file with a matching drafter in its folder can do this, which is why the row appears only for it. Applies from the next start.',
+  'settings.managed.dflashStale':
+    'No DFlash drafter sits beside this file — the stored value is kept, but nothing is sent when it starts.',
+  'settings.managed.mtpSuppressedByDflash':
+    'A DFlash drafter is active, so MTP is not sent. Turn DFlash off to use MTP.',
   'settings.managed.tooLarge':
     'The weights ({{model}}) are larger than the free memory the reported devices have ({{free}}) — the model does not fit on the GPU in full and will be computed on the CPU, wholly or partly. A more strongly quantised file is more likely to fit.',
   'settings.managed.ctx': 'Context window (-c)',
@@ -3574,6 +3595,8 @@ const en: Record<keyof typeof de, string> = {
   'hub.noFiles': 'This repository has no GGUF file.',
   'hub.projector': 'Projector',
   'hub.projectorHint': 'Loaded beside a model, not as one.',
+  'hub.drafter': 'DFlash drafter',
+  'hub.drafterHint': 'Loaded beside a model to speed up text generation, not as one.',
   'hub.install': 'Install',
   'hub.installedHeading': 'Installed models',
   'hub.installedTotal': '{{count}} models · {{size}}',
@@ -3615,6 +3638,7 @@ const en: Record<keyof typeof de, string> = {
   'hub.why.ternary': 'a 27B in 6 GB — ternary, only with the PrismML build',
   'hub.incomplete': 'Not every pick could be checked just now.',
   'hub.projectorIncluded': 'projector included · counted against the card',
+  'hub.drafterIncluded': 'DFlash drafter included · counted against the card',
   'hub.shardCount': '{{count}} files',
   'hub.lazyRead': '{{size}} read from disk per token',
   'hub.why.tiny': '1.1 GB and 256k of context: the agent that fits a 4 GB card',
@@ -4295,6 +4319,13 @@ const zh: Record<keyof typeof de, string> = {
   'settings.managed.mtpFloorSuggested': '建议值：{{p}}——有了它，更长的草稿才划算。',
   'settings.managed.mtpFloorHint':
     '低于该概率时，MTP 头会停止草拟而不是继续猜测；这正是四个到六个草稿能带来收益的原因。0 表示不设下限。修改从下次启动起生效。',
+  'settings.managed.dflash': 'DFlash 草稿模型（投机解码）',
+  'settings.managed.dflashDraft': '草稿 token 数（N）',
+  'settings.managed.dflashSuggested': '此文件的建议值：{{n}} 个草稿 token。',
+  'settings.managed.dflashHint':
+    '小型 DFlash 草稿模型会一次提出一组 token，由模型一次校验；这能让 Muse Glimmer 1.5 明显更快。15 个 token 来自 Meta 的指南，也是草稿模型块大小减一。只有同目录下有匹配草稿模型的文件才能使用，因此该行只对它们显示。修改从下次启动起生效。',
+  'settings.managed.dflashStale': '此文件旁边没有 DFlash 草稿模型——保存的值会保留，但启动时不会发送任何参数。',
+  'settings.managed.mtpSuppressedByDflash': 'DFlash 草稿模型已启用，因此不会发送 MTP。关闭 DFlash 后可使用 MTP。',
   'settings.managed.tooLarge':
     '权重（{{model}}）大于所识别设备的可用显存（{{free}}）——模型无法完整放入 GPU，将全部或部分在 CPU 上计算。量化程度更高的文件更有可能放得下。',
   'settings.managed.ctx': '上下文窗口（-c）',
@@ -5233,6 +5264,8 @@ const zh: Record<keyof typeof de, string> = {
   'hub.noFiles': '该仓库中没有 GGUF 文件。',
   'hub.projector': '投影器',
   'hub.projectorHint': '与模型一同加载，而不是作为模型。',
+  'hub.drafter': 'DFlash 草稿模型',
+  'hub.drafterHint': '与模型一同加载以加快文本生成，而不是作为模型。',
   'hub.install': '安装',
   'hub.installedHeading': '已安装的模型',
   'hub.installedTotal': '{{count}} 个模型 · {{size}}',
@@ -5274,6 +5307,7 @@ const zh: Record<keyof typeof de, string> = {
   'hub.why.ternary': '27B 压缩到 6 GB —— 三值量化，仅 PrismML 构建可运行',
   'hub.incomplete': '刚才未能检查全部推荐。',
   'hub.projectorIncluded': '包含投影器 · 计入显存判断',
+  'hub.drafterIncluded': '包含 DFlash 草稿模型 · 计入显存判断',
   'hub.shardCount': '{{count}} 个文件',
   'hub.lazyRead': '每个 token 从磁盘读取 {{size}}',
   'hub.why.tiny': '1.1 GB、256k 上下文：能装进 4 GB 显卡的智能体模型',

@@ -3999,7 +3999,7 @@ Available tools: {{tool_list}}`,
     20: [
       // 15.69 GB of text weights with no projector, inside a 20 GiB card's 19 GiB usable;
       // the 24 GiB shelf keeps the official repo with its vision projector.
-      { id: 'muse-glimmer-1.5-30b-20', repo: 'unsloth/Muse-Glimmer-1.5-30B-GGUF', path: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', name: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', size: 15686273120, digest: `sha256:${'3'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 15686273120, inRamBytes: 0, why: 'hub.why.glimmerText', since: 'unreleased', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+      { id: 'muse-glimmer-1.5-30b-20', repo: 'unsloth/Muse-Glimmer-1.5-30B-GGUF', path: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', name: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', size: 15686273120, digest: `sha256:${'3'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 17570260352, inRamBytes: 0, why: 'hub.why.glimmerText', since: 'unreleased', needs: ['dflash'], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '', drafterPath: 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf', drafterName: 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf', drafterSize: 1883987232, drafterDigest: `sha256:${'d'.repeat(64)}` },
     ],
     24: [
       { id: 'qwen38-27b', repo: 'unsloth/Qwen3.8-27B-GGUF', path: 'Qwen3.8-27B-UD-Q4_K_M.gguf', name: 'Qwen3.8-27B-UD-Q4_K_M.gguf', size: 16560000000, digest: `sha256:${'f'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 16560000000, inRamBytes: 0, why: 'hub.why.allround', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'e'.repeat(64)}` },
@@ -4017,6 +4017,10 @@ Available tools: {{tool_list}}`,
       row.files ??= [{ path: row.path, size: row.size, digest: row.digest, lazy: false }]
       row.lazyBytes ??= 0
       row.engramDir ??= ''
+      row.drafterPath ??= ''
+      row.drafterName ??= ''
+      row.drafterSize ??= 0
+      row.drafterDigest ??= ''
     }
   }
 
@@ -4523,6 +4527,11 @@ Available tools: {{tool_list}}`,
       const mtp = /mtp/i.test(String(path))
       const blockCount = moe ? 48 : 32
       const expertCount = moe ? 256 : 0
+      // Muse Glimmer 1.5 ships a DFlash drafter beside the model; the panel shows its row
+      // only when the probe names one.
+      const draftPath = /glimmer/i.test(String(path))
+        ? String(path).replace(/[^/\\]+$/, 'dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf')
+        : ''
       const fits = !freeBytes || !(modelBytes > freeBytes)
       const suggested =
         !moe || fits
@@ -4539,6 +4548,8 @@ Available tools: {{tool_list}}`,
         suggestedLayers: suggested,
         suggestedMtpTokens: mtp ? 3 : 0,
         suggestedMtpConfidence: mtp ? 0.75 : 0,
+        draftPath,
+        suggestedDflashTokens: draftPath ? 15 : 0,
       })
     },
     // The whole listing in one call, keyed by path — the same rule as the single

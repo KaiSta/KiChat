@@ -155,6 +155,24 @@ func IsProjector(name string) bool {
 	return false
 }
 
+// IsDrafter reports whether a GGUF is a DFlash speculative-decoding drafter rather
+// than a model. Publishers put `dflash` in the name (`dflash-Muse-Glimmer-1.5-30B-…`),
+// and the file is loaded beside its target model with `--model-draft`, never as `-m`.
+func IsDrafter(name string) bool {
+	lower := strings.ToLower(name)
+	if !strings.HasSuffix(lower, ".gguf") {
+		return false
+	}
+	for _, token := range strings.FieldsFunc(lower, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+	}) {
+		if token == "dflash" {
+			return true
+		}
+	}
+	return false
+}
+
 // IsEngramTable reports whether a GGUF is a standalone per-layer embedding table
 // rather than a model: publishers call it `engram` or `ngram` as a name token, and keep
 // it apart so several quants of one model can share it.
@@ -177,6 +195,12 @@ func IsEngramTable(name string) bool {
 // same token rule that matches a projector sitting beside a local model file.
 func ProjectorFitsModel(modelName, projectorName string) bool {
 	return subsetOf(modelTokens(projectorName), modelTokens(modelName))
+}
+
+// DraftFitsModel reports whether a DFlash drafter's name can belong to a model, by the
+// same token rule that pairs a drafter sitting beside a local model file.
+func DraftFitsModel(modelName, draftName string) bool {
+	return IsDrafter(draftName) && subsetOf(modelTokens(draftName), modelTokens(modelName))
 }
 
 // TableFitsModel reports whether a standalone engram table's name can belong to a model.
@@ -274,7 +298,7 @@ func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 			if !strings.HasSuffix(strings.ToLower(name), ".gguf") {
 				continue
 			}
-			if IsProjector(name) || IsEngramTable(name) {
+			if IsProjector(name) || IsEngramTable(name) || IsDrafter(name) {
 				continue
 			}
 			fileInfo, err := entry.Info()
@@ -330,7 +354,7 @@ func ScanModelFolder(dir, engramDir string) (ModelFolderScan, error) {
 // sits beside `mmproj-Qwen3-VL-8B-Instruct-F16.gguf` — and counting them would make a
 // model and its own projector look less alike than two projectors of that model look
 // to each other.
-var fileTypeToken = regexp.MustCompile(`^(mmproj|ngram|engram|f\d+|bf\d+|fp\d+|i?q\d+.*)$`)
+var fileTypeToken = regexp.MustCompile(`^(mmproj|ngram|engram|dflash|f\d+|bf\d+|fp\d+|i?q\d+.*)$`)
 
 // modelTokens is the set of tokens in a GGUF file name that identify the model,
 // lowercased and with the file-type tokens above removed.
@@ -354,7 +378,7 @@ func modelTokens(name string) map[string]bool {
 		if fileTypeToken.MatchString(token) {
 			// A quant is written as a token plus its tail (`Q4_K_M`, `Q8_0`,
 			// `IQ3_XXS`): the tail pieces are part of the precision, not the model.
-			if token != "mmproj" && token != "ngram" && token != "engram" {
+			if token != "mmproj" && token != "ngram" && token != "engram" && token != "dflash" {
 				quantTail = true
 			}
 			continue
@@ -395,11 +419,12 @@ func ProjectorsBeside(modelPath string) []string {
 	if modelPath == "" || !filepath.IsAbs(modelPath) {
 		return []string{}
 	}
-	return projectorsIn(filepath.Dir(modelPath))
+	return companionsIn(filepath.Dir(modelPath), IsProjector)
 }
 
-// projectorsIn lists the projector GGUFs directly in one folder, sorted by name.
-func projectorsIn(dir string) []string {
+// companionsIn lists the GGUFs directly in one folder that kind accepts, sorted by
+// name so two scans of one folder agree.
+func companionsIn(dir string, kind func(string) bool) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return []string{}
@@ -407,13 +432,25 @@ func projectorsIn(dir string) []string {
 	found := []string{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".gguf") || !IsProjector(name) {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".gguf") || !kind(name) {
 			continue
 		}
 		found = append(found, filepath.Join(dir, name))
 	}
 	sort.Strings(found)
 	return found
+}
+
+// MatchDrafter names the DFlash drafter that belongs to a model file, or "" when the
+// folder holds none, holds one that belongs to another model, or holds several that fit
+// equally well. The rules are the projector's: every token of the drafter's name must be
+// in the model's, and a tie is left for the user rather than guessed.
+func MatchDrafter(modelPath string) string {
+	modelPath = strings.TrimSpace(modelPath)
+	if modelPath == "" || !filepath.IsAbs(modelPath) {
+		return ""
+	}
+	return matchCompanionIn(filepath.Dir(modelPath), modelPath, IsDrafter)
 }
 
 // MatchProjector names the projector that belongs to a model file, or "" when the
@@ -443,14 +480,14 @@ func MatchProjector(modelPath string) string {
 	if modelPath == "" || !filepath.IsAbs(modelPath) {
 		return ""
 	}
-	return matchProjectorIn(filepath.Dir(modelPath), modelPath)
+	return matchCompanionIn(filepath.Dir(modelPath), modelPath, IsProjector)
 }
 
-// matchProjectorIn is MatchProjector against one folder, which is what lets a model in a
-// quant subfolder also be measured against the repository root above it — where the store
-// installs `mmproj-*.gguf` for a vision pick.
-func matchProjectorIn(dir, modelPath string) string {
-	candidates := projectorsIn(dir)
+// matchCompanionIn is MatchProjector/MatchDrafter against one folder, which is what lets a
+// model in a quant subfolder also be measured against the repository root above it — where
+// the store installs a projector or drafter pick beside the quant folder.
+func matchCompanionIn(dir, modelPath string, kind func(string) bool) string {
+	candidates := companionsIn(dir, kind)
 	if len(candidates) == 0 {
 		return ""
 	}

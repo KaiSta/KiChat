@@ -978,6 +978,12 @@ type ManagedModel struct {
 	// together — a longer draft only pays with a floor — yet either can be set alone.
 	// Absent follows the recommendation (0.75); a stored 0 is a deliberate "no floor".
 	MTPConfidence map[string]float64 `json:"mtpConfidence,omitempty"`
+	// DFlash keeps, per file, how many tokens a DFlash drafter may propose before the
+	// model verifies them — llama.cpp's `--model-draft` with `--spec-type draft-dflash`
+	// and `--spec-draft-n-max N`. Keyed by path like MTP, and with the same three states:
+	// absent follows the recommendation (15) when a matching drafter sits beside the
+	// model, 0 is a deliberate off, and a stored count is used as it is.
+	DFlash map[string]int `json:"dflash,omitempty"`
 	// Runtime keeps, per file, the build family a start runs it with — the preference a
 	// global picker cannot express: Qwen4 on the Vulkan build while everything else stays
 	// on ROCm. Keyed by path for the same reason as Experts: the chat's picker moves only
@@ -1259,6 +1265,10 @@ const (
 // because losing the setting would be worse than lowering it.
 const MaxMTPDrafts = 16
 
+// MaxDFlashDrafts bounds a stored DFlash draft count. The Muse Glimmer 1.5 drafter is
+// trained for a 16-token block and llama.cpp clamps to it, so this matches MTP's limit.
+const MaxDFlashDrafts = 16
+
 // MaxFitTargetMiB bounds a stored `--fit-target`. It is a margin kept free beside a
 // model, and no card is served by leaving more than half of a 32 GB one for the
 // desktop — past this a start would be refusing itself the memory it was asked to
@@ -1354,26 +1364,26 @@ func normaliseExpertChoices(mm *ManagedModel) {
 	mm.Experts = out
 }
 
-// normaliseMTPChoices repairs the per-file multi-token prediction counts.
+// normaliseDraftChoices repairs the per-file draft counts for MTP and DFlash.
 //
 // Zero is kept: it is the stored "off", and the only way to say that about a file whose
-// header has the heads without also turning the setting into "whatever the app
-// recommends". A negative count is not a setting and drops out. A count past
-// MaxMTPDrafts is clamped for the same reason the number field has a maximum — the value
-// is still usable, and losing it over a typed extra digit would be worse.
-func normaliseMTPChoices(mm *ManagedModel) {
-	out := make(map[string]int, len(mm.MTP))
-	for path, drafts := range mm.MTP {
+// model or drafter is present without also turning the setting into "whatever the app
+// recommends". A negative count is not a setting and drops out. A count past limit is
+// clamped for the same reason the number field has a maximum — the value is still usable,
+// and losing it over a typed extra digit would be worse.
+func normaliseDraftChoices(choices map[string]int, limit int) map[string]int {
+	out := make(map[string]int, len(choices))
+	for path, drafts := range choices {
 		path = strings.TrimSpace(path)
 		if path == "" || drafts < 0 {
 			continue
 		}
-		out[path] = min(drafts, MaxMTPDrafts)
+		out[path] = min(drafts, limit)
 	}
 	if len(out) == 0 {
-		out = nil
+		return nil
 	}
-	mm.MTP = out
+	return out
 }
 
 // normaliseRuntimeChoices repairs the per-file build families.
@@ -2041,9 +2051,17 @@ func (s Settings) Clone() Settings {
 				}
 				mm.MTPConfidence = floors
 			}
-			// And the fifth: the build family pinned to a file. A shared map would be
+			// And the fifth: the DFlash draft counts, keyed per file like MTP.
+			if mm.DFlash != nil {
+				dflash := make(map[string]int, len(mm.DFlash))
+				for path, drafts := range mm.DFlash {
+					dflash[path] = drafts
+				}
+				mm.DFlash = dflash
+			}
+			// And the sixth: the build family pinned to a file. A shared map would be
 			// written by a picker while another goroutine marshals the settings, the
-			// same race the four above exist to avoid.
+			// same race the five above exist to avoid.
 			if mm.Runtime != nil {
 				runtimes := make(map[string]string, len(mm.Runtime))
 				for path, family := range mm.Runtime {
@@ -2244,7 +2262,8 @@ func (s *Settings) normalise() {
 		mm.Offload = normaliseOffload(mm.Offload)
 		mm.FitTargetMiB = normaliseFitTarget(mm.FitTargetMiB)
 		normaliseExpertChoices(&mm)
-		normaliseMTPChoices(&mm)
+		mm.MTP = normaliseDraftChoices(mm.MTP, MaxMTPDrafts)
+		mm.DFlash = normaliseDraftChoices(mm.DFlash, MaxDFlashDrafts)
 		normaliseRuntimeChoices(&mm)
 		normaliseMTPConfidence(&mm)
 		mm.MLX = NormaliseMLX(mm.MLX)

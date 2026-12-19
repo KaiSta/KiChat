@@ -546,7 +546,7 @@ func TestEveryRowIsShapedLikeItsComment(t *testing.T) {
 			t.Errorf("%s has the unknown kind %q", rec.ID, rec.Kind)
 		}
 		for _, need := range rec.Needs {
-			if need != NeedProjector && need != NeedPrism {
+			if need != NeedProjector && need != NeedPrism && need != NeedDrafter {
 				t.Errorf("%s needs %q, which no install can act on", rec.ID, need)
 			}
 		}
@@ -708,8 +708,9 @@ func TestInstallSetExpandsEveryRowOfARepository(t *testing.T) {
 }
 
 // TestResolveMuseGlimmerUsesOfficialModelAndProjector: Meta's repository also carries a
-// dflash drafter that matches a loose Q4_K pattern; the row installs only the 30B model and
-// its projector, and its floor is 24 GiB because the 17.35 GB pair does not fit 16 GiB.
+// dflash drafter that matches a loose Q4_K pattern; the row installs the 30B model, its
+// projector and the matching drafter, and its floor is 24 GiB because the 19.23 GB set
+// does not fit 16 GiB.
 func TestResolveMuseGlimmerUsesOfficialModelAndProjector(t *testing.T) {
 	const (
 		model   = int64(15_686_273_440)
@@ -736,22 +737,33 @@ func TestResolveMuseGlimmerUsesOfficialModelAndProjector(t *testing.T) {
 	if pick.Path != "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" || pick.Projector != "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" {
 		t.Errorf("pick = %+v, want Meta's model and projector", pick)
 	}
-	if pick.Size != model || pick.Resident != model+project {
-		t.Errorf("size/resident = %d/%d, want %d/%d", pick.Size, pick.Resident, model, model+project)
+	if pick.Drafter != draftName || pick.DrafterSize != draft {
+		t.Errorf("drafter = %q (%d), want %q (%d)", pick.Drafter, pick.DrafterSize, draftName, draft)
 	}
-	if pick.Placement != PlacementFits || pick.OnCard != model+project || pick.InRAM != 0 {
-		t.Errorf("placement = %q onCard %d inRAM %d, want fits with model and projector", pick.Placement, pick.OnCard, pick.InRAM)
+	if pick.Size != model || pick.Resident != model+project+draft {
+		t.Errorf("size/resident = %d/%d, want %d/%d", pick.Size, pick.Resident, model, model+project+draft)
+	}
+	if pick.Placement != PlacementFits || pick.OnCard != model+project+draft || pick.InRAM != 0 {
+		t.Errorf("placement = %q onCard %d inRAM %d, want fits with model, projector and drafter", pick.Placement, pick.OnCard, pick.InRAM)
 	}
 	if low, err := Resolve(context.Background(), lister, rec, 16*GiB); err != nil {
 		t.Fatalf("Resolve at 16 GiB: %v", err)
 	} else if low.Placement != PlacementCPU {
-		t.Errorf("placement on 16 GiB = %q, want CPU only: 17.35 GB exceeds 15 GiB usable", low.Placement)
+		t.Errorf("placement on 16 GiB = %q, want CPU only: 19.23 GB exceeds 15 GiB usable", low.Placement)
+	}
+	// A row that needs the drafter is not offered when the repository no longer has one.
+	without, err := Resolve(context.Background(), &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		gguf("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", model),
+		gguf("mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", project),
+	}}}, rec, 24*GiB)
+	if !errors.Is(err, ErrNoMatch) {
+		t.Errorf("Resolve without the drafter = %+v, %v; want ErrNoMatch", without, err)
 	}
 }
 
 // TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB: the 20 GiB row takes Unsloth's
-// UD-Q4_K_XL text model with no projector, so it leaves room on a 20 GiB card's 19 GiB
-// usable for KV cache and runtime buffers. A 16 GiB card sees neither Muse row.
+// UD-Q4_K_XL text model with no projector and its matching DFlash drafter, so the pair
+// still fits a 20 GiB card's 19 GiB usable. A 16 GiB card sees neither Muse row.
 func TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB(t *testing.T) {
 	const (
 		model   = int64(15_686_273_120)
@@ -759,8 +771,8 @@ func TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB(t *testing.T) {
 		draft   = int64(1_883_987_232)
 	)
 	rec := row(t, "muse-glimmer-1.5-30b-20")
-	if rec.MinVRAM != 20 || rec.Kind != KindDense || len(rec.Needs) != 0 {
-		t.Fatalf("row = %+v, want a 20 GiB dense pick with no projector", rec)
+	if rec.MinVRAM != 20 || rec.Kind != KindDense || len(rec.Needs) != 1 || rec.Needs[0] != NeedDrafter {
+		t.Fatalf("row = %+v, want a 20 GiB dense pick that needs only a drafter", rec)
 	}
 	const draftName = "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
 	if ok, err := path.Match(strings.ToLower(rec.Pattern), strings.ToLower(draftName)); err != nil || ok {
@@ -778,11 +790,14 @@ func TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB(t *testing.T) {
 	if pick.Path != "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf" || pick.Projector != "" {
 		t.Errorf("pick = %+v, want Unsloth's text model and no projector", pick)
 	}
-	if pick.Size != model || pick.Resident != model || len(pick.Files) != 1 || pick.Files[0].Path != pick.Path {
-		t.Errorf("size/resident/files = %d/%d/%+v, want only the model %d", pick.Size, pick.Resident, pick.Files, model)
+	if pick.Drafter != draftName || pick.DrafterSize != draft {
+		t.Errorf("drafter = %q (%d), want %q (%d)", pick.Drafter, pick.DrafterSize, draftName, draft)
 	}
-	if pick.Placement != PlacementFits || pick.OnCard != model || pick.InRAM != 0 {
-		t.Errorf("placement = %q onCard %d inRAM %d, want fits with only the model", pick.Placement, pick.OnCard, pick.InRAM)
+	if pick.Size != model || pick.Resident != model+draft || len(pick.Files) != 1 || pick.Files[0].Path != pick.Path {
+		t.Errorf("size/resident/files = %d/%d/%+v, want the model %d plus the drafter %d", pick.Size, pick.Resident, pick.Files, model, draft)
+	}
+	if pick.Placement != PlacementFits || pick.OnCard != model+draft || pick.InRAM != 0 {
+		t.Errorf("placement = %q onCard %d inRAM %d, want fits with the model and drafter", pick.Placement, pick.OnCard, pick.InRAM)
 	}
 
 	var at20 []string
@@ -799,6 +814,21 @@ func TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB(t *testing.T) {
 		if strings.HasPrefix(r.ID, "muse-glimmer-1.5-30b") {
 			t.Errorf("16 GiB tier offered the Muse row %q", r.ID)
 		}
+	}
+}
+
+// TestInstallSetIncludesTheMatchingDrafter: a repository row for a Muse quant finds
+// its dflash sibling by model tokens, and a drafter row stays a single file.
+func TestInstallSetIncludesTheMatchingDrafter(t *testing.T) {
+	model := gguf("Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf", 100)
+	draft := gguf("dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", 20)
+	files := []File{model, draft, gguf("other-model.gguf", 50), gguf("dflash-other-model-Q4_K.gguf", 10)}
+	set := InstallSet(files, model)
+	if len(set) != 2 || set[0].Path != model.Path || set[1].Path != draft.Path {
+		t.Errorf("set = %+v, want the model and its matching drafter only", set)
+	}
+	if alone := InstallSet(files, draft); len(alone) != 1 || alone[0].Path != draft.Path {
+		t.Errorf("drafter row = %+v, want only itself", alone)
 	}
 }
 

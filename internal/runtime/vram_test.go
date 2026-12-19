@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -15,22 +16,29 @@ func TestCardBytesCountsWhatTheStartAsksFor(t *testing.T) {
 	writeTestFile(t, set.second, table)
 	writeTestFile(t, set.projector, make([]byte, 100))
 
-	if got, want := CardBytes(set.first, set.projector, set.modelsRoot, set.engramDir, false), int64(1000+len(table)+100); got != want {
+	if got, want := CardBytes(set.first, set.projector, "", set.modelsRoot, set.engramDir, false), int64(1000+len(table)+100); got != want {
 		t.Errorf("a set with its table on the card = %d, want %d", got, want)
 	}
-	if got, want := CardBytes(set.first, set.projector, set.modelsRoot, set.engramDir, true), int64(1000+100); got != want {
+	if got, want := CardBytes(set.first, set.projector, "", set.modelsRoot, set.engramDir, true), int64(1000+100); got != want {
 		t.Errorf("a set whose table is pinned = %d, want %d (the table must not count)", got, want)
 	}
 	// A single file is its own footprint, and has no table to subtract.
-	if got, want := CardBytes(set.projector, "", set.modelsRoot, set.engramDir, true), int64(100); got != want {
+	if got, want := CardBytes(set.projector, "", "", set.modelsRoot, set.engramDir, true), int64(100); got != want {
 		t.Errorf("a single file with nothing pinned = %d, want %d", got, want)
+	}
+	// A DFlash drafter loaded beside the model is part of what the start asks the card
+	// for, exactly like the projector.
+	draft := filepath.Join(t.TempDir(), "dflash-model-Q4_K.gguf")
+	writeTestFile(t, draft, make([]byte, 40))
+	if got, want := CardBytes(set.first, set.projector, draft, set.modelsRoot, set.engramDir, true), int64(1000+100+40); got != want {
+		t.Errorf("a set with a drafter = %d, want %d", got, want)
 	}
 
 	// An incomplete set is not measured: a figure that is not known must not be compared.
 	if err := os.Remove(set.second); err != nil {
 		t.Fatalf("remove the second shard: %v", err)
 	}
-	if got := CardBytes(set.first, set.projector, set.modelsRoot, set.engramDir, false); got != 0 {
+	if got := CardBytes(set.first, set.projector, "", set.modelsRoot, set.engramDir, false); got != 0 {
 		t.Errorf("a set with a shard missing = %d, want 0", got)
 	}
 }

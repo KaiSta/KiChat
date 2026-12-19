@@ -45,6 +45,10 @@ const (
 	// model's own multi-token prediction heads (docs/speculative.md). The heads ship in
 	// the model's own GGUF, so there is no second file to name.
 	SpecTypeDraftMTP = "draft-mtp"
+	// SpecTypeDraftDFlash is llama.cpp's name for speculative decoding with a separate
+	// DFlash block-diffusion drafter (`--model-draft`). Muse Glimmer 1.5 ships one that
+	// proposes up to 15 tokens per pass (documentation/LLAMACPP.md).
+	SpecTypeDraftDFlash = "draft-dflash"
 )
 
 // Options describe one server to start.
@@ -133,6 +137,14 @@ type Options struct {
 	// tensors and dropped the key llama.cpp splits the block table by, which would
 	// otherwise load with every head reported unused.
 	MTPKVOverride string
+	// DraftModel is the external DFlash drafter GGUF, `--model-draft`. Empty sends no
+	// speculative flags; the MTP path above is for heads inside the model itself.
+	DraftModel string
+	// DFlashDraft is the N of `--spec-draft-n-max N` for a DFlash drafter, sent with
+	// `--spec-type draft-dflash`. Zero sends nothing. With OffloadAll or OffloadOff the
+	// drafter gets the same side of the card as the model (`--spec-draft-ngl all|0`); in
+	// automatic placement llama.cpp's own fit places it.
+	DFlashDraft int
 	// Trace asks for the server's log at llama.cpp's trace level, which is where it
 	// names the device it chose and how many layers it placed there; the reading
 	// this app reports comes from those two lines and nowhere else. See
@@ -765,10 +777,22 @@ func (o Options) args() []string {
 	case ExpertOffloadLayers:
 		args = append(args, "--n-cpu-moe", strconv.Itoa(o.ExpertLayers))
 	}
-	// Multi-token prediction, from the model's own heads. Both flags are needed: the
-	// type is what turns the heads on, and the count is how far ahead they draft. Only
-	// sent when there is a count, because llama.cpp's default is no speculation at all.
-	if o.MTPDraft > 0 {
+	// DFlash uses a separate drafter model; MTP uses heads in the model itself. Only one
+	// speculative type is sent, and DFlash wins if both are set, because a second
+	// `--spec-type` would replace the first rather than combine with it.
+	if o.DFlashDraft > 0 && strings.TrimSpace(o.DraftModel) != "" {
+		args = append(args,
+			"--model-draft", strings.TrimSpace(o.DraftModel),
+			"--spec-type", SpecTypeDraftDFlash,
+			"--spec-draft-n-max", strconv.Itoa(o.DFlashDraft),
+		)
+		switch o.Offload {
+		case OffloadAll:
+			args = append(args, "--spec-draft-ngl", "all")
+		case OffloadOff:
+			args = append(args, "--spec-draft-ngl", "0")
+		}
+	} else if o.MTPDraft > 0 {
 		// The key a conversion dropped comes first: llama.cpp reads metadata overrides in
 		// get_key, so this is what makes the head count exist before the flags that use it.
 		if kv := strings.TrimSpace(o.MTPKVOverride); kv != "" {

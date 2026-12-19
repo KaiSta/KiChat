@@ -652,8 +652,8 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 }
 
 // TestHubRecommendationsShowsMuseGlimmerTextOnlyAtTwenty: a 20 GiB card gets the
-// text-only Unsloth row and not the 24 GiB official row, with no projector downloaded or
-// counted against the card.
+// text-only Unsloth row and not the 24 GiB official row, with no projector downloaded but
+// with the DFlash drafter its row needs.
 func TestHubRecommendationsShowsMuseGlimmerTextOnlyAtTwenty(t *testing.T) {
 	a := mixtureApp(t)
 	shelf, err := a.HubRecommendations(20*hub.GiB, 20*hub.GiB)
@@ -670,11 +670,14 @@ func TestHubRecommendationsShowsMuseGlimmerTextOnlyAtTwenty(t *testing.T) {
 	if muse.ProjectorPath != "" || muse.ProjectorName != "" || muse.ProjectorSize != 0 {
 		t.Errorf("Muse pick = %s, want no projector", hubJSON(t, muse))
 	}
-	if muse.Needs == nil || len(muse.Needs) != 0 {
-		t.Errorf("Muse needs = %#v, want an empty list", muse.Needs)
+	if muse.DrafterPath != "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf" || muse.DrafterSize != 1_883_987_232 {
+		t.Errorf("Muse pick = %s, want the matching DFlash drafter", hubJSON(t, muse))
 	}
-	if muse.Placement != "fits" || muse.Size != 15_686_273_120 || muse.OnCardBytes != 15_686_273_120 || muse.InRamBytes != 0 {
-		t.Errorf("Muse placement = %s, want the text model fitting the card with no projector", hubJSON(t, muse))
+	if muse.Needs == nil || len(muse.Needs) != 1 || muse.Needs[0] != hub.NeedDrafter {
+		t.Errorf("Muse needs = %#v, want only the drafter", muse.Needs)
+	}
+	if muse.Placement != "fits" || muse.Size != 15_686_273_120 || muse.OnCardBytes != 15_686_273_120+1_883_987_232 || muse.InRamBytes != 0 {
+		t.Errorf("Muse placement = %s, want the text model and drafter fitting the card with no projector", hubJSON(t, muse))
 	}
 	if muse.Why != "hub.why.glimmerText" {
 		t.Errorf("Muse why = %q, want hub.why.glimmerText", muse.Why)
@@ -711,10 +714,13 @@ func TestHubRecommendationsDropsACarriedMixtureOnceItFits(t *testing.T) {
 	}
 	muse := shelfPick(t, shelf, "muse-glimmer-1.5-30b")
 	if muse.Path != "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" || muse.ProjectorPath != "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" {
-		t.Errorf("Muse pick = %s, want Meta's model and projector, not the drafter", hubJSON(t, muse))
+		t.Errorf("Muse pick = %s, want Meta's model and projector", hubJSON(t, muse))
 	}
-	if muse.Placement != "fits" || muse.Size != 15_686_273_440 || muse.OnCardBytes != 15_686_273_440+1_664_293_760 {
-		t.Errorf("Muse placement = %s, want fits with model and projector on the card", hubJSON(t, muse))
+	if muse.DrafterPath != "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" || muse.DrafterSize != 1_883_980_192 {
+		t.Errorf("Muse pick = %s, want Meta's DFlash drafter", hubJSON(t, muse))
+	}
+	if muse.Placement != "fits" || muse.Size != 15_686_273_440 || muse.OnCardBytes != 15_686_273_440+1_664_293_760+1_883_980_192 {
+		t.Errorf("Muse placement = %s, want fits with model, projector and drafter on the card", hubJSON(t, muse))
 	}
 	if muse.Why != "hub.why.glimmer" {
 		t.Errorf("Muse why = %q, want hub.why.glimmer", muse.Why)
@@ -1100,6 +1106,27 @@ func TestAStoreProjectorIsTheOneAStartWouldLoad(t *testing.T) {
 	writeFixture(t, qproj)
 	if got := rt.MatchProjector(qmodel); got != qproj {
 		t.Fatalf("MatchProjector = %q, want %q — a nameless projector belongs to the model beside it", got, qproj)
+	}
+}
+
+// TestAStoreDrafterIsTheOneAStartWouldLoad: the store puts the dflash file beside the
+// model in the same repository folder, and the launch path's pairing rule finds it by
+// model tokens without the user naming it.
+func TestAStoreDrafterIsTheOneAStartWouldLoad(t *testing.T) {
+	const repo = "meta-models/Muse-Glimmer-1.5-30B-GGUF"
+	dir := t.TempDir()
+	model, err := hub.TargetPath(dir, repo, "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	drafter, err := hub.TargetPath(dir, repo, "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	if err != nil {
+		t.Fatalf("TargetPath: %v", err)
+	}
+	writeFixture(t, model)
+	writeFixture(t, drafter)
+	if got := rt.MatchDrafter(model); got != drafter {
+		t.Fatalf("MatchDrafter = %q, want %q — a downloaded drafter has to pair", got, drafter)
 	}
 }
 

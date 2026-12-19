@@ -115,7 +115,8 @@ type Recommendation struct {
 	MinVRAM int64
 	Kind    Kind
 	// Needs names what a row cannot deliver on its own: "mmproj" is a projector file
-	// beside the model, and the row is not offered without one (§7.3).
+	// beside the model and "dflash" is its speculative-decoding drafter, and the row is
+	// not offered without either (§7.3).
 	Needs []string
 	// Why is an i18n key (hub.why.*), because a recommendation without a reason is an
 	// advert.
@@ -128,6 +129,10 @@ type Recommendation struct {
 // NeedProjector is the Need an install has to act on: a vision pick brings its
 // projector as a second download.
 const NeedProjector = "mmproj"
+
+// NeedDrafter is the Need for a DFlash drafter beside the model: Muse Glimmer 1.5
+// installs it as a second download and starts llama.cpp with it.
+const NeedDrafter = "dflash"
 
 // NeedPrism marks a pick only PrismML's fork of llama.cpp can load.
 //
@@ -346,6 +351,7 @@ var recommended = []Recommendation{
 		Pattern: "Muse-*-UD-Q4_K_XL.gguf",
 		MinVRAM: 20,
 		Kind:    KindDense,
+		Needs:   []string{NeedDrafter},
 		Why:     "hub.why.glimmerText",
 		Since:   "unreleased",
 	},
@@ -386,7 +392,7 @@ var recommended = []Recommendation{
 		Pattern: "Muse-*-INT4-Q4_K.gguf",
 		MinVRAM: 24,
 		Kind:    KindDense,
-		Needs:   []string{NeedProjector},
+		Needs:   []string{NeedProjector, NeedDrafter},
 		Why:     "hub.why.glimmer",
 		Since:   "unreleased",
 	},
@@ -524,18 +530,18 @@ type Pick struct {
 	Files []PickFile
 	// Size is the model file, or the sum of a split set's shards: the model's own download,
 	// which is what an install of the model passes. Resident is what the machine has to
-	// hold — Size less the lazy shard, plus the projector — and is 24.56 GB against a
-	// 35.18 GB download for Qwen4. Placement, OnCard and InRAM all speak about Resident: a
-	// download figure would claim memory the model never takes.
+	// hold — Size less the lazy shard, plus the projector and DFlash drafter a row brings —
+	// and is 24.56 GB against a 35.18 GB download for Qwen4. Placement, OnCard and InRAM all
+	// speak about Resident: a download figure would claim memory the model never takes.
 	Size      int64
 	Resident  int64
 	LazyBytes int64
 	// Placement says what a row may claim about this machine; OnCard and InRAM split what
 	// the pick occupies between device and system memory (InRAM is 0 when everything
-	// fits). They cover the whole download — the model file plus the projector a vision
-	// pick brings — because a card that cannot hold both does not hold the pick: a
-	// machine with 7 GiB free holds the ternary row's 5.99 GB of weights alone and not
-	// the 6.62 GB it installs with the projector.
+	// fits). They cover what the pick installs beside the model — its projector and DFlash
+	// drafter — because a card that cannot hold them does not hold the pick: a machine
+	// with 7 GiB free holds the ternary row's 5.99 GB of weights alone and not the
+	// 6.62 GB it installs with the projector.
 	Placement Placement
 	OnCard    int64
 	InRAM     int64
@@ -545,6 +551,12 @@ type Pick struct {
 	ProjectorName   string
 	ProjectorSize   int64
 	ProjectorDigest string
+	// Drafter is the matching DFlash drafter when a row needs one, and empty otherwise.
+	// A row that needs one is not offered without it.
+	Drafter       string
+	DrafterName   string
+	DrafterSize   int64
+	DrafterDigest string
 }
 
 // PickFile is one file of a pick: the entry StartHubDownload takes.
@@ -561,11 +573,11 @@ type PickFile struct {
 //
 // It reads the repository's tree, picks the file whose base name matches — the largest
 // when several do, because a pattern that matches two quants is a pattern that will be
-// fixed, and the bigger one is the one worth mentioning — finds the projector a vision
-// pick needs, and computes the placement. A pattern that matches nothing is
-// ErrNoMatch, and a pick that needs a projector the repository does not have is
-// ErrNoMatch too: a recommendation that says "vision" and delivers half of it is the
-// same 404 one step later.
+// fixed, and the bigger one is the one worth mentioning — finds the projector and
+// DFlash drafter a pick needs, and computes the placement. A pattern that matches
+// nothing is ErrNoMatch, and a pick that needs a companion the repository does not have
+// is ErrNoMatch too: a recommendation that delivers half a set is the same 404 one step
+// later.
 func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeBytes int64) (Pick, error) {
 	files, err := lister.Tree(ctx, rec.Repo, "main")
 	if err != nil {
@@ -635,6 +647,20 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 	// and the projector keeps its own fields. Resident is the memory question, so it
 	// takes both.
 	pick.Resident += projector.Size
+	// The DFlash drafter is a second model loaded beside the target, so it counts on the
+	// card the same way the projector does. A row that asks for one is refused when the
+	// repository no longer ships a matching file: half a speculative pair is not a pick.
+	if slices.Contains(rec.Needs, NeedDrafter) {
+		found, ok := drafterForModel(files, path.Base(model.Path))
+		if !ok {
+			return Pick{}, fmt.Errorf("%w: %s has no dflash drafter", ErrNoMatch, rec.Repo)
+		}
+		pick.Drafter = found.Path
+		pick.DrafterName = path.Base(found.Path)
+		pick.DrafterSize = found.Size
+		pick.DrafterDigest = found.Digest
+		pick.Resident += found.Size
+	}
 	pick.Placement, pick.OnCard, pick.InRAM = placementFor(pick.Resident, freeBytes, rec.Kind)
 	return pick, nil
 }
@@ -725,16 +751,28 @@ func projectorFor(files []File) (File, bool) {
 // modelName. An empty modelName keeps the old repository-wide choice for a caller that
 // has only a list of files.
 func projectorForModel(files []File, modelName string) (File, bool) {
+	return smallestCandidate(files, func(name string) bool {
+		return rt.IsProjector(name) && (modelName == "" || rt.ProjectorFitsModel(modelName, name))
+	})
+}
+
+// drafterForModel chooses the DFlash drafter a model installs beside itself: the
+// smallest matching one, by name on a tie. A drafter carrying another model's tokens is
+// left alone, so an unrelated model's helper is never paired with this one.
+func drafterForModel(files []File, modelName string) (File, bool) {
+	return smallestCandidate(files, func(name string) bool {
+		return rt.DraftFitsModel(modelName, name)
+	})
+}
+
+// smallestCandidate is the companion both selectors pick: the smallest file keep
+// accepts, by path on a tie.
+func smallestCandidate(files []File, keep func(string) bool) (File, bool) {
 	var candidates []File
 	for _, file := range files {
-		name := path.Base(file.Path)
-		if !rt.IsProjector(name) {
-			continue
+		if keep(path.Base(file.Path)) {
+			candidates = append(candidates, file)
 		}
-		if modelName != "" && !rt.ProjectorFitsModel(modelName, name) {
-			continue
-		}
-		candidates = append(candidates, file)
 	}
 	if len(candidates) == 0 {
 		return File{}, false
@@ -816,11 +854,12 @@ func sharedTableFor(files []File, model File, pattern string) (File, bool) {
 
 // InstallSet is every file an install of one repository file queues: a split set's
 // shards, a shared engram table in place of a missing last shard, and the matching
-// projector. A projector or table chosen on its own stays a single file.
+// projector and DFlash drafter. A projector, drafter or table chosen on its own stays a
+// single file.
 func InstallSet(files []File, model File) []PickFile {
 	first := PickFile{Path: model.Path, Size: model.Size, Digest: model.Digest}
 	name := path.Base(model.Path)
-	if rt.IsProjector(name) {
+	if rt.IsProjector(name) || rt.IsDrafter(name) {
 		return []PickFile{first}
 	}
 	if rt.IsEngramTable(name) {
@@ -843,6 +882,9 @@ func InstallSet(files []File, model File) []PickFile {
 	}
 	if projector, ok := projectorForModel(files, path.Base(chain[0].Path)); ok {
 		chain = append(chain, PickFile{Path: projector.Path, Size: projector.Size, Digest: projector.Digest})
+	}
+	if drafter, ok := drafterForModel(files, path.Base(chain[0].Path)); ok {
+		chain = append(chain, PickFile{Path: drafter.Path, Size: drafter.Size, Digest: drafter.Digest})
 	}
 	return chain
 }
@@ -887,7 +929,7 @@ func OverSystemRAM(inRAM, systemRAM int64) bool {
 // rather than hidden: it runs, slowly.
 func placementFor(size, freeBytes int64, kind Kind) (Placement, int64, int64) {
 	// size is every file the pick installs, not only its weights: Resolve sums the
-	// projector in before calling.
+	// projector and DFlash drafter in before calling.
 	if freeBytes <= 0 {
 		return PlacementUnchecked, 0, 0
 	}

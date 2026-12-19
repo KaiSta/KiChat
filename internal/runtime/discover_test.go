@@ -105,6 +105,8 @@ func TestScanModelFolderFindsTheGgufsAndSkipsTheProjectors(t *testing.T) {
 	write("lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF/mmproj-Ministral-3-3B-Instruct-2512-F16.gguf", 1024)
 	write("lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF/README.md", 10)
 	write("lmstudio-community/Ministral-3-3B-Instruct-2512-GGUF/MMPROJ-upper.gguf", 512)
+	// A DFlash drafter is a helper loaded beside the model, not a model row of its own.
+	write("meta-models/Muse-Glimmer-1.5-30B-GGUF/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", 1883)
 	// The other way publishers spell it: the model's name first, `mmproj` in the
 	// middle. Measured on the PrismML ternary model's folder, where this shape — not
 	// the `mmproj-…` one above — is what the download produces, and where a
@@ -129,8 +131,8 @@ func TestScanModelFolderFindsTheGgufsAndSkipsTheProjectors(t *testing.T) {
 		t.Fatalf("sizes wrong: %+v", scan.Files)
 	}
 	for _, f := range scan.Files {
-		if IsProjector(f.Name) {
-			t.Errorf("a projector was offered as a model: %+v", f)
+		if IsProjector(f.Name) || IsDrafter(f.Name) {
+			t.Errorf("a helper was offered as a model: %+v", f)
 		}
 	}
 
@@ -395,6 +397,45 @@ func TestMatchProjectorPairsAModelWithItsOwnProjector(t *testing.T) {
 	}
 	if got := MatchProjector(filepath.Join(t.TempDir(), "nope", "a.gguf")); got != "" {
 		t.Errorf("MatchProjector of an absent folder = %q, want empty", got)
+	}
+}
+
+// TestMatchDrafterPairsAModelWithItsOwnDFlash: Muse Glimmer 1.5 ships a dflash file
+// beside its model. The pairing uses the same token rule as the projector, ignores
+// another model's drafter, and refuses a tie instead of guessing.
+func TestMatchDrafterPairsAModelWithItsOwnDFlash(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("GGUF"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	model := write("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	draft := write("dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf")
+	write("dflash-Another-Model-Q4_K_M.gguf")
+
+	if !IsDrafter("dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf") || IsDrafter("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf") {
+		t.Error("IsDrafter did not recognise the dflash token")
+	}
+	if !DraftFitsModel("Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf", "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf") {
+		t.Error("the Unsloth quant and its Q4_K_M drafter did not pair")
+	}
+	if got := MatchDrafter(model); got != draft {
+		t.Errorf("MatchDrafter = %q, want %q", got, draft)
+	}
+	if got := MatchDrafter(""); got != "" {
+		t.Errorf("MatchDrafter(\"\") = %q, want empty", got)
+	}
+	if got := MatchDrafter("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"); got != "" {
+		t.Errorf("a bare file name was paired with %q out of the working directory", got)
+	}
+
+	// Two drafters that fit equally well are the user's choice, not the sort order's.
+	write("dflash-Muse-Glimmer-1.5-30B-INT4-F16.gguf")
+	if got := MatchDrafter(model); got != "" {
+		t.Errorf("MatchDrafter with two candidates = %q, want empty", got)
 	}
 }
 

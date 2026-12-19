@@ -20,9 +20,10 @@ func put(t *testing.T, path string, n int) {
 	}
 }
 
-// writeSplitSet writes the Qwen4 arrangement the store produces: shard 1 and the projector
-// beside each other in the models folder, shard 2 in the engram folder's copy of the same
-// quant folder. It returns every path it wrote, in the order the row should list them.
+// writeSplitSet writes the arrangement the store produces: shard 1, the projector and a
+// DFlash drafter beside each other in the models folder, shard 2 in the engram folder's
+// copy of the same quant folder. It returns every path it wrote, in the order the row
+// should list them.
 func writeSplitSet(t *testing.T) (modelsRoot, engramDir string, files []string) {
 	t.Helper()
 	root := t.TempDir()
@@ -32,15 +33,17 @@ func writeSplitSet(t *testing.T) (modelsRoot, engramDir string, files []string) 
 	first := filepath.Join(modelsRoot, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf")
 	second := filepath.Join(engramDir, quant, "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf")
 	projector := filepath.Join(modelsRoot, "unsloth", "Qwen4-35B-A3B-GGUF", "mmproj-F16.gguf")
+	drafter := filepath.Join(modelsRoot, "unsloth", "Qwen4-35B-A3B-GGUF", "dflash-Qwen4-35B-A3B-Q4_K_M.gguf")
 	put(t, first, 8)
 	put(t, second, 4)
 	put(t, projector, 2)
-	return modelsRoot, engramDir, []string{first, second, projector}
+	put(t, drafter, 1)
+	return modelsRoot, engramDir, []string{first, second, projector, drafter}
 }
 
 // TestInstalledModelsIsOneRowAtTheSizeOfEveryFile: a set split across the two roots is one
 // installed model, listed at its first shard, sized at everything an uninstall frees and
-// carrying the projector that belongs to it.
+// carrying the projector and DFlash drafter that belong to it.
 func TestInstalledModelsIsOneRowAtTheSizeOfEveryFile(t *testing.T) {
 	modelsRoot, engramDir, files := writeSplitSet(t)
 
@@ -58,10 +61,11 @@ func TestInstalledModelsIsOneRowAtTheSizeOfEveryFile(t *testing.T) {
 	if want := filepath.Join("unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M"); row.Model != want {
 		t.Errorf("Model = %q, want %q", row.Model, want)
 	}
-	// 8 + 4 bytes of shards and 2 of projector: a row that left the projector out would
-	// claim less than it frees, and a row that left shard 2 out would offer half a model.
-	if row.Size != 14 {
-		t.Errorf("Size = %d, want 14", row.Size)
+	// 8 + 4 bytes of shards, 2 of projector and 1 of DFlash drafter: a row that left a
+	// companion out would claim less than it frees, and a row that left shard 2 out would
+	// offer half a model.
+	if row.Size != 15 {
+		t.Errorf("Size = %d, want 15", row.Size)
 	}
 	if len(row.Files) != len(files) {
 		t.Fatalf("Files = %v, want all of %v", row.Files, files)
@@ -90,8 +94,8 @@ func TestUninstallDeletesEveryFileAndTheFoldersItEmpties(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Uninstall: %v", err)
 	}
-	if freed != 14 {
-		t.Errorf("freed %d bytes, want 14", freed)
+	if freed != 15 {
+		t.Errorf("freed %d bytes, want 15", freed)
 	}
 	for _, path := range files {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
@@ -145,12 +149,17 @@ func TestPickInstalledNeedsEveryFileWhereTheViewWouldPutIt(t *testing.T) {
 			{Path: "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf", Lazy: true},
 		},
 		Projector: "mmproj-F16.gguf",
+		Drafter:   "dflash-Qwen4-35B-A3B-Q4_K_M.gguf",
 	}
 	beside, err := TargetPath(modelsRoot, pick.Repo, pick.Files[0].Path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	projector, err := TargetPath(modelsRoot, pick.Repo, pick.Projector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drafter, err := TargetPath(modelsRoot, pick.Repo, pick.Drafter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +177,10 @@ func TestPickInstalledNeedsEveryFileWhereTheViewWouldPutIt(t *testing.T) {
 		t.Fatal("a pick whose lazy shard is nowhere is not installed")
 	}
 	put(t, lazy, 4)
+	if PickInstalled(pick, modelsRoot, engramDir) {
+		t.Fatal("a pick whose DFlash drafter is missing is not installed")
+	}
+	put(t, drafter, 1)
 	if !PickInstalled(pick, modelsRoot, engramDir) {
 		t.Fatal("every file is where the view would put it, so the pick is installed")
 	}

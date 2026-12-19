@@ -42,11 +42,12 @@ func settingsWithEveryContainerFilled() Settings {
 		// The per-file expert choices: another map inside a map value, and the one a
 		// picker start writes while a snapshot may be marshalled.
 		Experts: map[string]ExpertChoice{"/models/a.gguf": {Offload: ExpertOffloadLayers, Layers: 13}},
-		// The per-file MTP counts are the entry's third map, and the confidence floor
-		// that goes with them the fourth.
+		// The per-file MTP counts are the entry's third map, the confidence floor
+		// that goes with them the fourth, and the DFlash counts the fifth.
 		MTP:           map[string]int{"/models/a.gguf": 4},
 		MTPConfidence: map[string]float64{"/models/a.gguf": 0.75},
-		// The per-file build family is the fifth map: a pin written by the Settings row
+		DFlash:        map[string]int{"/models/a.gguf": 15},
+		// The per-file build family is the sixth map: a pin written by the Settings row
 		// while another goroutine may be marshalling the settings.
 		Runtime: map[string]string{"/models/a.gguf": "vulkan"},
 	}}
@@ -123,7 +124,7 @@ func TestCloneSharesNothingWithTheOriginal(t *testing.T) {
 	// The number of containers the value holds, counted: a walk that stopped matching — a
 	// renamed field, a struct that is no longer reached — would otherwise pass without
 	// having looked at anything. Move it together with the fixture when the schema gains one.
-	const containers = 16
+	const containers = 17
 	if walked != containers {
 		t.Errorf("walked %d containers, want %d: the fixture, this number and Clone() have to "+
 			"move together when the schema gains a map or a slice", walked, containers)

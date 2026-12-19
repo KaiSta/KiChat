@@ -464,6 +464,7 @@ export namespace config {
 	    experts?: Record<string, ExpertChoice>;
 	    mtp?: Record<string, number>;
 	    mtpConfidence?: Record<string, number>;
+	    dflash?: Record<string, number>;
 	    runtime?: Record<string, string>;
 	    extraArgs: string;
 	    parallel: boolean;
@@ -489,6 +490,7 @@ export namespace config {
 	        this.experts = this.convertValues(source["experts"], ExpertChoice, true);
 	        this.mtp = source["mtp"];
 	        this.mtpConfidence = source["mtpConfidence"];
+	        this.dflash = source["dflash"];
 	        this.runtime = source["runtime"];
 	        this.extraArgs = source["extraArgs"];
 	        this.parallel = source["parallel"];
@@ -1456,6 +1458,7 @@ export namespace main {
 	    size: number;
 	    digest: string;
 	    projector: boolean;
+	    drafter: boolean;
 	    installed: boolean;
 	    files: HubPickFile[];
 	    engramDir: string;
@@ -1471,6 +1474,7 @@ export namespace main {
 	        this.size = source["size"];
 	        this.digest = source["digest"];
 	        this.projector = source["projector"];
+	        this.drafter = source["drafter"];
 	        this.installed = source["installed"];
 	        this.files = this.convertValues(source["files"], HubPickFile);
 	        this.engramDir = source["engramDir"];
@@ -1557,6 +1561,10 @@ export namespace main {
 	    projectorName: string;
 	    projectorSize: number;
 	    projectorDigest: string;
+	    drafterPath: string;
+	    drafterName: string;
+	    drafterSize: number;
+	    drafterDigest: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new HubPick(source);
@@ -1586,6 +1594,10 @@ export namespace main {
 	        this.projectorName = source["projectorName"];
 	        this.projectorSize = source["projectorSize"];
 	        this.projectorDigest = source["projectorDigest"];
+	        this.drafterPath = source["drafterPath"];
+	        this.drafterName = source["drafterName"];
+	        this.drafterSize = source["drafterSize"];
+	        this.drafterDigest = source["drafterDigest"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2026,6 +2038,8 @@ export namespace main {
 	    suggestedLayers: number;
 	    suggestedMtpTokens: number;
 	    suggestedMtpConfidence: number;
+	    draftPath?: string;
+	    suggestedDflashTokens: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ManagedModelProbe(source);
@@ -2037,6 +2051,8 @@ export namespace main {
 	        this.suggestedLayers = source["suggestedLayers"];
 	        this.suggestedMtpTokens = source["suggestedMtpTokens"];
 	        this.suggestedMtpConfidence = source["suggestedMtpConfidence"];
+	        this.draftPath = source["draftPath"];
+	        this.suggestedDflashTokens = source["suggestedDflashTokens"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
