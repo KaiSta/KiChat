@@ -262,6 +262,7 @@ export function StoreBrowser({
   const installPick = async (pick: hub.Pick) => {
     try {
       for (const file of pick.files) {
+        if (file.installed) continue
         await App.StartHubDownload({
           repo: pick.repo,
           revision: 'main',
@@ -328,17 +329,24 @@ export function StoreBrowser({
   const install = async (file: hub.File) => {
     if (!repo) return
     try {
-      // No target folder: the store's own, which the queue header names. A person who
-      // wants another one changes the folder in Settings -> Backends, where the picker
-      // already is.
-      await App.StartHubDownload({
-        repo: repo.id,
-        revision: 'main',
-        path: file.path,
-        targetDir: '',
-        size: file.size,
-        digest: file.digest,
-      })
+      // One click installs the complete set: split shards, a shared engram table and
+      // the matching projector. Older rows without the list fall back to the file itself.
+      const parts = file.files?.length
+        ? file.files
+        : [{ path: file.path, size: file.size, digest: file.digest, lazy: false, installed: false }]
+      for (const part of parts) {
+        if (part.installed) continue
+        await App.StartHubDownload({
+          repo: repo.id,
+          revision: 'main',
+          path: part.path,
+          // A lazy shard or table follows the engram folder when one is set; every
+          // other file stays beside its siblings, where llama.cpp looks.
+          targetDir: part.lazy ? (file.engramDir ?? '') : '',
+          size: part.size,
+          digest: part.digest,
+        })
+      }
       await onInstalled()
     } catch (err) {
       useStore.getState().toast('error', errText(err))

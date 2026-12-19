@@ -530,6 +530,11 @@ func TestEveryRowIsShapedLikeItsComment(t *testing.T) {
 		if _, err := path.Match(rec.Pattern, "anything"); err != nil {
 			t.Errorf("%s has a malformed pattern %q: %v", rec.ID, rec.Pattern, err)
 		}
+		if rec.TablePattern != "" {
+			if _, err := path.Match(rec.TablePattern, "ngram/table.gguf"); err != nil {
+				t.Errorf("%s has a malformed table pattern %q: %v", rec.ID, rec.TablePattern, err)
+			}
+		}
 		if rec.MinVRAM <= 0 {
 			t.Errorf("%s has no tier floor", rec.ID)
 		}
@@ -608,6 +613,106 @@ func TestResolveInstallsASplitSet(t *testing.T) {
 	// 24.56 GB against a 16 GiB card: 13 GiB stays beside its 32K window, the rest is RAM.
 	if pick.Placement != PlacementExpertsRAM || pick.OnCard != 13*GiB {
 		t.Errorf("placement = %q onCard %d, want experts-ram with 13 GiB", pick.Placement, pick.OnCard)
+	}
+}
+
+// TestResolveInstallsASharedEngramTable: ISTA-DASLab's quant is shard 1 of 2 and the
+// table lives once in ngram/; the pick has to fetch the smallest matching table, count
+// its bytes as lazy, and place the weights plus projector rather than the download.
+func TestResolveInstallsASharedEngramTable(t *testing.T) {
+	const (
+		weights = int64(15_540_000_000)
+		table   = int64(21_760_000_000)
+		big     = int64(40_960_000_000)
+		project = int64(900_000_000)
+	)
+	rec := row(t, "qwen4-35b-a3b-gsq")
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		gguf("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", weights),
+		gguf("ngram/Qwen4-35B-A3B-ngram-BF16.gguf", big),
+		gguf("ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", table),
+		gguf("mmproj-Qwen4-35B-A3B-BF16.gguf", project),
+	}}}
+	pick, err := Resolve(context.Background(), lister, rec, 16*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Path != "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf" {
+		t.Errorf("path = %q, want the first shard", pick.Path)
+	}
+	if len(pick.Files) != 2 || pick.Files[0].Path != pick.Path || !pick.Files[1].Lazy ||
+		pick.Files[1].Path != "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf" {
+		t.Fatalf("files = %+v, want the quant and the Q8_0 shared table as lazy", pick.Files)
+	}
+	if pick.Size != weights+table {
+		t.Errorf("size = %d, want %d", pick.Size, weights+table)
+	}
+	if pick.LazyBytes != table {
+		t.Errorf("lazy = %d, want %d", pick.LazyBytes, table)
+	}
+	if pick.Resident != weights+project {
+		t.Errorf("resident = %d, want weights and projector only (%d)", pick.Resident, weights+project)
+	}
+	if pick.Placement != PlacementExpertsRAM || pick.OnCard != 13*GiB {
+		t.Errorf("placement = %q onCard %d, want experts-ram with 13 GiB", pick.Placement, pick.OnCard)
+	}
+	// If a row ever names the table as its LazyShard as well, its bytes are still counted
+	// once, not twice.
+	rec.LazyShard = 2
+	if again, err := Resolve(context.Background(), lister, rec, 16*GiB); err != nil {
+		t.Fatalf("Resolve with LazyShard: %v", err)
+	} else if again.LazyBytes != table {
+		t.Errorf("LazyBytes = %d, want the table once (%d)", again.LazyBytes, table)
+	}
+}
+
+func TestInstallSetExpandsEveryRowOfARepository(t *testing.T) {
+	files := []File{
+		gguf("Q-00001-of-00002.gguf", 10),
+		gguf("Q-00002-of-00002.gguf", 20),
+		gguf("ngram/Q-ngram-Q8_0.gguf", 30),
+		gguf("mmproj-Q-F16.gguf", 5),
+	}
+	check := func(t *testing.T, set []PickFile, want []string) {
+		t.Helper()
+		if len(set) != len(want) {
+			t.Fatalf("set = %+v, want paths %v", set, want)
+		}
+		for i := range want {
+			if set[i].Path != want[i] {
+				t.Errorf("set[%d] = %q, want %q", i, set[i].Path, want[i])
+			}
+		}
+	}
+
+	// Any shard row installs the complete set and the matching projector, not one part.
+	check(t, InstallSet(files, files[1]), []string{files[0].Path, files[1].Path, files[3].Path})
+
+	// A partial set gets its shared table (marked lazy) in place of the missing last shard.
+	partial := []File{files[0], files[2], files[3]}
+	set := InstallSet(partial, partial[0])
+	check(t, set, []string{files[0].Path, files[2].Path, files[3].Path})
+	if !set[1].Lazy || set[0].Lazy || set[2].Lazy {
+		t.Errorf("partial set = %+v, want only the shared table lazy", set)
+	}
+
+	// A table or projector row stays that one file.
+	table := InstallSet(files, files[2])
+	check(t, table, []string{files[2].Path})
+	if !table[0].Lazy {
+		t.Errorf("table row = %+v, want it lazy", table)
+	}
+	check(t, InstallSet(files, files[3]), []string{files[3].Path})
+}
+
+func TestResolveRefusesASharedTableRowWithoutTheTable(t *testing.T) {
+	rec := row(t, "qwen4-35b-a3b-gsq")
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		gguf("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15_540_000_000),
+		gguf("mmproj-Qwen4-35B-A3B-BF16.gguf", 900_000_000),
+	}}}
+	if _, err := Resolve(context.Background(), lister, rec, 16*GiB); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("Resolve without the shared table = %v, want ErrNoMatch", err)
 	}
 }
 

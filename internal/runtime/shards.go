@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -61,11 +63,9 @@ func ModelFiles(path, modelsRoot, engramDir string) []string {
 	files := []string{path}
 	prefix, index, count, ok := SplitShard(filepath.Base(path))
 	if ok && index == 1 && count > 1 {
-		dir := filepath.Dir(path)
-		elsewhere := EngramCounterpart(modelsRoot, dir, engramDir)
 		for i := 2; i <= count; i++ {
-			if shard, _, ok := shardFile(dir, elsewhere, ShardName(prefix, i, count)); ok {
-				files = append(files, shard)
+			if member, _, ok := setMember(path, prefix, count, i, modelsRoot, engramDir); ok {
+				files = append(files, member)
 			}
 		}
 	}
@@ -102,8 +102,7 @@ func LazyTableSize(modelPath, modelsRoot, engramDir string) int64 {
 	if !ok || count < 2 {
 		return 0
 	}
-	dir := filepath.Dir(path)
-	last, size, ok := shardFile(dir, EngramCounterpart(modelsRoot, dir, engramDir), ShardName(prefix, count, count))
+	last, size, ok := setMember(path, prefix, count, count, modelsRoot, engramDir)
 	if !ok {
 		return 0
 	}
@@ -112,6 +111,152 @@ func LazyTableSize(modelPath, modelsRoot, engramDir string) int64 {
 		return 0
 	}
 	return size
+}
+
+// ModelSetSize is what one split model takes on disk. A publisher may keep the last
+// shard out of the set and publish one shared engram table in a subfolder (`ngram/` or
+// `engram/`) instead; that table counts when the last shard is absent.
+func ModelSetSize(modelPath, modelsRoot, engramDir string) (int64, bool) {
+	path := strings.TrimSpace(modelPath)
+	prefix, _, count, ok := SplitShard(filepath.Base(path))
+	if !ok || count < 1 {
+		return 0, false
+	}
+	var total int64
+	for i := 1; i <= count; i++ {
+		_, size, ok := setMember(path, prefix, count, i, modelsRoot, engramDir)
+		if !ok {
+			return 0, false
+		}
+		total += size
+	}
+	return total, true
+}
+
+// setMember finds one shard of a split set: beside the model, in the engram folder's
+// counterpart of that directory, or — for the last shard alone — as the shared engram
+// table the publisher keeps in `ngram/` or `engram/`.
+func setMember(modelPath, prefix string, count, index int, modelsRoot, engramDir string) (string, int64, bool) {
+	dir := filepath.Dir(modelPath)
+	name := ShardName(prefix, index, count)
+	if p, size, ok := shardFile(dir, "", name); ok {
+		return p, size, true
+	}
+	if elsewhere := EngramCounterpart(modelsRoot, dir, engramDir); elsewhere != "" {
+		if p, size, ok := shardFile(elsewhere, "", name); ok {
+			return p, size, true
+		}
+	}
+	if index == count && count > 1 {
+		return EngramTable(modelPath, modelsRoot, engramDir)
+	}
+	return "", 0, false
+}
+
+// EngramTable finds a standalone per-layer embedding table for a split set whose last
+// shard is missing. Publishers such as ISTA-DASLab keep one table per model in `ngram/`
+// and let every quant share it; the table is named by its model tokens, and the smallest
+// matching file wins so a store download picks Q8_0 over a much larger BF16 copy.
+func EngramTable(modelPath, modelsRoot, engramDir string) (string, int64, bool) {
+	modelPath = strings.TrimSpace(modelPath)
+	if modelPath == "" || !filepath.IsAbs(modelPath) {
+		return "", 0, false
+	}
+	_, _, count, split := SplitShard(filepath.Base(modelPath))
+	if !split || count < 2 {
+		return "", 0, false
+	}
+	modelName := filepath.Base(modelPath)
+	type candidate struct {
+		path string
+		size int64
+	}
+	var found []candidate
+	seen := map[string]bool{}
+	for _, dir := range engramTableDirs(modelPath, modelsRoot, engramDir) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !TableFitsModel(modelName, name) {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			if seen[full] {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				continue
+			}
+			seen[full] = true
+			found = append(found, candidate{path: full, size: info.Size()})
+		}
+	}
+	if len(found) == 0 {
+		return "", 0, false
+	}
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].size != found[j].size {
+			return found[i].size < found[j].size
+		}
+		return found[i].path < found[j].path
+	})
+	return found[0].path, found[0].size, true
+}
+
+// engramTableDirs lists the bounded folders that can hold a model's shared engram
+// table: the model's repository folder and its `ngram`/`engram` subfolders, plus the
+// same layout under the engram folder when one is configured.
+func engramTableDirs(modelPath, modelsRoot, engramDir string) []string {
+	dir := filepath.Dir(modelPath)
+	var roots []string
+	addRoot := func(p string) {
+		p = filepath.Clean(p)
+		if !slices.Contains(roots, p) {
+			roots = append(roots, p)
+		}
+	}
+	if root := strings.TrimSpace(modelsRoot); root != "" {
+		if rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(dir)); err == nil &&
+			rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			if len(parts) >= 2 {
+				repo := filepath.Join(root, parts[0], parts[1])
+				addRoot(repo)
+				addRoot(dir)
+				if engram := strings.TrimSpace(engramDir); engram != "" {
+					addRoot(filepath.Join(engram, parts[0], parts[1]))
+					addRoot(filepath.Join(engram, rel))
+				}
+			}
+		}
+	}
+	if len(roots) == 0 {
+		addRoot(dir)
+		addRoot(filepath.Dir(dir))
+	}
+	dirs := make([]string, 0, len(roots)*3)
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = filepath.Clean(p)
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		dirs = append(dirs, p)
+	}
+	for _, root := range roots {
+		add(filepath.Join(root, "ngram"))
+		add(root)
+		add(filepath.Join(root, "engram"))
+	}
+	return dirs
 }
 
 // IsSplitShard reports whether a file name is one shard of a split GGUF.

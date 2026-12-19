@@ -184,6 +184,10 @@ func TestHubRepoFilesOffersModelsAndMarksProjectors(t *testing.T) {
 	if model.Digest != "sha256:"+digest {
 		t.Errorf("digest = %q, want the LFS sha256", model.Digest)
 	}
+	// Installing the model brings its matching projector in the same click.
+	if len(model.Files) != 2 || model.Files[0].Path != model.Path || model.Files[1].Path != "org/repo/mmproj-Qwen3-8B-f16.gguf" {
+		t.Errorf("model.Files = %+v, want the model and its projector", model.Files)
+	}
 	if !files[1].Projector || files[1].Name != "mmproj-Qwen3-8B-f16.gguf" {
 		t.Errorf("second row = %+v, want the projector", files[1])
 	}
@@ -192,6 +196,112 @@ func TestHubRepoFilesOffersModelsAndMarksProjectors(t *testing.T) {
 	// flag.
 	if files[2].Projector || files[2].Name != "mmproject-7B-Q4_K_M.gguf" {
 		t.Errorf("third row = %+v, want a model whose name merely contains mmproj", files[2])
+	}
+}
+
+// TestHubRepoFilesCarriesASharedTableAndProjector: a search row for an ISTA-DASLab
+// quant carries the ngram table in place of its missing second shard, marked lazy, plus
+// the projector; the row only reads Installed when every one of those files is on disk.
+func TestHubRepoFilesCarriesASharedTableAndProjector(t *testing.T) {
+	const repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+	tree := `[` +
+		hubTree("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15_540_000_000) + `,` +
+		hubTree("ngram/Qwen4-35B-A3B-ngram-BF16.gguf", 40_960_000_000) + `,` +
+		hubTree("ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", 21_760_000_000) + `,` +
+		hubTree("mmproj-Qwen4-35B-A3B-BF16.gguf", 900_000_000) + `]`
+	a := hubTestApp(t)
+	srv := hubTreeServer(t, map[string]string{repo: tree})
+	defer srv.Close()
+	a.hubAPI = hub.NewClient(hub.WithBaseURL(srv.URL))
+
+	files, err := a.HubRepoFiles(repo, "main")
+	if err != nil {
+		t.Fatalf("HubRepoFiles: %v", err)
+	}
+	var model HubFile
+	for _, file := range files {
+		if file.Name == "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf" {
+			model = file
+			break
+		}
+	}
+	if model.Name == "" {
+		t.Fatalf("model row missing: %s", hubJSON(t, files))
+	}
+	if len(model.Files) != 3 {
+		t.Fatalf("model.Files = %+v, want model, shared table and projector", model.Files)
+	}
+	if model.Files[0].Path != model.Path || model.Files[0].Lazy {
+		t.Errorf("first file = %+v, want the model itself", model.Files[0])
+	}
+	if model.Files[1].Path != "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf" || !model.Files[1].Lazy {
+		t.Errorf("table file = %+v, want the smaller Q8_0 table marked lazy", model.Files[1])
+	}
+	if model.Files[2].Path != "mmproj-Qwen4-35B-A3B-BF16.gguf" || model.Files[2].Lazy {
+		t.Errorf("projector file = %+v, want it beside the model", model.Files[2])
+	}
+	if model.EngramDir != "" {
+		t.Errorf("engramDir = %q with no folder set, want the store's own", model.EngramDir)
+	}
+	if model.Installed {
+		t.Fatal("nothing is on disk yet, but the row says Installed")
+	}
+
+	dir := filepath.Join(a.dataDir, "models", repo)
+	writeFixture(t, filepath.Join(dir, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"))
+	writeFixture(t, filepath.Join(dir, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf"))
+	files, err = a.HubRepoFiles(repo, "main")
+	if err != nil {
+		t.Fatalf("HubRepoFiles after weights and table: %v", err)
+	}
+	for _, file := range files {
+		if file.Name != "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf" {
+			continue
+		}
+		if file.Installed {
+			t.Error("row says Installed without its projector")
+		}
+		if len(file.Files) != 3 || !file.Files[0].Installed || !file.Files[1].Installed || file.Files[2].Installed {
+			t.Errorf("part installed flags = %+v, want weights and table true, projector false", file.Files)
+		}
+	}
+	writeFixture(t, filepath.Join(dir, "mmproj-Qwen4-35B-A3B-BF16.gguf"))
+	files, err = a.HubRepoFiles(repo, "main")
+	if err != nil {
+		t.Fatalf("HubRepoFiles after all files: %v", err)
+	}
+	for _, file := range files {
+		if file.Name == "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf" && !file.Installed {
+			t.Error("row with weights, table and projector on disk is not Installed")
+		}
+	}
+
+	// A lazy table in the configured engram folder is still the model's installed
+	// companion, and the row names that folder for the install target.
+	engramRoot := t.TempDir()
+	if err := os.Remove(filepath.Join(dir, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf")); err != nil {
+		t.Fatalf("remove root table: %v", err)
+	}
+	engramTable := filepath.Join(engramRoot, repo, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf")
+	writeFixture(t, engramTable)
+	a.settingsMu.Lock()
+	a.settings.Runtime.EngramDir = engramRoot
+	a.settingsMu.Unlock()
+	files, err = a.HubRepoFiles(repo, "main")
+	if err != nil {
+		t.Fatalf("HubRepoFiles with engram folder: %v", err)
+	}
+	for _, file := range files {
+		switch file.Name {
+		case "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf":
+			if file.EngramDir != engramRoot || !file.Installed || len(file.Files) != 3 || !file.Files[1].Installed {
+				t.Errorf("model row with engram table = %s, want Installed and lazy part installed", hubJSON(t, file))
+			}
+		case "Qwen4-35B-A3B-ngram-Q8_0.gguf":
+			if file.EngramDir != engramRoot || len(file.Files) != 1 || !file.Files[0].Lazy || !file.Files[0].Installed {
+				t.Errorf("table row with engram table = %s, want single installed lazy part and engramDir", hubJSON(t, file))
+			}
+		}
 	}
 }
 
@@ -413,6 +523,10 @@ func mixtureApp(t *testing.T) *App {
 		"unsloth/Inkling-2-Mini-GGUF": `[` +
 			hubTree("Inkling-2-Mini-UD-Q4_K_M.gguf", 16_610_544_608) + `,` +
 			hubTree("mmproj-F16.gguf", 639_348_160) + `]`,
+		"ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF": `[` +
+			hubTree("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", 15_540_000_000) + `,` +
+			hubTree("ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf", 21_760_000_000) + `,` +
+			hubTree("mmproj-Qwen4-35B-A3B-BF16.gguf", 900_000_000) + `]`,
 		"unsloth/Qwen3.8-27B-GGUF": `[` +
 			hubTree("Qwen3.8-27B-UD-Q4_K_M.gguf", 16_560_000_000) + `,` +
 			hubTree("Qwen3.8-27B-Q8_0.gguf", 29_050_000_000) + `,` +
@@ -493,8 +607,12 @@ func TestHubRecommendationsCarriesTheMixtureUpToSixteen(t *testing.T) {
 	if dense.Kind != "dense" || len(dense.Rows) != 2 {
 		t.Fatalf("first group = %s, want the tier's two dense picks", hubJSON(t, dense))
 	}
-	if mixture.Kind != "mixture" || len(mixture.Rows) != 2 {
-		t.Fatalf("second group = %s, want the carried A3B and the 16 GiB Inkling", hubJSON(t, mixture))
+	if mixture.Kind != "mixture" || len(mixture.Rows) != 3 {
+		t.Fatalf("second group = %s, want the carried A3B, the 16 GiB Inkling and the shared-table Qwen4", hubJSON(t, mixture))
+	}
+	gsq := shelfPick(t, shelf, "qwen4-35b-a3b-gsq")
+	if gsq.Placement != "experts-ram" || gsq.LazyBytes != 21_760_000_000 || len(gsq.Files) != 2 || !gsq.Files[1].Lazy {
+		t.Errorf("shared-table Qwen4 = %s, want lazy Q8_0 table and experts-ram placement", hubJSON(t, gsq))
 	}
 	mo := shelfPick(t, shelf, "qwen36-35b-a3b")
 	if mo.Placement != "experts-ram" {
@@ -784,6 +902,9 @@ func TestHubRecommendationsCarriesEveryFileOfASplitSet(t *testing.T) {
 	if !pick.Files[1].Lazy || pick.Files[0].Lazy {
 		t.Errorf("files = %+v, want only the engram lazy", pick.Files)
 	}
+	if pick.Installed || pick.Files[0].Installed || pick.Files[1].Installed {
+		t.Errorf("pick = %+v, want every part not installed yet", pick.Files)
+	}
 	if pick.Size != weights+engram {
 		t.Errorf("size = %d, want the set's %d", pick.Size, weights+engram)
 	}
@@ -797,6 +918,17 @@ func TestHubRecommendationsCarriesEveryFileOfASplitSet(t *testing.T) {
 	// beside its sibling like every other download.
 	if pick.EngramDir != "" {
 		t.Errorf("engramDir = %q with no folder set, want the store's own", pick.EngramDir)
+	}
+	// A partly installed pick reports the parts already on disk, so a retry fetches only
+	// the missing shard and projector instead of the whole 23 GB again.
+	writeFixture(t, filepath.Join(a.dataDir, "models", "unsloth", "Qwen4-35B-A3B-GGUF", "UD-Q4_K_M", "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf"))
+	shelf, err = a.HubRecommendations(16*hub.GiB, 16*hub.GiB)
+	if err != nil {
+		t.Fatalf("HubRecommendations after one shard: %v", err)
+	}
+	partial := shelfPick(t, shelf, "qwen4-35b-a3b")
+	if partial.Installed || !partial.Files[0].Installed || partial.Files[1].Installed {
+		t.Errorf("partly installed pick = %+v, want only the first shard installed", partial.Files)
 	}
 	a.settingsMu.Lock()
 	a.settings.Runtime.EngramDir = "/fast/engram"

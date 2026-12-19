@@ -100,6 +100,10 @@ type Recommendation struct {
 	Repo string
 	// Pattern matches a file's base name as path.Match does.
 	Pattern string
+	// TablePattern matches a standalone engram table's full repository path when the
+	// model is one shard short of its split set and the publisher keeps one table in a
+	// shared folder (`ngram/*Q8_0.gguf`). Empty means the set must be complete on its own.
+	TablePattern string
 	// LazyShard is the 1-based index of the shard llama.cpp reads from disk per token
 	// instead of holding — Qwen4's 11.52 GB engram table, which is its whole second file —
 	// and 0 when every file is held. It is what makes a row's memory figure smaller than
@@ -271,6 +275,23 @@ var recommended = []Recommendation{
 		Needs:     []string{NeedProjector},
 		Why:       "hub.why.qwen4",
 		Since:     "0.9.1",
+	},
+	{
+		// ISTA-DASLab's non-uniform GSQ-RCO build keeps the same 35B MoE in a 15.54 GB
+		// file and publishes one shared n-gram table for every quant in `ngram/`; the
+		// Q8_0 table is 21.76 GB, so the install is 37.30 GB and the resident set with
+		// its projector is 16.44 GB — 13 GiB on a 16 GiB card and only ~3.4 GB in RAM.
+		// IQ3_XXS reaches 100.2% of the base model's task average on the publisher's
+		// benchmarks, which is why it is the row rather than the smaller IQ2_S.
+		ID:           "qwen4-35b-a3b-gsq",
+		Repo:         "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+		Pattern:      "*GSQ-RCO-IQ3_XXS-00001-of-*.gguf",
+		TablePattern: "ngram/*Q8_0.gguf",
+		MinVRAM:      16,
+		Kind:         KindMixture,
+		Needs:        []string{NeedProjector},
+		Why:          "hub.why.qwen4",
+		Since:        "unreleased",
 	},
 	{
 		ID:      "qwen38-27b-gsq",
@@ -523,12 +544,22 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 		return Pick{}, fmt.Errorf("%w: %s %q", ErrNoMatch, rec.Repo, rec.Pattern)
 	}
 	set := []File{model}
+	tablePath := ""
 	if rt.IsSplitShard(path.Base(model.Path)) {
 		shards, ok := shardSet(files, model)
-		if !ok {
+		if ok {
+			set = shards
+		} else if rec.TablePattern != "" {
+			partial, partialOK := partialSet(files, model)
+			table, tableOK := sharedTableFor(files, model, rec.TablePattern)
+			if !partialOK || !tableOK {
+				return Pick{}, fmt.Errorf("%w: %s %s needs its shared table", ErrNoMatch, rec.Repo, model.Path)
+			}
+			set = append(partial, table)
+			tablePath = table.Path
+		} else {
 			return Pick{}, fmt.Errorf("%w: %s %s is one shard of an incomplete set", ErrNoMatch, rec.Repo, model.Path)
 		}
-		set = shards
 	}
 	if rec.LazyShard > len(set) {
 		// A row naming a shard its set does not have would report memory it never saves,
@@ -543,7 +574,8 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 	}
 	for i, file := range set {
 		entry := PickFile{Path: file.Path, Size: file.Size, Digest: file.Digest}
-		if rec.LazyShard == i+1 {
+		lazy := rec.LazyShard == i+1 || (tablePath != "" && file.Path == tablePath)
+		if lazy {
 			entry.Lazy = true
 			pick.LazyBytes += file.Size
 		}
@@ -554,7 +586,7 @@ func Resolve(ctx context.Context, lister TreeLister, rec Recommendation, freeByt
 	// Zero when the pick has no projector, which is what makes one sum cover both cases.
 	var projector File
 	if slices.Contains(rec.Needs, NeedProjector) {
-		found, ok := projectorFor(files)
+		found, ok := projectorForModel(files, path.Base(model.Path))
 		if !ok {
 			return Pick{}, fmt.Errorf("%w: %s has no projector", ErrNoMatch, rec.Repo)
 		}
@@ -654,11 +686,23 @@ func shardSet(files []File, matched File) ([]File, bool) {
 // carry another model's name are left alone — `runtime.IsProjector` is the same token
 // rule the folder scan uses, so `mmproject-7B` is a model here too.
 func projectorFor(files []File) (File, bool) {
+	return projectorForModel(files, "")
+}
+
+// projectorForModel is projectorFor narrowed to projectors whose name can belong to
+// modelName. An empty modelName keeps the old repository-wide choice for a caller that
+// has only a list of files.
+func projectorForModel(files []File, modelName string) (File, bool) {
 	var candidates []File
 	for _, file := range files {
-		if rt.IsProjector(path.Base(file.Path)) {
-			candidates = append(candidates, file)
+		name := path.Base(file.Path)
+		if !rt.IsProjector(name) {
+			continue
 		}
+		if modelName != "" && !rt.ProjectorFitsModel(modelName, name) {
+			continue
+		}
+		candidates = append(candidates, file)
 	}
 	if len(candidates) == 0 {
 		return File{}, false
@@ -670,6 +714,114 @@ func projectorFor(files []File) (File, bool) {
 		return candidates[i].Path < candidates[j].Path
 	})
 	return candidates[0], true
+}
+
+// partialSet is the shards 1..N-1 of a split set whose last shard is kept out of the
+// repository and replaced by a shared engram table. The returned slice is ordered by
+// shard index and begins with index 1; false means it is not a normal partial set.
+func partialSet(files []File, matched File) ([]File, bool) {
+	prefix, index, count, ok := rt.SplitShard(path.Base(matched.Path))
+	if !ok || index != 1 || count < 2 {
+		return nil, false
+	}
+	dir := path.Dir(matched.Path)
+	byIndex := make(map[int]File, count-1)
+	for _, file := range files {
+		if path.Dir(file.Path) != dir {
+			continue
+		}
+		candidatePrefix, candidateIndex, candidateCount, ok := rt.SplitShard(path.Base(file.Path))
+		if !ok || candidatePrefix != prefix || candidateCount != count || candidateIndex >= count {
+			continue
+		}
+		byIndex[candidateIndex] = file
+	}
+	if len(byIndex) != count-1 {
+		return nil, false
+	}
+	out := make([]File, 0, count-1)
+	for i := 1; i < count; i++ {
+		file, ok := byIndex[i]
+		if !ok {
+			return nil, false
+		}
+		out = append(out, file)
+	}
+	return out, true
+}
+
+// sharedTableFor finds a standalone engram table for the model among the repository's
+// files. A non-empty pattern matches the table's full repository path, which is how a
+// curated row asks for one precision; without a pattern the smallest matching table wins
+// (Q8_0 over BF16), so a store download does not fetch a 41 GB table when 21.76 GB serves.
+func sharedTableFor(files []File, model File, pattern string) (File, bool) {
+	pattern = strings.ToLower(strings.TrimSpace(pattern))
+	var matches []File
+	for _, file := range files {
+		name := path.Base(file.Path)
+		if !rt.TableFitsModel(path.Base(model.Path), name) {
+			continue
+		}
+		if pattern != "" {
+			ok, err := path.Match(pattern, strings.ToLower(file.Path))
+			if err != nil || !ok {
+				continue
+			}
+		}
+		matches = append(matches, file)
+	}
+	if len(matches) == 0 {
+		return File{}, false
+	}
+	sort.SliceStable(matches, func(i, j int) bool {
+		if matches[i].Size != matches[j].Size {
+			return matches[i].Size < matches[j].Size
+		}
+		return matches[i].Path < matches[j].Path
+	})
+	return matches[0], true
+}
+
+// InstallSet is every file an install of one repository file queues: a split set's
+// shards, a shared engram table in place of a missing last shard, and the matching
+// projector. A projector or table chosen on its own stays a single file.
+func InstallSet(files []File, model File) []PickFile {
+	first := PickFile{Path: model.Path, Size: model.Size, Digest: model.Digest}
+	name := path.Base(model.Path)
+	if rt.IsProjector(name) {
+		return []PickFile{first}
+	}
+	if rt.IsEngramTable(name) {
+		first.Lazy = true
+		return []PickFile{first}
+	}
+	chain := []PickFile{first}
+	if _, index, _, ok := rt.SplitShard(name); ok {
+		if shards, complete := shardSet(files, model); complete {
+			chain = pickFiles(shards)
+		} else if index == 1 {
+			if partial, complete := partialSet(files, model); complete {
+				if table, ok := sharedTableFor(files, model, ""); ok {
+					chain = append(pickFiles(partial), PickFile{
+						Path: table.Path, Size: table.Size, Digest: table.Digest, Lazy: true,
+					})
+				}
+			}
+		}
+	}
+	if projector, ok := projectorForModel(files, path.Base(chain[0].Path)); ok {
+		chain = append(chain, PickFile{Path: projector.Path, Size: projector.Size, Digest: projector.Digest})
+	}
+	return chain
+}
+
+// pickFiles converts a resolved set into its download entries.
+func pickFiles(set []File) []PickFile {
+	out := make([]PickFile, 0, len(set))
+	for _, file := range set {
+		out = append(out, PickFile{Path: file.Path, Size: file.Size, Digest: file.Digest})
+	}
+	return out
 }
 
 // OverSystemRAM reports whether a pick that has to keep inRAM bytes in system memory needs

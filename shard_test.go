@@ -70,3 +70,50 @@ func TestManagedShardsNamesOnlyTheFileThatMoved(t *testing.T) {
 		t.Errorf("a missing shard outside the store = %v, want an error naming %s", err, filepath.Base(second))
 	}
 }
+
+// TestManagedShardsNamesASharedEngramTable: ISTA-DASLab's second file is a shared
+// table in ngram/ with a different name from the shard; the start has to pass it with
+// --shard/--ple because llama.cpp cannot find it by the first shard's name.
+func TestManagedShardsNamesASharedEngramTable(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "ISTA-DASLab", "Qwen4-35B-A3B-GSQ-RCO-GGUF")
+	first := filepath.Join(repo, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf")
+	table := filepath.Join(repo, "ngram", "Qwen4-35B-A3B-ngram-Q8_0.gguf")
+	for _, path := range []string{first, table} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte("GGUF"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	shards, err := managedShards(config.ManagedModel{ModelPath: first}, config.Default(), root)
+	if err != nil {
+		t.Fatalf("managedShards: %v", err)
+	}
+	if len(shards) != 1 || shards[0] != table {
+		t.Fatalf("shards = %v, want %s", shards, table)
+	}
+
+	// The same table in the configured engram folder is passed from there.
+	engram := t.TempDir()
+	moved := filepath.Join(engram, "ISTA-DASLab", "Qwen4-35B-A3B-GSQ-RCO-GGUF", "ngram", filepath.Base(table))
+	if err := os.MkdirAll(filepath.Dir(moved), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(moved), err)
+	}
+	if err := os.Remove(table); err != nil {
+		t.Fatalf("remove root table: %v", err)
+	}
+	if err := os.WriteFile(moved, []byte("GGUF"), 0o644); err != nil {
+		t.Fatalf("write moved table: %v", err)
+	}
+	settings := config.Default()
+	settings.Runtime.EngramDir = engram
+	shards, err = managedShards(config.ManagedModel{ModelPath: first}, settings, root)
+	if err != nil {
+		t.Fatalf("managedShards with engram folder: %v", err)
+	}
+	if len(shards) != 1 || shards[0] != moved {
+		t.Fatalf("shards = %v, want the engram-folder table %s", shards, moved)
+	}
+}
