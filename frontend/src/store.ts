@@ -130,7 +130,7 @@ interface State {
    * Settings → Images opens the picture shelf directly: two copies of one answer would
    * disagree the first time either was changed.
    */
-  storeTab: 'models' | 'pictures'
+  storeTab: 'models' | 'pictures' | 'installed'
   /**
    * How many store downloads are queued or on their way, as the last poll of whichever
    * surface was open read it. The sidebar's Store button counts from this field rather
@@ -298,7 +298,7 @@ interface State {
   setLang: (lang: Lang) => void
   setTheme: (theme: 'dark' | 'light') => void
   setView: (view: 'chat' | 'settings' | 'store') => void
-  setStoreTab: (tab: 'models' | 'pictures') => void
+  setStoreTab: (tab: 'models' | 'pictures' | 'installed') => void
   /** Publish what a store surface just read, so the sidebar's count follows it. */
   setHubPending: (pending: number) => void
   /** Show a bot check, or clear it (null) once it was answered or dismissed. */

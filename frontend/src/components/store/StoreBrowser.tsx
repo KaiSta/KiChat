@@ -365,10 +365,14 @@ export function StoreBrowser({
           <div className="min-w-0 flex-1">
             <h1 className="text-[15px] font-semibold">{t('hub.title')}</h1>
             <p className="faint mb-2 text-[12px]">
-              {tab === 'pictures' ? t('hub.picturesSubtitle') : t('hub.subtitle')}
+              {tab === 'pictures'
+                ? t('hub.picturesSubtitle')
+                : tab === 'installed'
+                  ? t('hub.installedSubtitle')
+                  : t('hub.subtitle')}
             </p>
-            {/* Two shelves, one component: a chat model and a picture set answer
-                different questions but are found the same way. */}
+            {/* The catalog shelves share this component; Installed lists what is already
+                in the store's folder instead of what could be downloaded. */}
             <div className="mb-2 flex gap-1" role="tablist">
               <button
                 type="button"
@@ -387,6 +391,15 @@ export function StoreBrowser({
                 onClick={() => setTab('pictures')}
               >
                 {t('hub.tabPictures')}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'installed'}
+                className={`btn btn-sm ${tab === 'installed' ? 'btn-primary' : ''}`}
+                onClick={() => setTab('installed')}
+              >
+                {t('hub.tabInstalled')}
               </button>
             </div>
           </div>
@@ -425,6 +438,7 @@ export function StoreBrowser({
             way to put a new one in its place was to remove it first. Saving one over the
             old is the refresh: SetHFToken replaces what the keyring holds, and the flag
             below is read again so a gated row follows it at once. */}
+        {tab !== 'installed' && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
           {tokenSet && <span className="faint">{t('hub.tokenSet')}</span>}
           <input
@@ -462,6 +476,7 @@ export function StoreBrowser({
             ?
           </span>
         </div>
+        )}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
@@ -472,10 +487,9 @@ export function StoreBrowser({
           <StorePictures onInstalled={onInstalled} queue={queue} tokenSet={tokenSet} />
         )}
 
-        {tab === 'models' && (
-          <>
-        {/* What is already on disk, above what could be: the same folder the shelf and the
+        {/* What is already on disk, in its own tab: the same folder the shelf and the
             search would install into, read as a list (§6.4). */}
+        {tab === 'installed' && (
         <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-[13px] font-semibold">{t('hub.installedHeading')}</h2>
@@ -538,7 +552,10 @@ export function StoreBrowser({
             ))}
           </ul>
         </section>
+        )}
 
+        {tab === 'models' && (
+          <>
         {shelf !== null && (
           <section className="border-b px-4 py-3" style={{ borderColor: 'var(--border)' }}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
