@@ -56,6 +56,8 @@ func TestTierForIsTheLargestFloorThatFits(t *testing.T) {
 		// tolerate that or every one of these falls a whole tier.
 		{name: "an 8 GiB card reporting 8188 MiB", free: 8188 << 20, want: 8},
 		{name: "a 12 GiB card reporting 12276 MiB", free: 12276 << 20, want: 12},
+		{name: "a 20 GB card", free: 20 * GiB, want: 20},
+		{name: "a 20 GB card reporting 20464 MiB", free: 20464 << 20, want: 20},
 		{name: "a 24 GiB card reporting 24560 MiB", free: 24560 << 20, want: 24},
 		{name: "a 48 GiB card reporting 49088 MiB", free: 49088 << 20, want: 48},
 		// The tolerance is a driver allowance, not padding: a size well under the floor
@@ -703,6 +705,101 @@ func TestInstallSetExpandsEveryRowOfARepository(t *testing.T) {
 		t.Errorf("table row = %+v, want it lazy", table)
 	}
 	check(t, InstallSet(files, files[3]), []string{files[3].Path})
+}
+
+// TestResolveMuseGlimmerUsesOfficialModelAndProjector: Meta's repository also carries a
+// dflash drafter that matches a loose Q4_K pattern; the row installs only the 30B model and
+// its projector, and its floor is 24 GiB because the 17.35 GB pair does not fit 16 GiB.
+func TestResolveMuseGlimmerUsesOfficialModelAndProjector(t *testing.T) {
+	const (
+		model   = int64(15_686_273_440)
+		project = int64(1_664_293_760)
+		draft   = int64(1_883_980_192)
+	)
+	rec := row(t, "muse-glimmer-1.5-30b")
+	if rec.MinVRAM != 24 || rec.Kind != KindDense {
+		t.Fatalf("row = %+v, want a 24 GiB dense pick", rec)
+	}
+	const draftName = "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+	if ok, err := path.Match(strings.ToLower(rec.Pattern), strings.ToLower(draftName)); err != nil || ok {
+		t.Errorf("pattern %q matches the drafter %q (%v), want only the model", rec.Pattern, draftName, err)
+	}
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		gguf("Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf", model),
+		gguf(draftName, draft),
+		gguf("mmproj-Muse-Glimmer-1.5-30B-INT4.gguf", project),
+	}}}
+	pick, err := Resolve(context.Background(), lister, rec, 24*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Path != "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf" || pick.Projector != "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf" {
+		t.Errorf("pick = %+v, want Meta's model and projector", pick)
+	}
+	if pick.Size != model || pick.Resident != model+project {
+		t.Errorf("size/resident = %d/%d, want %d/%d", pick.Size, pick.Resident, model, model+project)
+	}
+	if pick.Placement != PlacementFits || pick.OnCard != model+project || pick.InRAM != 0 {
+		t.Errorf("placement = %q onCard %d inRAM %d, want fits with model and projector", pick.Placement, pick.OnCard, pick.InRAM)
+	}
+	if low, err := Resolve(context.Background(), lister, rec, 16*GiB); err != nil {
+		t.Fatalf("Resolve at 16 GiB: %v", err)
+	} else if low.Placement != PlacementCPU {
+		t.Errorf("placement on 16 GiB = %q, want CPU only: 17.35 GB exceeds 15 GiB usable", low.Placement)
+	}
+}
+
+// TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB: the 20 GiB row takes Unsloth's
+// UD-Q4_K_XL text model with no projector, so it leaves room on a 20 GiB card's 19 GiB
+// usable for KV cache and runtime buffers. A 16 GiB card sees neither Muse row.
+func TestResolveMuseGlimmerTextRowSkipsProjectorOnTwentyGiB(t *testing.T) {
+	const (
+		model   = int64(15_686_273_120)
+		project = int64(1_664_293_824)
+		draft   = int64(1_883_987_232)
+	)
+	rec := row(t, "muse-glimmer-1.5-30b-20")
+	if rec.MinVRAM != 20 || rec.Kind != KindDense || len(rec.Needs) != 0 {
+		t.Fatalf("row = %+v, want a 20 GiB dense pick with no projector", rec)
+	}
+	const draftName = "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+	if ok, err := path.Match(strings.ToLower(rec.Pattern), strings.ToLower(draftName)); err != nil || ok {
+		t.Errorf("pattern %q matches the drafter %q (%v), want only the model", rec.Pattern, draftName, err)
+	}
+	lister := &fakeTree{t: t, files: map[string][]File{rec.Repo: {
+		gguf("Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf", model),
+		gguf(draftName, draft),
+		gguf("mmproj-Muse-Glimmer-1.5-30B-Q4_K_M.gguf", project),
+	}}}
+	pick, err := Resolve(context.Background(), lister, rec, 20*GiB)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if pick.Path != "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf" || pick.Projector != "" {
+		t.Errorf("pick = %+v, want Unsloth's text model and no projector", pick)
+	}
+	if pick.Size != model || pick.Resident != model || len(pick.Files) != 1 || pick.Files[0].Path != pick.Path {
+		t.Errorf("size/resident/files = %d/%d/%+v, want only the model %d", pick.Size, pick.Resident, pick.Files, model)
+	}
+	if pick.Placement != PlacementFits || pick.OnCard != model || pick.InRAM != 0 {
+		t.Errorf("placement = %q onCard %d inRAM %d, want fits with only the model", pick.Placement, pick.OnCard, pick.InRAM)
+	}
+
+	var at20 []string
+	for _, r := range RecommendationsFor(20 * GiB) {
+		at20 = append(at20, r.ID)
+		if r.ID == "muse-glimmer-1.5-30b" {
+			t.Error("the 24 GiB Muse row was offered to a 20 GiB card")
+		}
+	}
+	if !strings.Contains(strings.Join(at20, ","), "muse-glimmer-1.5-30b-20") {
+		t.Errorf("20 GiB tier rows = %v, want the text-only Muse row", at20)
+	}
+	for _, r := range RecommendationsFor(16 * GiB) {
+		if strings.HasPrefix(r.ID, "muse-glimmer-1.5-30b") {
+			t.Errorf("16 GiB tier offered the Muse row %q", r.ID)
+		}
+	}
 }
 
 func TestResolveRefusesASharedTableRowWithoutTheTable(t *testing.T) {

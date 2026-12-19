@@ -333,6 +333,23 @@ var recommended = []Recommendation{
 		Since:   "0.9.0",
 	},
 	{
+		// The 20 GiB answer for the same model, text only: Unsloth's UD-Q4_K_XL is
+		// 15.69 GB (14.61 GiB) and installs no projector, leaving 4.39 GiB of a 20 GiB
+		// card's 19 GiB usable for the KV cache and runtime buffers. A 16 GiB card's
+		// 15 GiB usable leaves only 0.39 GiB after the weights, not enough for the
+		// 2.5–3.5 GiB buffers Meta measures and a context, so the floor is 20. The
+		// 24 GiB row below keeps Meta's official model and projector for images and
+		// video; this row takes the lighter build with its closer match to Meta's
+		// trained INT4 weights, and its pattern does not match the dflash drafter.
+		ID:      "muse-glimmer-1.5-30b-20",
+		Repo:    "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+		Pattern: "Muse-*-UD-Q4_K_XL.gguf",
+		MinVRAM: 20,
+		Kind:    KindDense,
+		Why:     "hub.why.glimmerText",
+		Since:   "unreleased",
+	},
+	{
 		ID:      "qwen38-27b",
 		Repo:    "unsloth/Qwen3.8-27B-GGUF",
 		Pattern: "*Qwen3.8-27B-UD-Q4_K_M.gguf",
@@ -357,6 +374,21 @@ var recommended = []Recommendation{
 		Needs:   []string{NeedProjector},
 		Why:     "hub.why.inkling",
 		Since:   "0.9.0",
+	},
+	{
+		// Meta's official INT4 GGUF from `meta-models/Muse-Glimmer-1.5-30B-GGUF`: the
+		// 15.69 GB model plus its 1.66 GB projector is 17.35 GB, inside a 24 GiB card's
+		// 23 GiB usable and over the 15 GiB usable of a 16 GiB card, so the floor is 24.
+		// The pattern must not start with `*`: the repository also ships a 1.88 GB
+		// `dflash-…-Q4_K.gguf` drafter that would match too, and it is not installed.
+		ID:      "muse-glimmer-1.5-30b",
+		Repo:    "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+		Pattern: "Muse-*-INT4-Q4_K.gguf",
+		MinVRAM: 24,
+		Kind:    KindDense,
+		Needs:   []string{NeedProjector},
+		Why:     "hub.why.glimmer",
+		Since:   "unreleased",
 	},
 	{
 		ID:      "qwen38-27b-q8",

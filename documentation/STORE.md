@@ -388,6 +388,23 @@ Mini is 26.4B with 3.4B active per token, and its `UD-Q4_K_M` plus the 0.64 GB p
 mixture that fits sits with the tier's own picks instead of under the system-RAM heading
 and is dropped entirely one tier up, where it would fit on any card the tier serves.
 
+**Muse Glimmer 1.5 is the 24 GiB tier's dense pick from Meta:** Meta's official INT4 QAD
+GGUF (`meta-models/Muse-Glimmer-1.5-30B-GGUF`) is 15.69 GB and its 1.66 GB projector
+brings the pair to 17.35 GB — inside 23 GiB usable and above the 15 GiB usable a 16 GiB
+card leaves, so the floor is 24. The row is dense, multimodal (images and video), has a 1M+
+context and is Apache 2.0. The repository also ships a 1.88 GB `dflash-…-Q4_K.gguf` draft
+model; the row installs only the main model and projector, and its pattern does not match
+the draft name.
+
+**Muse Glimmer 1.5 also has a 20 GiB text-only row:** Unsloth's
+`Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` (`unsloth/Muse-Glimmer-1.5-30B-GGUF`) is 15.69 GB
+(14.61 GiB) and installs without a projector. That leaves 4.39 GiB of a 20 GiB card's 19 GiB
+usable for the KV cache and runtime buffers; a 16 GiB card's 15 GiB usable leaves only
+0.39 GiB after the weights, not enough for Meta's 2.5–3.5 GiB buffers and a context, so the
+floor is 20. It is dense, text only, has a 1M+ context and is Apache 2.0. Unsloth calls
+`UD-Q4_K_XL` a near-lossless conversion of Meta's trained INT4 weights, and its pattern
+does not match the repository's `dflash` drafter.
+
 The same model has a row at 16 GiB, where it does **not** fit: 17.25 GB against 15 GiB
 usable leaves 3.29 GB of experts in system RAM, and that is the card a 26.4B with a 3.4B
 active path belongs to — it runs slowly rather than the card being told the class of model

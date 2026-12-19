@@ -3989,6 +3989,11 @@ Available tools: {{tool_list}}`,
         { path: 'UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf', size: 11520258240, digest: `sha256:${'4'.repeat(64)}`, lazy: true },
       ] },
     ],
+    20: [
+      // 15.69 GB of text weights with no projector, inside a 20 GiB card's 19 GiB usable;
+      // the 24 GiB shelf keeps the official repo with its vision projector.
+      { id: 'muse-glimmer-1.5-30b-20', repo: 'unsloth/Muse-Glimmer-1.5-30B-GGUF', path: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', name: 'Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf', size: 15686273120, digest: `sha256:${'3'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 15686273120, inRamBytes: 0, why: 'hub.why.glimmerText', since: 'unreleased', needs: [], projectorPath: '', projectorName: '', projectorSize: 0, projectorDigest: '' },
+    ],
     24: [
       { id: 'qwen38-27b', repo: 'unsloth/Qwen3.8-27B-GGUF', path: 'Qwen3.8-27B-UD-Q4_K_M.gguf', name: 'Qwen3.8-27B-UD-Q4_K_M.gguf', size: 16560000000, digest: `sha256:${'f'.repeat(64)}`, kind: 'dense', placement: 'fits', onCardBytes: 16560000000, inRamBytes: 0, why: 'hub.why.allround', since: '0.9.0', needs: ['mmproj'], projectorPath: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorName: 'mmproj-Qwen3.8-27B-BF16.gguf', projectorSize: 930000000, projectorDigest: `sha256:${'e'.repeat(64)}` },
       // 26.4B with 3.4B active and a 0.6 GB vision projector: 17.25 GB, inside a 24 GiB
@@ -5438,7 +5443,7 @@ Available tools: {{tool_list}}`,
       // against; 32 GiB is the usual host for a 12-16 GB card. The Go bridge reads it from
       // the OS, so the harness has to be told.
       const systemRamBytes = Number(params.get('ram') ?? 32) * 1024 ** 3
-      const tiers = [4, 8, 12, 16, 24, 48]
+      const tiers = [4, 8, 12, 16, 20, 24, 48]
       // The Go table's TierTolerance: a driver reports a card a few MiB under its nominal
       // size, so a hair under a floor still reaches that floor.
       const tolerance = 256 * 1024 ** 2
