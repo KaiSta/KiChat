@@ -80,7 +80,7 @@ denominator OpenAI listing does. One entry, trimmed:
 | --- | --- | --- |
 | `context_window` | `ContextLimit` **and** `MaxContext` | the reason this provider has a listing of its own |
 | `input_modalities` containing `image` | `Type: "vlm"` + `CapVision` | the attachment path depends on it |
-| `effort` present | `CapThink` | its presence is the fact; the level is not read |
+| `effort` present | `CapThink` + `ThinkingLevels` | `off` plus `supported_levels` in the model's order; `reasoning_effort` sends the chosen level (`none` for off) |
 | — | `CapTools` always | see below |
 | — | `State: loaded` | a hosted model has no load step |
 

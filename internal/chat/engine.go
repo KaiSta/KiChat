@@ -357,6 +357,11 @@ func (e *Engine) runTurn(ctx context.Context, req TurnRequest) {
 		chat.NumCtx = *req.NumCtx
 	}
 	backendID, modelID := turnModel(chat, req)
+	if backendID != chat.Backend || modelID != chat.Model {
+		// The thinking level belongs to the chat's own model. A one-turn model
+		// override must not send a level the other model never advertised.
+		chat.ThinkingLevel = ""
+	}
 	if backendID == "" || modelID == "" {
 		err := uimsg.Errorf("chat.noModelInChat")
 		fail(err)

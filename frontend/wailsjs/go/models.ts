@@ -975,6 +975,7 @@ export namespace llm {
 	    contextLimit: number;
 	    maxContextLimit?: number;
 	    capabilities?: string[];
+	    thinkingLevels?: string[];
 	    parameterCount?: string;
 	
 	    static createFrom(source: any = {}) {
@@ -993,6 +994,7 @@ export namespace llm {
 	        this.contextLimit = source["contextLimit"];
 	        this.maxContextLimit = source["maxContextLimit"];
 	        this.capabilities = source["capabilities"];
+	        this.thinkingLevels = source["thinkingLevels"];
 	        this.parameterCount = source["parameterCount"];
 	    }
 	}
@@ -2973,6 +2975,7 @@ export namespace store {
 	    temperature: number;
 	    topP: number;
 	    numCtx: number;
+	    thinkingLevel: string;
 	    archived: boolean;
 	    autoCompact: boolean;
 	    compactThreshold: number;
@@ -2998,6 +3001,7 @@ export namespace store {
 	        this.temperature = source["temperature"];
 	        this.topP = source["topP"];
 	        this.numCtx = source["numCtx"];
+	        this.thinkingLevel = source["thinkingLevel"];
 	        this.archived = source["archived"];
 	        this.autoCompact = source["autoCompact"];
 	        this.compactThreshold = source["compactThreshold"];

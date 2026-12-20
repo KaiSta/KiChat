@@ -103,18 +103,19 @@ type Client struct {
 // vocabulary and renaming one of its fields for a wire format would tie two
 // unrelated concerns together.
 type ChatRequest struct {
-	Backend        string               `json:"backend"`
-	Model          string               `json:"model"`
-	Messages       []llm.Message        `json:"messages"`
-	Tools          []llm.ToolDefinition `json:"tools,omitempty"`
-	Temperature    float64              `json:"temperature"`
-	TemperatureSet bool                 `json:"temperatureSet"`
-	TopP           float64              `json:"topP"`
-	MaxTokens      int                  `json:"maxTokens"`
-	NumCtx         int                  `json:"numCtx,omitempty"`
-	Seed           *int                 `json:"seed,omitempty"`
-	KeepAlive      string               `json:"keepAlive,omitempty"`
-	Think          *bool                `json:"think,omitempty"`
+	Backend         string               `json:"backend"`
+	Model           string               `json:"model"`
+	Messages        []llm.Message        `json:"messages"`
+	Tools           []llm.ToolDefinition `json:"tools,omitempty"`
+	Temperature     float64              `json:"temperature"`
+	TemperatureSet  bool                 `json:"temperatureSet"`
+	TopP            float64              `json:"topP"`
+	MaxTokens       int                  `json:"maxTokens"`
+	NumCtx          int                  `json:"numCtx,omitempty"`
+	Seed            *int                 `json:"seed,omitempty"`
+	KeepAlive       string               `json:"keepAlive,omitempty"`
+	Think           *bool                `json:"think,omitempty"`
+	ReasoningEffort string               `json:"reasoningEffort,omitempty"`
 }
 
 // Ref is the model this request names.
@@ -146,35 +147,37 @@ func Identity(raw string) string {
 // ToLLM converts a request from the wire into the provider's own shape.
 func (r ChatRequest) ToLLM() llm.ChatRequest {
 	return llm.ChatRequest{
-		Model:          r.Model,
-		Messages:       r.Messages,
-		Tools:          r.Tools,
-		Temperature:    r.Temperature,
-		TemperatureSet: r.TemperatureSet,
-		TopP:           r.TopP,
-		MaxTokens:      r.MaxTokens,
-		NumCtx:         r.NumCtx,
-		Seed:           r.Seed,
-		KeepAlive:      r.KeepAlive,
-		Think:          r.Think,
+		Model:           r.Model,
+		Messages:        r.Messages,
+		Tools:           r.Tools,
+		Temperature:     r.Temperature,
+		TemperatureSet:  r.TemperatureSet,
+		TopP:            r.TopP,
+		MaxTokens:       r.MaxTokens,
+		NumCtx:          r.NumCtx,
+		Seed:            r.Seed,
+		KeepAlive:       r.KeepAlive,
+		Think:           r.Think,
+		ReasoningEffort: r.ReasoningEffort,
 	}
 }
 
 // FromLLM converts a provider request into the wire shape.
 func FromLLM(backend string, req llm.ChatRequest) ChatRequest {
 	return ChatRequest{
-		Backend:        backend,
-		Model:          req.Model,
-		Messages:       req.Messages,
-		Tools:          req.Tools,
-		Temperature:    req.Temperature,
-		TemperatureSet: req.TemperatureSet,
-		TopP:           req.TopP,
-		MaxTokens:      req.MaxTokens,
-		NumCtx:         req.NumCtx,
-		Seed:           req.Seed,
-		KeepAlive:      req.KeepAlive,
-		Think:          req.Think,
+		Backend:         backend,
+		Model:           req.Model,
+		Messages:        req.Messages,
+		Tools:           req.Tools,
+		Temperature:     req.Temperature,
+		TemperatureSet:  req.TemperatureSet,
+		TopP:            req.TopP,
+		MaxTokens:       req.MaxTokens,
+		NumCtx:          req.NumCtx,
+		Seed:            req.Seed,
+		KeepAlive:       req.KeepAlive,
+		Think:           req.Think,
+		ReasoningEffort: req.ReasoningEffort,
 	}
 }
 

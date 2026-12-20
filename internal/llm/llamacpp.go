@@ -293,6 +293,7 @@ func (p *openAICompatProvider) enrichLlamaCpp(ctx context.Context, models []Mode
 		}
 	}
 	thinking := llamaCppTemplateTogglesThinking(props.ChatTemplate)
+	levels := llamaCppThinkingLevels(props)
 	for _, i := range targets {
 		if props.DefaultGenerationSettings.NCtx > 0 {
 			// The window the model is loaded with is the one a prompt has to fit
@@ -303,8 +304,11 @@ func (p *openAICompatProvider) enrichLlamaCpp(ctx context.Context, models []Mode
 		if supportsTools {
 			models[i].Capabilities = withCap(models[i].Capabilities, CapTools)
 		}
-		if thinking {
+		if thinking || len(levels) > 0 {
 			models[i].Capabilities = withCap(models[i].Capabilities, CapThink)
+		}
+		if len(levels) > 0 {
+			models[i].ThinkingLevels = append([]string(nil), levels...)
 		}
 		// /props reports vision as a plain boolean where the listing reports it
 		// as an input modality. Both are read, because either may be the one the
@@ -437,29 +441,88 @@ func llamaCppTemplateTogglesThinking(template string) bool {
 	return strings.Contains(template, llamaCppThinkingParam)
 }
 
-// llamaCppThinkingOff builds the request fragment that asks the template not to
-// think. It is nested because that is llama.cpp's shape for template parameters;
-// a top-level `enable_thinking` is LM Studio's.
-func llamaCppThinkingOff() map[string]any {
-	return map[string]any{
-		"chat_template_kwargs": map[string]any{llamaCppThinkingParam: false},
+// llamaCppThinkingLevels reads the effort names /props advertises. Newer builds
+// publish `reasoning_effort_options` (off/none first, then the template's own
+// levels); older ones publish `reasoning_effort_levels` alone. A template that
+// only names enable_thinking still gets the boolean off/on pair.
+func llamaCppThinkingLevels(props *llamaCppProps) []string {
+	if props == nil {
+		return nil
 	}
+	var levels []string
+	for _, key := range []string{"reasoning_effort_options", "reasoning_effort_levels"} {
+		if raw, ok := props.ChatTemplateCaps[key]; ok {
+			levels = levelsFromJSON(raw)
+			if len(levels) > 0 {
+				break
+			}
+		}
+	}
+	if len(levels) > 0 {
+		return CleanThinkingLevels(append([]string{ReasoningOff}, levels...))
+	}
+	if llamaCppTemplateTogglesThinking(props.ChatTemplate) {
+		return []string{ReasoningOff, ReasoningOn}
+	}
+	return nil
 }
 
-// templateTogglesThinking reports whether the model loaded behind this provider
-// accepts the thinking parameter.
-//
-// A server that cannot be asked answers false, which is the safe way round: the
-// request is then sent without the parameter rather than with one the template
-// may reject. That also means an unreachable /props costs the "do not think"
-// optimisation rather than the whole turn — compaction adapts its output budget
-// for exactly this case.
-func (p *openAICompatProvider) templateTogglesThinking(ctx context.Context) bool {
-	if p.propsPath == "" {
-		return false
+// llamaCppEffortOption returns the template's own spelling for a canonical level
+// when /props advertises it, so "off" is sent as whichever of "off" or "none"
+// the server listed.
+func llamaCppEffortOption(props *llamaCppProps, want string) string {
+	if props == nil {
+		return ""
 	}
-	props := p.propsFor(ctx)
-	return props != nil && llamaCppTemplateTogglesThinking(props.ChatTemplate)
+	for _, key := range []string{"reasoning_effort_options", "reasoning_effort_levels"} {
+		raw, ok := props.ChatTemplateCaps[key]
+		if !ok {
+			continue
+		}
+		var items []string
+		if err := json.Unmarshal(raw, &items); err != nil {
+			continue
+		}
+		for _, item := range items {
+			if NormaliseReasoningLevel(item) == want {
+				return strings.ToLower(strings.TrimSpace(item))
+			}
+		}
+	}
+	return ""
+}
+
+// llamaCppThinkingKwargs builds the nested template parameters for an explicit
+// level or for compaction's think-off switch. The level goes into
+// `chat_template_kwargs` with `enable_thinking` only when the template names that
+// parameter; an off request also carries the template's own off spelling when
+// levels are advertised. An unreachable /props yields no parameters rather than
+// ones the template may reject.
+func llamaCppThinkingKwargs(props *llamaCppProps, level string) map[string]any {
+	if props == nil {
+		return nil
+	}
+	kwargs := map[string]any{}
+	if llamaCppTemplateTogglesThinking(props.ChatTemplate) {
+		kwargs[llamaCppThinkingParam] = level != ReasoningOff
+	}
+	switch level {
+	case ReasoningOff:
+		if option := llamaCppEffortOption(props, ReasoningOff); option != "" {
+			kwargs["reasoning_effort"] = option
+		} else if len(llamaCppThinkingLevels(props)) > 0 {
+			kwargs["reasoning_effort"] = reasoningEffortNone
+		}
+	case ReasoningOn:
+		if option := llamaCppEffortOption(props, ReasoningOn); option != "" {
+			kwargs["reasoning_effort"] = option
+		}
+	default:
+		if level != "" {
+			kwargs["reasoning_effort"] = level
+		}
+	}
+	return kwargs
 }
 
 // withCap appends a capability unless it is already listed. Two sources report

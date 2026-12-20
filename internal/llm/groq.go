@@ -102,10 +102,11 @@ func newGroqProvider(id, name, baseURL, apiKey string) *openAICompatProvider {
 		headers:     map[string]string{},
 		// One chat route: every route of this API lives under the documented
 		// base, and a second guess would only cost a 404.
-		chatPaths:        []string{baseURL + "/chat/completions"},
-		modelsPath:       baseURL + "/models",
-		openAIModelsPath: baseURL + "/models",
-		modelsFlavour:    flavourGroq,
+		chatPaths:             []string{baseURL + "/chat/completions"},
+		modelsPath:            baseURL + "/models",
+		openAIModelsPath:      baseURL + "/models",
+		modelsFlavour:         flavourGroq,
+		reasoningEffortLevels: true,
 	}
 }
 
@@ -183,8 +184,10 @@ func (p *openAICompatProvider) fromGroqEntry(m groqModelEntry) (ModelInfo, bool)
 			// the UI badge it and what compaction reads before it tries to
 			// silence thinking. That attempt cannot succeed here — there is no
 			// off value for `reasoning_effort` — which is why compaction's own
-			// output budget is the fallback that matters.
+			// output budget is the fallback that matters. The vendor's refusal
+			// names the three levels it accepts for every reasoning model.
 			info.Capabilities = append(info.Capabilities, CapThink)
+			info.ThinkingLevels = []string{"low", "medium", "high"}
 		}
 	}
 	return info, true

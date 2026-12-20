@@ -596,6 +596,12 @@ CREATE TABLE IF NOT EXISTS hub_downloads (
   updated_at INTEGER NOT NULL
 );
 `,
+	// 18: the thinking level a chat selected.
+	//
+	// A string rather than a fixed enum: models advertise their own level names
+	// (low/medium/high, xhigh, max, ...), and an empty value is the model default,
+	// which is every row written before this column existed.
+	`ALTER TABLE chats ADD COLUMN thinking_level TEXT NOT NULL DEFAULT ''`,
 }
 
 // ftsMigration creates the search index. It is attempted separately because a

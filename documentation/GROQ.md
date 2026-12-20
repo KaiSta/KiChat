@@ -980,8 +980,9 @@ one, and the numbers in §4.
    the pacing pays the seconds when it does not fit. What pacing misses, the vendor's 429 and its
    hint still cover (§6), and what it cannot help with at all is a request larger than the whole
    allowance, which is the size fold's case (§6.1–6.2).
-5. **`reasoning_effort` is never sent.** The app sends the field only to switch thinking *off*,
-   which this API does not support, so its `low`/`medium`/`high` levels are unused.
+5. **`reasoning_effort` carries only named levels, never off.** This API refuses `none` and
+   accepts `low`/`medium`/`high`; those are the levels offered for a reasoning model, and the
+   thinking-off path still falls back to the output budget.
 6. **The first request of a session is still planned against the window alone.** The budget
    header is read from a *response*, so a model the app has never been answered by or refused
    for has no ceiling yet — the number arrives with the first turn, and a session whose very

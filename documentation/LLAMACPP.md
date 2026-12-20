@@ -137,7 +137,7 @@ would otherwise show it twice in the UI.
 
 llama.cpp has no `enable_thinking` field of its own; it hands the parameter to the chat
 template via `chat_template_kwargs`, which is why the toggle is nested rather than
-top-level (`llamaCppThinkingOff`). And it is **guarded**: llama.cpp validates the parameters
+top-level (`llamaCppThinkingKwargs`). And it is **guarded**: llama.cpp validates the parameters
 a request hands to a template, so offering one the template never reads is a rejected
 request rather than an ignored extra — a hard-coded toggle would break every model whose
 template lacks it. `llamaCppTemplateTogglesThinking`
@@ -148,6 +148,14 @@ A server that cannot be asked answers **false**, so the request goes out without
 parameter rather than with one the template may reject: an unreachable `/props` costs the
 "do not think" optimisation, not the whole turn. Compaction adapts its output budget for
 exactly this case.
+
+Effort levels come from `/props` too: `reasoning_effort_options` (newer builds) or
+`reasoning_effort_levels`, including names such as `xhigh` and `max`; a template that
+names `enable_thinking` without levels offers the `off`/`on` pair. The selected level is
+sent inside `chat_template_kwargs` with `enable_thinking: true` when the template has
+that parameter. Off sends `enable_thinking: false` and, when the template lists an off
+level, its own spelling (`none` or `off`); a template with levels but no
+`enable_thinking` gets `reasoning_effort: none`.
 
 ### 2.6 The address: 9931
 

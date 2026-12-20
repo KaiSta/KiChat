@@ -37,10 +37,15 @@ type Chat struct {
 	// through it (internal/workspace), and an empty one means the chat has no files
 	// to read, which is every chat in chat mode and every row written before this
 	// column existed.
-	Workspace        string  `json:"workspace"`
-	Temperature      float64 `json:"temperature"`
-	TopP             float64 `json:"topP"`
-	NumCtx           int     `json:"numCtx"`
+	Workspace   string  `json:"workspace"`
+	Temperature float64 `json:"temperature"`
+	TopP        float64 `json:"topP"`
+	NumCtx      int     `json:"numCtx"`
+	// ThinkingLevel is the reasoning effort selected for this chat, one of the
+	// levels the model advertises ("off", "low", "xhigh", ...). Empty means
+	// the model's own default, which is also every row written before the
+	// column existed.
+	ThinkingLevel    string  `json:"thinkingLevel"`
 	Archived         bool    `json:"archived"`
 	AutoCompact      bool    `json:"autoCompact"`
 	CompactThreshold float64 `json:"compactThreshold"`

@@ -2608,6 +2608,11 @@ func updateFromWindow(incoming, existing store.Chat) store.Chat {
 	incoming.Mode = existing.Mode
 	incoming.Workspace = existing.Workspace
 	incoming.CreatedAt = existing.CreatedAt
+	// A thinking level belongs to the model that advertised it. Every model
+	// change, including a provider change, starts on the new model's default.
+	if incoming.Backend != existing.Backend || incoming.Model != existing.Model {
+		incoming.ThinkingLevel = ""
+	}
 	return incoming
 }
 
