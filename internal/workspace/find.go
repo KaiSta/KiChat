@@ -46,7 +46,8 @@ func (r Root) Find(pattern string, max int) (Found, error) {
 	return r.FindIn("", pattern, max)
 }
 
-// FindIn returns the files under rel whose path matches pattern.
+// FindIn returns the files under rel whose path matches pattern. When rel names a
+// file, the answer is that file if its name or path matches, and nothing otherwise.
 //
 // rel is relative to the project folder or an absolute path anywhere on disk; an
 // empty rel is the project folder. A pattern without a slash matches the file's own
@@ -66,7 +67,7 @@ func (r Root) FindIn(rel, pattern string, max int) (Found, error) {
 	if r.path == "" {
 		return Found{}, ErrNoRoot
 	}
-	base, ignoreRoot, err := r.readFolder(rel)
+	base, ignoreRoot, isFile, err := r.readTarget(rel)
 	if err != nil {
 		return Found{}, err
 	}
@@ -78,6 +79,15 @@ func (r Root) FindIn(rel, pattern string, max int) (Found, error) {
 		return Found{}, err
 	}
 	out := Found{Pattern: pattern}
+	if isFile {
+		out.Scanned = 1
+		name := filepath.ToSlash(filepath.Base(base))
+		relName, relErr := filepath.Rel(ignoreRoot, base)
+		if re.MatchString(name) || (relErr == nil && re.MatchString(filepath.ToSlash(relName))) {
+			out.Paths = []string{r.Relative(base)}
+		}
+		return out, nil
+	}
 	ignores := newIgnoreTree(ignoreRoot)
 	walkErr := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

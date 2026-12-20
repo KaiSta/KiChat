@@ -57,8 +57,8 @@ read resolution; `DescribeWrite`/`Write`, `DescribeEdit`/`Edit`, `Text` and `Rem
 write resolution. None of them does its own path work.
 
 `read_file`, `list_dir`, `search_files` and `find_files` are the read tools; `search_files`
-and `find_files` take an optional `path` folder, absolute or relative, and search it instead
-of the project root. The write tools and undo keep their boundary: a write or edit outside
+and `find_files` take an optional `path` folder or file, absolute or relative, and search it
+instead of the project root. The write tools and undo keep their boundary: a write or edit outside
 the project folder is refused with `tools.outsideWorkspace`.
 
 Nothing falls back. A chat with no folder, a folder that has been deleted, a write path
@@ -429,9 +429,11 @@ and nothing is marked as a fault. `proc.KillTree` ends the tree, not the shell a
 `read_file`, `list_dir`, `search_files` and `find_files` are the read side; `find_files` exists
 so a model can ask "which tests exist" in one call instead of walking a tree a level at a time,
 and `search_files`/`find_files` both skip what `.gitignore` excludes (counted in the result, so
-an empty answer does not read as an empty folder). A read path may point outside the project
-folder; `search_files` and `find_files` accept an optional `path` folder for that case, and
-hits outside the project carry absolute paths so the next read can use them.
+an empty answer does not read as an empty folder). A path that names a file directly searches
+or matches that file even when `.gitignore` excludes it from a folder walk. A read path may
+point outside the project folder; `search_files` and `find_files` accept an optional `path`
+folder or file for that case, and hits outside the project carry absolute paths so the next
+read can use them.
 
 **A hit is a window, not a line.** `search_files` returns at most `MaxHitLine` bytes per hit,
 taken *around* the match with an ellipsis on whichever side was cut (`workspace.clipHit`). A
