@@ -243,10 +243,9 @@ a stranger's. `TestMistralCallsTheSeedFieldItsVendorNames` pins both sides of it
 gets `random_seed`, and an OpenAI-compatible server still gets `seed`.
 
 `reasoning_effort` is **live**, and it is how compaction's "do not think" reaches this
-vendor at all. It is only ever sent for a model the caller asked to silence, and the
-caller derives that from the model's own `capabilities.reasoning` (`chat/maintenance.go`
-asks the question as `CapThink`), so a model with nothing to switch off never sees the
-field. What cannot be measured from here is whether the deployed service honours it or
+vendor at all. It is sent only for a model whose listing reports `capabilities.reasoning`,
+which is also the model that advertises the `off`/`high` levels: `none` disables thinking
+and `high` is the named effort the vendor documents. What cannot be measured from here is whether the deployed service honours it or
 refuses it: every reasoning model this account can name sits behind the 429/403 gate of §6
 (measured: `mistral-medium-latest` → 429), so the field is made *safe* rather than
 *assumed right* — the first `400`/`422` retires it for the session and the request is sent

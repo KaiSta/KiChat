@@ -1189,6 +1189,7 @@ func TestAnExistingInstallationGainsTheGenerationColumn(t *testing.T) {
 		{"messages", "cache_hit_tokens"},
 		{"chats", "mode"},
 		{"chats", "workspace"},
+		{"chats", "thinking_level"},
 		{"file_snapshots", "reverted_at"},
 		{"file_snapshots", "noted_sha"},
 	} {

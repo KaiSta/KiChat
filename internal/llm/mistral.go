@@ -97,8 +97,9 @@ func newMistralProvider(id, name, baseURL, apiKey string) *openAICompatProvider 
 		// request schema has no property of the former name — and "do not
 		// think" is a field of its own, `reasoning_effort: "none"`, rather than
 		// LM Studio's `enable_thinking` or llama.cpp's template kwargs.
-		seedField:          "random_seed",
-		reasoningEffortOff: true,
+		seedField:             "random_seed",
+		reasoningEffortOff:    true,
+		reasoningEffortLevels: true,
 	}
 }
 
@@ -212,6 +213,9 @@ func (p *openAICompatProvider) fromMistralEntry(m mistralModelEntry) (ModelInfo,
 	}
 	if m.Capabilities.Reasoning {
 		info.Capabilities = append(info.Capabilities, CapThink)
+		// The vendor documents `reasoning_effort: "high" | "none"`; the names
+		// are offered only on models whose listing claims reasoning.
+		info.ThinkingLevels = []string{ReasoningOff, "high"}
 	}
 	return info, true
 }

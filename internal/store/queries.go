@@ -22,11 +22,11 @@ func (s *Store) CreateChat(c Chat) error {
 	}
 	_, err := s.db.Exec(`
 INSERT INTO chats (id,title,created_at,updated_at,backend,model,system_prompt,
-  system_prompt_preset,temperature,top_p,num_ctx,archived,auto_compact,
+  system_prompt_preset,temperature,top_p,num_ctx,thinking_level,archived,auto_compact,
   compact_threshold,keep_recent_turns,search_first,mode,workspace)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		c.ID, c.Title, millis(c.CreatedAt), millis(c.UpdatedAt), c.Backend, c.Model,
-		c.SystemPrompt, c.SystemPromptPreset, c.Temperature, c.TopP, c.NumCtx,
+		c.SystemPrompt, c.SystemPromptPreset, c.Temperature, c.TopP, c.NumCtx, c.ThinkingLevel,
 		boolToInt(c.Archived), boolToInt(c.AutoCompact), c.CompactThreshold,
 		c.KeepRecentTurns, boolToInt(c.SearchFirst), NormaliseMode(c.Mode), c.Workspace)
 	return err
@@ -37,10 +37,10 @@ func (s *Store) UpdateChat(c Chat) error {
 	c.UpdatedAt = time.Now()
 	res, err := s.db.Exec(`
 UPDATE chats SET title=?,updated_at=?,backend=?,model=?,system_prompt=?,
-  system_prompt_preset=?,temperature=?,top_p=?,num_ctx=?,archived=?,auto_compact=?,
+  system_prompt_preset=?,temperature=?,top_p=?,num_ctx=?,thinking_level=?,archived=?,auto_compact=?,
   compact_threshold=?,keep_recent_turns=?,search_first=?,mode=?,workspace=? WHERE id=?`,
 		c.Title, millis(c.UpdatedAt), c.Backend, c.Model, c.SystemPrompt,
-		c.SystemPromptPreset, c.Temperature, c.TopP, c.NumCtx, boolToInt(c.Archived),
+		c.SystemPromptPreset, c.Temperature, c.TopP, c.NumCtx, c.ThinkingLevel, boolToInt(c.Archived),
 		boolToInt(c.AutoCompact), c.CompactThreshold, c.KeepRecentTurns,
 		boolToInt(c.SearchFirst), NormaliseMode(c.Mode), c.Workspace, c.ID)
 	if err != nil {
@@ -159,7 +159,7 @@ func (s *Store) ClearChat(chatID string) error {
 }
 
 const chatColumns = `id,title,created_at,updated_at,backend,model,system_prompt,
-  system_prompt_preset,temperature,top_p,num_ctx,archived,auto_compact,
+  system_prompt_preset,temperature,top_p,num_ctx,thinking_level,archived,auto_compact,
   compact_threshold,keep_recent_turns,search_first,mode,workspace`
 
 func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
@@ -167,7 +167,7 @@ func scanChat(row interface{ Scan(...any) error }) (Chat, error) {
 	var created, updated int64
 	var archived, autoCompact, searchFirst int
 	err := row.Scan(&c.ID, &c.Title, &created, &updated, &c.Backend, &c.Model,
-		&c.SystemPrompt, &c.SystemPromptPreset, &c.Temperature, &c.TopP, &c.NumCtx,
+		&c.SystemPrompt, &c.SystemPromptPreset, &c.Temperature, &c.TopP, &c.NumCtx, &c.ThinkingLevel,
 		&archived, &autoCompact, &c.CompactThreshold, &c.KeepRecentTurns, &searchFirst,
 		&c.Mode, &c.Workspace)
 	if err != nil {

@@ -74,6 +74,35 @@ func TestTheWindowCannotMoveAProjectsFolder(t *testing.T) {
 	}
 }
 
+// TestAModelChangeClearsTheThinkingLevel pins that a level belongs to the model
+// that advertised it. The same provider with another model and a different
+// provider both start from the model's own default, while an ordinary edit keeps
+// the chosen level.
+func TestAModelChangeClearsTheThinkingLevel(t *testing.T) {
+	existing := store.Chat{ID: "c1", Backend: "lmstudio", Model: "qwen", ThinkingLevel: "xhigh", Title: "old"}
+
+	same := existing
+	same.Title = "new"
+	if got := updateFromWindow(same, existing); got.ThinkingLevel != "xhigh" {
+		t.Errorf("an ordinary edit cleared the level: %q", got.ThinkingLevel)
+	}
+
+	otherModel := existing
+	otherModel.Model = "gemma"
+	otherModel.ThinkingLevel = "xhigh"
+	if got := updateFromWindow(otherModel, existing); got.ThinkingLevel != "" {
+		t.Errorf("a model change kept the old level: %q", got.ThinkingLevel)
+	}
+
+	otherBackend := existing
+	otherBackend.Backend = "ollama"
+	otherBackend.Model = "qwen"
+	otherBackend.ThinkingLevel = "xhigh"
+	if got := updateFromWindow(otherBackend, existing); got.ThinkingLevel != "" {
+		t.Errorf("a provider change kept the old level: %q", got.ThinkingLevel)
+	}
+}
+
 // TestANewProjectStartsOnTheEditedPreset is the seam between Settings → Prompts and a new
 // project: the preset a project is created with is the textarea the user sees, so a rewritten
 // coding-agent prompt has to be what the next project actually starts on. The shipped body is

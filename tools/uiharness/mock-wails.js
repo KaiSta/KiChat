@@ -367,6 +367,7 @@
       type: 'llm',
       contextLimit: 131072,
       capabilities: ['tool_use', 'thinking'],
+      thinkingLevels: ['low', 'medium', 'high'],
     },
     {
       id: 'qwen/qwen3.8-27b',
@@ -376,6 +377,7 @@
       type: 'vlm',
       contextLimit: 131072,
       capabilities: ['tool_use', 'thinking', 'vision'],
+      thinkingLevels: ['low', 'medium', 'high'],
     },
     {
       id: PATH_MODEL_ID,
@@ -387,6 +389,8 @@
       type: 'llm',
       contextLimit: 4096,
       maxContextLimit: 4096,
+      capabilities: ['tool_use', 'thinking'],
+      thinkingLevels: ['off', 'low', 'medium', 'high', 'xhigh'],
     },
     {
       id: 'empero-ai/Ornith-1.5-9B-GGUF/Ornith-1.5-9B-Q8_0.gguf',
@@ -1523,6 +1527,33 @@ Available tools: {{tool_list}}`,
       workspace: '/home/you/projects/kichat',
     },
   ]
+
+  // The harness normally resets fixtures on reload. Thinking levels are the per-chat
+  // setting whose reload persistence the window is checked for, so keep them in
+  // localStorage as a stand-in for the real store. Model changes clear the level,
+  // as updateFromWindow does in the app.
+  const THINKING_STORAGE = 'kichat-harness-thinking-levels'
+  function savedThinkingLevels() {
+    try {
+      return JSON.parse(localStorage.getItem(THINKING_STORAGE) || '{}') || {}
+    } catch {
+      return {}
+    }
+  }
+  function rememberThinkingLevel(id, level) {
+    try {
+      const levels = savedThinkingLevels()
+      if (level) levels[id] = level
+      else delete levels[id]
+      localStorage.setItem(THINKING_STORAGE, JSON.stringify(levels))
+    } catch {
+      // Reload persistence is all that is lost if the browser refuses storage.
+    }
+  }
+  for (const chat of chats) {
+    const saved = savedThinkingLevels()[chat.id]
+    if (saved) chat.thinkingLevel = saved
+  }
 
   /*
    * One hunk of a diff, with its line numbers filled in from the first line it shows.
@@ -4242,7 +4273,12 @@ Available tools: {{tool_list}}`,
     },
     UpdateChat: (chat) => {
       const existing = chats.find((c) => c.id === chat.id)
-      if (existing) Object.assign(existing, chat)
+      if (existing) {
+        const modelChanged = existing.backend !== chat.backend || existing.model !== chat.model
+        Object.assign(existing, chat)
+        if (modelChanged) existing.thinkingLevel = ''
+        rememberThinkingLevel(existing.id, existing.thinkingLevel || '')
+      }
       emit('chats:changed', {})
       // A copy, like every other binding here and like the real one: the view keeps the
       // value it was handed, so returning the live fixture object made a store update
@@ -4257,6 +4293,7 @@ Available tools: {{tool_list}}`,
     DeleteChat: (id) => {
       const i = chats.findIndex((c) => c.id === id)
       if (i >= 0) chats.splice(i, 1)
+      rememberThinkingLevel(id, '')
       messages.delete(id)
       emit('chats:changed', {})
       return Promise.resolve(null)

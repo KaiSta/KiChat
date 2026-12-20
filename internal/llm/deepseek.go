@@ -49,10 +49,12 @@ func newDeepSeekProvider(id, name, baseURL, apiKey string) *openAICompatProvider
 		headers:     map[string]string{},
 		// The documented path first, the OpenAI-SDK-shaped one as the fallback:
 		// both answer today, and a 404 retires the first permanently.
-		chatPaths:        []string{baseURL + "/chat/completions", baseURL + "/v1/chat/completions"},
-		modelsPath:       baseURL + "/models",
-		openAIModelsPath: baseURL + "/models",
-		modelsFlavour:    flavourDeepSeek,
+		chatPaths:             []string{baseURL + "/chat/completions", baseURL + "/v1/chat/completions"},
+		modelsPath:            baseURL + "/models",
+		openAIModelsPath:      baseURL + "/models",
+		modelsFlavour:         flavourDeepSeek,
+		reasoningEffortOff:    true,
+		reasoningEffortLevels: true,
 	}
 }
 
@@ -100,8 +102,11 @@ func (p *openAICompatProvider) fromDeepSeekEntry(m deepSeekModelEntry) ModelInfo
 	info.Capabilities = append(info.Capabilities, CapTools)
 	if m.Effort != nil {
 		// Reasoning streams by default here, so this is a fact about the endpoint
-		// rather than a setting the user turned on.
+		// rather than a setting the user turned on. `none` is not part of
+		// supported_levels, but the API accepts it to disable thinking; it is
+		// offered first, followed by the model's own recommended order.
 		info.Capabilities = append(info.Capabilities, CapThink)
+		info.ThinkingLevels = CleanThinkingLevels(append([]string{ReasoningOff}, m.Effort.SupportedLevels...))
 	}
 	return info
 }

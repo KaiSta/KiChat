@@ -25,12 +25,13 @@ type ollamaProvider struct {
 }
 
 type ollamaShowInfo struct {
-	ContextLength int
-	MaxContext    int
-	Capabilities  []string
-	Arch          string
-	Quant         string
-	ParamSize     string
+	ContextLength  int
+	MaxContext     int
+	Capabilities   []string
+	ThinkingLevels []string
+	Arch           string
+	Quant          string
+	ParamSize      string
 }
 
 const ollamaShowTTL = 10 * time.Minute
@@ -154,6 +155,9 @@ func applyOllamaShow(info *ModelInfo, sh ollamaShowInfo) {
 	if len(sh.Capabilities) > 0 {
 		info.Capabilities = sh.Capabilities
 	}
+	if len(sh.ThinkingLevels) > 0 {
+		info.ThinkingLevels = append([]string(nil), sh.ThinkingLevels...)
+	}
 	if sh.Arch != "" {
 		info.Arch = sh.Arch
 	}
@@ -218,6 +222,10 @@ func (p *ollamaProvider) Show(ctx context.Context, model string) (ollamaShowInfo
 		} `json:"details"`
 		ModelInfo    map[string]any `json:"model_info"`
 		Capabilities []string       `json:"capabilities"`
+		Thinking     *struct {
+			Values  []json.RawMessage `json:"values"`
+			Default json.RawMessage   `json:"default"`
+		} `json:"thinking"`
 	}
 	if err := doJSON(ctx, jsonClient, http.MethodPost, p.baseURL+"/api/show", nil, map[string]string{"model": model}, &resp); err != nil {
 		return ollamaShowInfo{}, err
@@ -228,6 +236,20 @@ func (p *ollamaProvider) Show(ctx context.Context, model string) (ollamaShowInfo
 		Quant:        resp.Details.QuantizationLevel,
 		ParamSize:    resp.Details.ParameterSize,
 		Capabilities: mapOllamaCapabilities(resp.Capabilities),
+	}
+	if resp.Thinking != nil {
+		info.ThinkingLevels = levelsFromRawItems(resp.Thinking.Values)
+	}
+	// Older Ollama models advertise the thinking capability without the thinking
+	// metadata. The API still accepts true and false, so the window can offer the
+	// on/off pair rather than hiding the control.
+	if len(info.ThinkingLevels) == 0 {
+		for _, c := range info.Capabilities {
+			if c == CapThink {
+				info.ThinkingLevels = []string{ReasoningOff, ReasoningOn}
+				break
+			}
+		}
 	}
 	// The context length key is namespaced by architecture ("llama.context_length",
 	// "qwen3.context_length", …) so we cannot hard-code one key.
@@ -392,7 +414,18 @@ func (p *ollamaProvider) Chat(ctx context.Context, req ChatRequest) (<-chan Stre
 	}
 	// Ollama is the one backend with a documented thinking switch, so a disabled
 	// summariser call skips thinking entirely rather than spending its budget on it.
-	if req.Think != nil {
+	// A named level goes as a string, which is how current Ollama selects one of
+	// the values /api/show advertises.
+	if level := NormaliseReasoningLevel(req.ReasoningEffort); level != "" {
+		switch level {
+		case ReasoningOff:
+			body["think"] = false
+		case ReasoningOn:
+			body["think"] = true
+		default:
+			body["think"] = level
+		}
+	} else if req.Think != nil {
 		body["think"] = *req.Think
 	}
 	if len(req.Tools) > 0 {

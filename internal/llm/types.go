@@ -51,16 +51,21 @@ const (
 
 // ModelInfo describes a single model exposed by a backend.
 type ModelInfo struct {
-	ID             string   `json:"id"`
-	Backend        string   `json:"backend"`
-	Publisher      string   `json:"publisher,omitempty"`
-	Arch           string   `json:"arch,omitempty"`
-	Quantization   string   `json:"quantization,omitempty"`
-	State          string   `json:"state,omitempty"` // loaded | not-loaded | loading
-	Type           string   `json:"type,omitempty"`  // llm | vlm | embeddings
-	ContextLimit   int      `json:"contextLimit"`
-	MaxContext     int      `json:"maxContextLimit,omitempty"`
-	Capabilities   []string `json:"capabilities,omitempty"`
+	ID           string   `json:"id"`
+	Backend      string   `json:"backend"`
+	Publisher    string   `json:"publisher,omitempty"`
+	Arch         string   `json:"arch,omitempty"`
+	Quantization string   `json:"quantization,omitempty"`
+	State        string   `json:"state,omitempty"` // loaded | not-loaded | loading
+	Type         string   `json:"type,omitempty"`  // llm | vlm | embeddings
+	ContextLimit int      `json:"contextLimit"`
+	MaxContext   int      `json:"maxContextLimit,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	// ThinkingLevels are the reasoning effort settings this model advertises, in
+	// the model's own order. "off" and "on" cover boolean toggles; names such as
+	// "low", "high", "xhigh" or "max" are passed through. Empty means the model
+	// publishes no levels, and the window offers no selector for it.
+	ThinkingLevels []string `json:"thinkingLevels,omitempty"`
 	ParameterCount string   `json:"parameterCount,omitempty"`
 }
 
@@ -218,6 +223,10 @@ type ChatRequest struct {
 	// documented control acts on it (Ollama's `think`); others ignore it, which is
 	// why compaction also adapts its output budget rather than trusting this alone.
 	Think *bool
+	// ReasoningEffort is one of the levels the selected model advertises
+	// (ModelInfo.ThinkingLevels), or empty for the model's default. "off" disables
+	// thinking, "on" enables a boolean toggle, and named levels select an effort.
+	ReasoningEffort string
 }
 
 // Provider is a chat backend.

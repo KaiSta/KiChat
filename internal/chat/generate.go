@@ -286,12 +286,13 @@ func (e *Engine) generate(ctx context.Context, in generateInput) (generateResult
 		})
 
 		req := llm.ChatRequest{
-			Model:       in.ModelID,
-			Messages:    assembly.Messages,
-			Temperature: in.Chat.Temperature,
-			TopP:        in.Chat.TopP,
-			NumCtx:      in.Chat.NumCtx,
-			MaxTokens:   in.Settings.Sampler.MaxTokens,
+			Model:           in.ModelID,
+			Messages:        assembly.Messages,
+			Temperature:     in.Chat.Temperature,
+			TopP:            in.Chat.TopP,
+			NumCtx:          in.Chat.NumCtx,
+			MaxTokens:       in.Settings.Sampler.MaxTokens,
+			ReasoningEffort: llm.AdvertisedThinkingLevel(in.Chat.ThinkingLevel, in.Model.ThinkingLevels),
 		}
 		if in.UseNative && len(toolDefs) > 0 {
 			req.Tools = toolDefs

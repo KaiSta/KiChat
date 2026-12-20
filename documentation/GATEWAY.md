@@ -47,8 +47,9 @@ KiChat's API has no game-specific logic.
   seed and an output limit (`max_tokens` or `max_completion_tokens`).
 - `tool_choice` supports `auto` and `none`. Forced tool selection, images, structured
   output and unknown request fields produce an error rather than being ignored.
-- `reasoning_effort=none` requests the provider's thinking-off control; low/medium/high
-  request thinking but do not map distinct effort levels. Provider support varies.
+- `reasoning_effort=none` (or `off`) requests the provider's thinking-off control. Named
+  levels such as `low`, `medium`, `high`, `xhigh`, `max` or `on` are passed through to the
+  provider, which sends the ones the selected model supports; provider support varies.
 - Streaming is SSE with content/reasoning/tool-call deltas, a finish reason, optional
   reported usage, and `[DONE]`. An upstream failure after streaming starts is an
   error frame without a successful completion marker. The response begins with an SSE

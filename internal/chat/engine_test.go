@@ -107,6 +107,8 @@ func (f *fakeProvider) RequestCeiling(string) llm.Ceiling {
 
 func (f *fakeProvider) Health(context.Context) error { return nil }
 func (f *fakeProvider) ListModels(context.Context) ([]llm.ModelInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return []llm.ModelInfo{f.model}, nil
 }
 

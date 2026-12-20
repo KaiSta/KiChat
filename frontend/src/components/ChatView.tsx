@@ -757,6 +757,7 @@ export function ChatView() {
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ModelSwitcher />
+          <ThinkingLevelSelect />
           <button
             type="button"
             className="btn btn-sm"
@@ -1078,6 +1079,62 @@ function ChatConsentChip() {
       ))}
     </>
   )
+}
+
+function ThinkingLevelSelect() {
+  const t = useStore((s) => s.t)
+  const chatState = useStore((s) => s.chatState)
+  const models = useStore((s) => s.models)
+  const updateChat = useStore((s) => s.updateChat)
+  if (!chatState) return null
+  const current = models.find(
+    (m) => m.backend === chatState.chat.backend && m.id === chatState.chat.model,
+  )
+  const levels = current?.thinkingLevels ?? []
+  if (levels.length === 0) return null
+  const selected = chatState.chat.thinkingLevel ?? ''
+  const value = levels.includes(selected) ? selected : ''
+  return (
+    <label className="flex items-center gap-1 text-[11px] muted">
+      <span>{t('thinking.title')}</span>
+      <select
+        className="input h-8 max-w-[11rem] py-0 text-[12px]"
+        value={value}
+        title={t('thinking.title')}
+        onChange={(e) => void updateChat({ thinkingLevel: e.target.value })}
+      >
+        <option value="">{t('thinking.default')}</option>
+        {levels.map((level) => (
+          <option key={level} value={level}>
+            {thinkingLevelLabel(level, t)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+function thinkingLevelLabel(level: string, t: (k: MessageKey) => string): string {
+  switch (level) {
+    case 'off':
+      return t('thinking.level.off')
+    case 'on':
+      return t('thinking.level.on')
+    case 'minimal':
+      return t('thinking.level.minimal')
+    case 'low':
+      return t('thinking.level.low')
+    case 'medium':
+      return t('thinking.level.medium')
+    case 'high':
+      return t('thinking.level.high')
+    case 'xhigh':
+      return t('thinking.level.xhigh')
+    case 'max':
+      return t('thinking.level.max')
+    default:
+      return level
+  }
 }
 
 function SearchFirstToggle() {

@@ -76,6 +76,11 @@ type openAICompatProvider struct {
 	// llama.cpp express the same request in their own way (above); a server
 	// that documents neither is sent neither.
 	reasoningEffortOff bool
+	// reasoningEffortLevels marks a backend whose request accepts
+	// `reasoning_effort` with named levels (low, high, xhigh, max, ...). It is
+	// separate from reasoningEffortOff because Groq and LM Studio have levels
+	// without supporting every off spelling through the shared path.
+	reasoningEffortLevels bool
 
 	// nativeChatPath is LM Studio's v1 chat route, and v1ModelsPath is the
 	// listing that says which models expose a reasoning setting. Both are used
@@ -93,6 +98,9 @@ type openAICompatProvider struct {
 	// request with HTTP 400 "does not expose reasoning configuration", so the
 	// setting may never be sent blind.
 	reasoningChoice map[string]string
+	// reasoningOptions keeps the full allowed_options list from the same v1
+	// listing, which is what the chat window offers as thinking levels.
+	reasoningOptions map[string][]string
 	// reasoningLoaded marks the listing as read (even when it produced no
 	// choices) so an ordinary turn never pays for it twice.
 	reasoningLoaded bool
@@ -347,11 +355,12 @@ func newLMStudioProvider(baseURL, apiKey string) *openAICompatProvider {
 			baseURL + "/api/v0/chat/completions",
 			baseURL + "/v1/chat/completions",
 		},
-		modelsPath:       baseURL + "/api/v0/models",
-		openAIModelsPath: baseURL + "/v1/models",
-		nativeChatPath:   baseURL + "/api/v1/chat",
-		v1ModelsPath:     baseURL + "/api/v1/models",
-		thinkingToggle:   true,
+		modelsPath:            baseURL + "/api/v0/models",
+		openAIModelsPath:      baseURL + "/v1/models",
+		nativeChatPath:        baseURL + "/api/v1/chat",
+		v1ModelsPath:          baseURL + "/api/v1/models",
+		thinkingToggle:        true,
+		reasoningEffortLevels: true,
 	}
 }
 
@@ -429,7 +438,9 @@ func (p *openAICompatProvider) ListModels(ctx context.Context) ([]ModelInfo, err
 		}
 		err := doJSON(ctx, jsonClient, http.MethodGet, p.modelsPath, p.authHeaders(), nil, &resp)
 		if err == nil {
-			return p.applyLearnedWindows(p.enrichLlamaCpp(ctx, p.mapModelEntries(resp.Data))), nil
+			mapped := p.enrichLlamaCpp(ctx, p.mapModelEntries(resp.Data))
+			mapped = p.applyReasoningOptions(ctx, mapped)
+			return p.applyLearnedWindows(mapped), nil
 		}
 		if he, ok := err.(*HTTPError); !ok || he.StatusCode != 404 {
 			// A real failure (connection refused, auth) — surface it.
@@ -442,7 +453,33 @@ func (p *openAICompatProvider) ListModels(ctx context.Context) ([]ModelInfo, err
 	if err != nil {
 		return nil, err
 	}
-	return p.applyLearnedWindows(p.enrichLlamaCpp(ctx, models)), nil
+	models = p.enrichLlamaCpp(ctx, models)
+	models = p.applyReasoningOptions(ctx, models)
+	return p.applyLearnedWindows(models), nil
+}
+
+// applyReasoningOptions attaches LM Studio's advertised reasoning levels to the
+// listing rows. The v0 listing carries no levels; the v1 listing does, so it is
+// read once and cached beside the least-reasoning setting the summariser uses.
+func (p *openAICompatProvider) applyReasoningOptions(ctx context.Context, models []ModelInfo) []ModelInfo {
+	if p.v1ModelsPath == "" {
+		return models
+	}
+	if !p.reasoningCached() {
+		p.loadReasoningChoices(ctx)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.v1Unavailable {
+		return models
+	}
+	for i := range models {
+		if levels, ok := p.reasoningOptions[models[i].ID]; ok && len(levels) > 0 {
+			models[i].ThinkingLevels = append([]string(nil), levels...)
+			models[i].Capabilities = withCap(models[i].Capabilities, CapThink)
+		}
+	}
+	return models
 }
 
 // mapModelEntries reads a rich listing with the mapper for its flavour. An entry
@@ -955,15 +992,21 @@ func (p *openAICompatProvider) loadReasoningChoices(ctx context.Context) {
 		return
 	}
 	choices := make(map[string]string, 1)
+	options := make(map[string][]string, len(resp.Models))
 	for _, m := range resp.Models {
 		if m.Capabilities.Reasoning == nil {
 			continue
 		}
-		if setting, ok := leastReasoning(m.Capabilities.Reasoning.AllowedOptions); ok {
+		levels := CleanThinkingLevels(m.Capabilities.Reasoning.AllowedOptions)
+		if len(levels) > 0 {
+			options[m.Key] = levels
+		}
+		if setting, ok := leastReasoning(levels); ok {
 			choices[m.Key] = setting
 		}
 	}
 	p.reasoningChoice = choices
+	p.reasoningOptions = options
 	// Read once, and only once: without this the listing would be fetched on
 	// every summary and would refill a setting that was just retired for a model.
 	p.reasoningLoaded = true
@@ -1045,6 +1088,13 @@ type nativeStats struct {
 //
 // This is checked before the capability listing is read, so a request the route
 // cannot carry never costs a round trip to find that out.
+func reasoningOff(req ChatRequest) bool {
+	if NormaliseReasoningLevel(req.ReasoningEffort) == ReasoningOff {
+		return true
+	}
+	return req.Think != nil && !*req.Think
+}
+
 func expressibleOnNative(req ChatRequest) bool {
 	if len(req.Tools) > 0 || req.Seed != nil {
 		return false
@@ -1171,7 +1221,7 @@ func (p *openAICompatProvider) Chat(ctx context.Context, req ChatRequest) (<-cha
 	// model that spends every token of its budget thinking (measured on
 	// qwen3.8-4b-distill: 48 of 48 output tokens on reasoning, and no message
 	// item at all, i.e. content empty).
-	if p.nativeChatPath != "" && req.Think != nil && !*req.Think && expressibleOnNative(req) {
+	if p.nativeChatPath != "" && reasoningOff(req) && expressibleOnNative(req) {
 		if setting, ok := p.reasoningSettingFor(ctx, req.Model); ok {
 			if nativeBody, buildable := nativeV1Request(req, setting); buildable {
 				if rc, err := postStream(ctx, p.nativeChatPath, p.authHeaders(), nativeBody); err == nil {
@@ -1213,29 +1263,44 @@ func (p *openAICompatProvider) Chat(ctx context.Context, req ChatRequest) (<-cha
 	// `reasoning_effort` field, so a vendor that refuses it can be answered with
 	// one retry without the field instead of a failed turn.
 	reasoningEffortSent := false
-	if req.Think != nil && !*req.Think {
+	if reasoningOff(req) {
+		explicitOff := NormaliseReasoningLevel(req.ReasoningEffort) == ReasoningOff
 		switch {
-		case p.chatTemplateKwargs && p.templateTogglesThinking(ctx):
-			// llama.cpp reads the toggle out of the chat template's parameters
-			// and rejects a parameter the loaded template does not use, so it is
-			// only sent once the template has been seen to name it.
-			for k, v := range llamaCppThinkingOff() {
-				body[k] = v
+		case p.chatTemplateKwargs:
+			// llama.cpp reads the toggle and effort out of the chat template's
+			// parameters and rejects one the loaded template does not use.
+			if kwargs := llamaCppThinkingKwargs(p.propsFor(ctx), ReasoningOff); len(kwargs) > 0 {
+				body["chat_template_kwargs"] = kwargs
 			}
+		case p.reasoningEffortLevels && explicitOff:
+			// LM Studio, Mistral and DeepSeek advertise levels on
+			// `reasoning_effort` and spell off as `none` there.
+			body[reasoningEffortField] = reasoningEffortNone
+			reasoningEffortSent = true
 		case p.thinkingToggle:
-			// LM Studio has no dedicated reasoning parameter either, but its
-			// request accepts the in-body `enable_thinking` toggle that
-			// Qwen-style chat templates read. Without it a reasoning model
-			// spends the whole output budget thinking and returns no summary at
-			// all.
+			// A compaction request on LM Studio's compat route may target a
+			// model with no advertised tiers, so the in-body toggle remains the
+			// fallback when no explicit level was chosen.
 			body["enable_thinking"] = false
 		case p.reasoningEffortOff && !p.reasoningEffortRetired():
-			// Mistral documents a field of its own for exactly this request:
-			// `"none"` disables the reasoning effort. Only a model the caller
-			// asked to silence ever gets here, and the caller derives that from
-			// the model's own `capabilities.reasoning`, so the field cannot
-			// reach a model that has no reasoning to switch off.
 			body[reasoningEffortField] = reasoningEffortNone
+			reasoningEffortSent = true
+		}
+	} else {
+		level := NormaliseReasoningLevel(req.ReasoningEffort)
+		switch {
+		case level == "":
+		case p.chatTemplateKwargs:
+			if kwargs := llamaCppThinkingKwargs(p.propsFor(ctx), level); len(kwargs) > 0 {
+				body["chat_template_kwargs"] = kwargs
+			}
+		case p.reasoningEffortLevels:
+			if p.thinkingToggle && level == ReasoningOn {
+				// LM Studio's OpenAI-compatible endpoint accepts `none` or a
+				// graded effort, not `on`; medium enables thinking.
+				level = "medium"
+			}
+			body[reasoningEffortField] = level
 			reasoningEffortSent = true
 		}
 	}

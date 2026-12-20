@@ -53,6 +53,20 @@ type request struct {
 	ReasoningEffort     string   `json:"reasoning_effort,omitempty"`
 }
 
+// validReasoningEffort accepts the level names OpenAI-compatible vendors use
+// (low, medium, high, xhigh, max, minimal, on, ...), bounded and lower-case.
+func validReasoningEffort(s string) bool {
+	if len(s) == 0 || len(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func decode(r io.Reader) (request, llm.ChatRequest, error) {
 	var in request
 	d := json.NewDecoder(r)
@@ -93,14 +107,16 @@ func (in request) normalise() (llm.ChatRequest, error) {
 		}
 		out.TopP = *in.TopP
 	}
-	switch in.ReasoningEffort {
-	case "":
-	case "none":
+	switch effort := strings.TrimSpace(in.ReasoningEffort); {
+	case effort == "":
+	case effort == "none" || effort == "off":
 		v := false
 		out.Think = &v
-	case "low", "medium", "high":
-		v := true
-		out.Think = &v
+	case validReasoningEffort(effort):
+		// The levels a model accepts vary (low/medium/high, xhigh, max, ...),
+		// and the gateway does not own the upstream model's list. A syntactically
+		// valid name is passed through; the provider maps or ignores it.
+		out.ReasoningEffort = effort
 	default:
 		return bad("unsupported reasoning_effort")
 	}
