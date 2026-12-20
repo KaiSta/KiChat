@@ -687,25 +687,34 @@ var skipDirs = map[string]bool{
 	".idea": true, ".vscode": true, "Pods": true, "DerivedData": true,
 }
 
-// readFolder resolves rel for a read walk and returns the folder to walk plus the
-// root its .gitignore rules belong to: the project root for a folder inside the
-// project, or the folder itself for a folder outside it.
-func (r Root) readFolder(rel string) (base, ignoreRoot string, err error) {
+// readTarget resolves rel for a read walk and returns the path to read plus the
+// root its .gitignore rules belong to: the project root for a path inside the
+// project, or the folder itself for one outside it. isFile is true when rel names
+// a regular file; a caller then reads that one file instead of walking. A named
+// file is read even when .gitignore would exclude it during a walk.
+func (r Root) readTarget(rel string) (base, ignoreRoot string, isFile bool, err error) {
 	base, err = r.ResolveRead(rel)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	info, err := os.Stat(base)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	if !info.IsDir() {
-		return "", "", fmt.Errorf("%s: %w", r.Relative(base), ErrNotDir)
+	inProject := inside(r.path, base)
+	if info.IsDir() {
+		if inProject {
+			return base, r.path, false, nil
+		}
+		return base, base, false, nil
 	}
-	if inside(r.path, base) {
-		return base, r.path, nil
+	if !info.Mode().IsRegular() {
+		return "", "", false, fmt.Errorf("%s: %w", r.Relative(base), ErrNotDir)
 	}
-	return base, base, nil
+	if inProject {
+		return base, r.path, true, nil
+	}
+	return base, filepath.Dir(base), true, nil
 }
 
 // Search finds a literal string in the project folder's files.
@@ -713,7 +722,8 @@ func (r Root) Search(query string, maxHits int) (Matches, error) {
 	return r.SearchIn("", query, maxHits)
 }
 
-// SearchIn finds a literal string in the files under rel.
+// SearchIn finds a literal string in the files under rel, or in just the file rel
+// names.
 //
 // rel is relative to the project folder or an absolute path anywhere on disk; an
 // empty rel is the project folder. Reading another folder does not require an
@@ -732,7 +742,7 @@ func (r Root) SearchIn(rel, query string, maxHits int) (Matches, error) {
 	if query == "" {
 		return Matches{}, errors.New("the search text is empty")
 	}
-	base, ignoreRoot, err := r.readFolder(rel)
+	base, ignoreRoot, isFile, err := r.readTarget(rel)
 	if err != nil {
 		return Matches{}, err
 	}
@@ -741,6 +751,12 @@ func (r Root) SearchIn(rel, query string, maxHits int) (Matches, error) {
 	}
 	out := Matches{Query: query}
 	needle := strings.ToLower(query)
+	if isFile {
+		if err := r.searchFile(base, needle, maxHits, &out); err != nil && !errors.Is(err, fs.SkipAll) {
+			return Matches{}, err
+		}
+		return out, nil
+	}
 	ignores := newIgnoreTree(ignoreRoot)
 
 	walkErr := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {

@@ -162,8 +162,8 @@ func reads(lang string) []llm.ToolDefinition {
 					"path": map[string]any{
 						"type": "string",
 						"description": text(lang,
-							"Ordner, der durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
-							"Folder to search (relative or absolute). Omit: the project folder."),
+							"Ordner oder Datei, die durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
+							"Folder or file to search (relative or absolute). Omit: the project folder."),
 					},
 					"query": map[string]any{
 						"type": "string",
@@ -600,10 +600,10 @@ func (s *Service) searchFiles(chatID, argsJSON string) (Result, error) {
 	}
 	if matches.Stopped {
 		fmt.Fprintf(&sb, text(lang,
-			"\nWeitere Dateien wurden nicht durchsucht: die Suche hat nach %d Dateien abgebrochen. "+
-				"Ein engerer Suchtext liefert vollständigere Treffer.",
-			"\nFurther files were not searched: the search stopped after %d files. A narrower "+
-				"query returns complete hits."), matches.Scanned)
+			"\nDie Suche wurde nach %d Dateien abgebrochen; weitere Treffer sind möglich. "+
+				"Ein engerer Suchtext oder ein höheres Limit liefert vollständigere Treffer.",
+			"\nThe search stopped after %d files; more matches may exist. A narrower query or a "+
+				"higher limit returns complete hits."), matches.Scanned)
 		return summarized(sb.String(), "tool.sum.searchStopped",
 			matches.Query, fmt.Sprint(len(matches.Hits)), fmt.Sprint(matches.Scanned)), nil
 	}

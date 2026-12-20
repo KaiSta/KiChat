@@ -46,8 +46,8 @@ func findFilesDefinition(lang string) llm.ToolDefinition {
 				"path": map[string]any{
 					"type": "string",
 					"description": text(lang,
-						"Ordner, der durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
-						"Folder to search (relative or absolute). Omit: the project folder."),
+						"Ordner oder Datei, die durchsucht wird (relativ oder absolut). Weglassen: der Projektordner.",
+						"Folder or file to search (relative or absolute). Omit: the project folder."),
 				},
 				"pattern": map[string]any{
 					"type": "string",

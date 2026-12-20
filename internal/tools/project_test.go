@@ -445,6 +445,73 @@ func TestSearchFilesSaysWhenItFoundNothing(t *testing.T) {
 	}
 }
 
+// TestSearchAndFindAcceptAFilePath: a model that names a file in path gets that
+// file searched or matched, instead of "the path is not a folder". A named file is
+// searched even when .gitignore excludes it from a folder walk.
+func TestSearchAndFindAcceptAFilePath(t *testing.T) {
+	service, chatID, _ := projectService(t, map[string]string{
+		"Makefile":     "build: kichat\nbuild: all\n",
+		"sub/other.go": "package sub\n",
+		".gitignore":   "secret.txt\n",
+		"secret.txt":   "needle\n",
+	})
+	out, err := service.Execute(context.Background(), chatID, ToolSearchFiles,
+		`{"path": "Makefile", "query": "kichat"}`)
+	if err != nil {
+		t.Fatalf("search_files on a file: %v", err)
+	}
+	if !strings.Contains(out, "Makefile:1") || !strings.Contains(out, "kichat") {
+		t.Errorf("search_files on a file lost the hit:\n%s", out)
+	}
+
+	ignored, err := service.Execute(context.Background(), chatID, ToolSearchFiles,
+		`{"path": "secret.txt", "query": "needle"}`)
+	if err != nil {
+		t.Fatalf("search_files on an ignored file: %v", err)
+	}
+	if !strings.Contains(ignored, "secret.txt:1") {
+		t.Errorf("search_files on a named ignored file lost the hit:\n%s", ignored)
+	}
+
+	// A single file that hits the limit says the search stopped instead of
+	// presenting the first hits as the complete result.
+	capped, err := service.Execute(context.Background(), chatID, ToolSearchFiles,
+		`{"path": "Makefile", "query": "build", "limit": 1}`)
+	if err != nil {
+		t.Fatalf("search_files on a file at the limit: %v", err)
+	}
+	if !strings.Contains(capped, "abgebrochen") {
+		t.Errorf("search_files at the hit limit did not say it stopped:\n%s", capped)
+	}
+
+	found, err := service.Execute(context.Background(), chatID, ToolFindFiles,
+		`{"path": "sub/other.go", "pattern": "sub/*.go"}`)
+	if err != nil {
+		t.Fatalf("find_files on a file: %v", err)
+	}
+	if !strings.Contains(found, "other.go") {
+		t.Errorf("find_files on a file lost the match:\n%s", found)
+	}
+
+	miss, err := service.Execute(context.Background(), chatID, ToolFindFiles,
+		`{"path": "Makefile", "pattern": "*.go"}`)
+	if err != nil {
+		t.Fatalf("find_files on a non-matching file: %v", err)
+	}
+	if !strings.Contains(miss, "Keine Datei") {
+		t.Errorf("find_files on a non-matching file did not say so:\n%s", miss)
+	}
+
+	none, err := service.Execute(context.Background(), chatID, ToolSearchFiles,
+		`{"path": "sub", "query": "missing"}`)
+	if err != nil {
+		t.Fatalf("search_files on a folder: %v", err)
+	}
+	if !strings.Contains(none, "Keine Treffer") {
+		t.Errorf("a folder search with no hits does not say so plainly:\n%s", none)
+	}
+}
+
 // TestReadFileOutlinesTheDeclarationsInsteadOfTheFile is the trade the outline makes: the
 // declaration list arrives with the same line numbers a read prints — so the next call can cite
 // one — and none of the code.
