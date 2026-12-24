@@ -261,28 +261,89 @@ func TestGGUFProbeReadsTheFileAndDropsAStaleEntry(t *testing.T) {
 	}
 }
 
-// The suggestion is a starting point, and the direction it errs in is the one that
-// cannot fail: more experts in RAM than strictly needed.
+// Every tensor-table entry gets a real data offset and data section so the probe can
+// take each tensor's size from the next offset (and the end of the data section).
+type ggufTestTensor struct {
+	name   string
+	offset uint64
+}
+
+func ggufTensorTable(version uint32, tensors []ggufTestTensor, dataBytes int, kvs ...func(*ggufBuilder)) []byte {
+	g := &ggufBuilder{b: []byte("GGUF")}
+	g.u32(version)
+	g.u64(uint64(len(tensors)))
+	g.u64(uint64(len(kvs)))
+	for _, kv := range kvs {
+		kv(g)
+	}
+	for _, tensor := range tensors {
+		g.text(tensor.name)
+		g.u32(1)
+		g.u64(16)
+		g.u32(0)
+		g.u64(tensor.offset)
+	}
+	g.b = append(g.b, make([]byte, dataBytes)...)
+	return g.b
+}
+
+// The expert share comes from the tensor table, not from file names. The routed expert
+// matrices count; the shared expert and the engram table do not.
+func TestGGUFProbeMeasuresTheExpertShare(t *testing.T) {
+	data := ggufTensorTable(3, []ggufTestTensor{
+		{"blk.0.attn_q.weight", 0},           // 100 bytes
+		{"blk.0.ffn_down_exps.weight", 100},  // 200
+		{"blk.0.ffn_up_exps.weight", 300},    // 300
+		{"blk.0.ffn_down_shexp.weight", 600}, // 100, shared expert stays on the card
+		{"per_layer_token_embd.weight", 700}, // 300, excluded from weight bytes
+	}, 1000,
+		kvString("general.architecture", "qwen3moe"),
+		kvU32("qwen3moe.block_count", 1),
+		kvU32("qwen3moe.expert_count", 8),
+	)
+	info, err := parseGGUFInfo(data)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if info.ExpertBytes != 500 || info.WeightBytes != 700 {
+		t.Errorf("expert/weight bytes = %d/%d, want 500/700", info.ExpertBytes, info.WeightBytes)
+	}
+	if got, want := info.ExpertShare(), 500.0/700.0; math.Abs(got-want) > 1e-9 {
+		t.Errorf("ExpertShare = %v, want %v", got, want)
+	}
+}
+
+// The suggestion is a starting point. It moves only routed-expert weights, and the room
+// they have to fit into is the free memory less the fit margin and the KV reserve.
 func TestSuggestExpertLayers(t *testing.T) {
 	const gb = int64(1) << 30
 	cases := []struct {
 		name       string
 		blockCount int
 		model      int64
+		experts    int64
 		free       int64
+		margin     int64
+		kv         int64
 		want       int
 	}{
-		{"fits, nothing to suggest", 48, 10 * gb, 20 * gb, 0},
-		{"a 20.4 GB model on 12 GB of card", 48, 20400 << 20, 12 * gb, 20},
-		{"just over: at least one layer", 10, 100 * gb, 99 * gb, 1},
-		{"no card reported", 48, 20 * gb, 0, 0},
-		{"no header", 0, 20 * gb, 8 * gb, 0},
-		{"never more than the model has", 4, 100 * gb, 1 * gb, 4},
+		{"fits with margin and KV", 48, 9 * gb, 8 * gb, 12 * gb, 1 * gb, 2 * gb, 0},
+		{"20 GiB model with 16 GiB experts on a 12 GiB card", 48, 20 * gb, 16 * gb, 12 * gb, 1 * gb, 2 * gb, 33},
+		{"over by 1 GiB of experts", 48, 10 * gb, 8 * gb, 12 * gb, 1 * gb, 2 * gb, 6},
+		{"just over: at least one layer", 48, 9*gb + 1, 8 * gb, 12 * gb, 1 * gb, 2 * gb, 1},
+		{"all experts still not enough", 48, 30 * gb, 8 * gb, 12 * gb, 1 * gb, 2 * gb, 48},
+		{"margin and KV exceed free memory", 48, 20 * gb, 16 * gb, 1 * gb, 1 * gb, 2 * gb, 48},
+		{"usable equals the model", 48, 10 * gb, 8 * gb, 13 * gb, 1 * gb, 2 * gb, 0},
+		{"exact division rounds to the exact layer count", 48, 100, 48, 93, 0, 0, 7},
+		{"no card reported", 48, 20 * gb, 16 * gb, 0, 1 * gb, 2 * gb, 0},
+		{"no header", 0, 20 * gb, 16 * gb, 12 * gb, 1 * gb, 2 * gb, 0},
+		{"no expert share", 48, 20 * gb, 0, 12 * gb, 1 * gb, 2 * gb, 0},
+		{"never more than the model has", 4, 100 * gb, 10 * gb, 1 * gb, 0, 0, 4},
 	}
 	for _, tc := range cases {
-		if got := SuggestExpertLayers(tc.blockCount, tc.model, tc.free); got != tc.want {
-			t.Errorf("%s: SuggestExpertLayers(%d, %d, %d) = %d, want %d",
-				tc.name, tc.blockCount, tc.model, tc.free, got, tc.want)
+		if got := SuggestExpertLayers(tc.blockCount, tc.model, tc.experts, tc.free, tc.margin, tc.kv); got != tc.want {
+			t.Errorf("%s: SuggestExpertLayers(%d, %d, %d, %d, %d, %d) = %d, want %d",
+				tc.name, tc.blockCount, tc.model, tc.experts, tc.free, tc.margin, tc.kv, got, tc.want)
 		}
 	}
 }
@@ -290,18 +351,23 @@ func TestSuggestExpertLayers(t *testing.T) {
 // A dense model is never told to move experts. The arithmetic above is about layers, and
 // an oversized dense file satisfies it, so the header has to be the thing that says no:
 // both the panel's prefill and the chat's picker otherwise turn the number into
-// `--n-cpu-moe` on a model whose expert count is zero.
+// `--n-cpu-moe` on a model whose expert count is zero. A mixture whose tensor table did
+// not give a share also gets no number rather than one made from the whole file.
 func TestDenseModelGetsNoExpertSuggestion(t *testing.T) {
 	const gb = int64(1) << 30
 	dense := GGUFInfo{Architecture: "llama", BlockCount: 32}
-	if got := SuggestForModel(dense, 20*gb, 4*gb); got != 0 {
+	if got := SuggestForModel(dense, 20*gb, 4*gb, 1*gb, 2*gb); got != 0 {
 		t.Errorf("a dense model that does not fit got %d layers, want no suggestion", got)
 	}
 	// The same arithmetic on a mixture answers, so the zero above is the expert count
 	// talking rather than a share that came out empty.
-	moe := GGUFInfo{Architecture: "qwen3moe", BlockCount: 48, ExpertCount: 256, ExpertUsedCount: 8}
-	if got := SuggestForModel(moe, 20*gb, 4*gb); got == 0 {
+	moe := GGUFInfo{Architecture: "qwen3moe", BlockCount: 48, ExpertCount: 256, ExpertUsedCount: 8, ExpertBytes: 16 * gb, WeightBytes: 20 * gb}
+	if got := SuggestForModel(moe, 20*gb, 4*gb, 1*gb, 2*gb); got == 0 {
 		t.Error("a mixture that does not fit got no suggestion at all")
+	}
+	unknown := GGUFInfo{Architecture: "qwen3moe", BlockCount: 48, ExpertCount: 256, ExpertUsedCount: 8}
+	if got := SuggestForModel(unknown, 20*gb, 4*gb, 1*gb, 2*gb); got != 0 {
+		t.Errorf("a mixture without measured expert bytes got %d layers, want no suggestion", got)
 	}
 }
 

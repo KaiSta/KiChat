@@ -110,15 +110,17 @@ type Options struct {
 	Offload string
 	// FitTargetMiB is the room the automatic placement leaves on the device,
 	// `--fit-target` in MiB; 0 sends nothing, which is llama.cpp's own 1024. Only
-	// `--fit` reads it — the two explicit offload modes place what they are told —
-	// but it is passed whenever it is set, so the number means the same thing
-	// whatever the mode. It is the setting behind "keep more memory for the
-	// desktop": a card filled to 1 GiB has nothing left for a compositor sharing it.
+	// the automatic placement reads it: an explicit offload mode places what it is
+	// told, and an explicit expert mode turns `--fit` off, so neither sends the
+	// margin. It is the setting behind "keep more memory for the desktop": a card
+	// filled to 1 GiB has nothing left for a compositor sharing it.
 	FitTargetMiB int
 	// ExpertOffload keeps a mixture-of-experts model's expert tensors in system
 	// RAM: ExpertOffloadCPU passes `--cpu-moe`, ExpertOffloadLayers passes
-	// `--n-cpu-moe ExpertLayers`. Empty passes nothing, which is llama.cpp's own
-	// placement and the right answer for a dense model.
+	// `--n-cpu-moe ExpertLayers`. Either explicit mode also passes `--fit off` and,
+	// when Offload is automatic, `--gpu-layers all`, because the tensor override
+	// makes llama.cpp's `--fit` abort. Empty passes nothing, which is llama.cpp's
+	// own placement and the right answer for a dense model.
 	ExpertOffload string
 	// ExpertLayers is the N of `--n-cpu-moe N`, read only with ExpertOffloadLayers.
 	ExpertLayers int
@@ -740,7 +742,9 @@ func (o Options) commandArgs() []string {
 }
 
 // args builds the command line. Only flags llama-server documents are used, and
-// the user's own arguments come last so they can override one of ours.
+// the user's own arguments come last so they can override one of ours, except tensor
+// overrides, which come before the generated MoE flags because llama.cpp uses the first
+// matching override.
 func (o Options) args() []string {
 	host := o.Host
 	if host == "" {
@@ -757,14 +761,43 @@ func (o Options) args() []string {
 	// How much of the model goes on the GPU. Only the two explicit modes are
 	// passed: an "auto" offload is llama.cpp's own default, and asking for it in
 	// words would be a flag on a build that may not read it the same way.
-	if n := gpuLayers(o.Offload); n != "" {
-		args = append(args, "--gpu-layers", n)
+	gpuLayersArg := gpuLayers(o.Offload)
+	if gpuLayersArg != "" {
+		args = append(args, "--gpu-layers", gpuLayersArg)
 	}
-	// The margin the automatic placement aims to leave free. Before Extra, like every
-	// flag above: a `--fit-target` typed into the further arguments comes later and is
-	// the one that counts.
-	if o.FitTargetMiB > 0 {
+	// An explicit expert mode is a tensor override. llama.cpp's `--fit` refuses to
+	// change the placement once an override is set ("tensor_buft_overrides already
+	// set by user, abort") and can still shrink the context before it gives up. The
+	// margin is for `--fit` alone, so it is not sent here; placement is manual, the
+	// non-expert layers go to the card, and fitting is turned off so it cannot log
+	// an abort or touch the context.
+	explicitExperts := o.ExpertOffload == ExpertOffloadCPU || o.ExpertOffload == ExpertOffloadLayers
+	if explicitExperts {
+		if gpuLayersArg == "" {
+			args = append(args, "--gpu-layers", "all")
+		}
+		args = append(args, "--fit", "off")
+	} else if o.FitTargetMiB > 0 {
+		// The margin the automatic placement aims to leave free. Before Extra, like
+		// every flag above: a `--fit-target` typed into the further arguments comes
+		// later and is the one that counts.
 		args = append(args, "--fit-target", strconv.Itoa(o.FitTargetMiB))
+	}
+	// The table of a set that reads it from disk: kept on the CPU, which is where the
+	// placement already counts it. It comes before the user's own overrides so a broad
+	// pattern that happens to match it cannot undo the pin the memory guard assumes; a
+	// user's own override naming this tensor suppresses the pin instead.
+	if o.KeepsTableOnCPU() {
+		args = append(args, "-ot", engramTensor+"=CPU")
+	}
+	// llama.cpp applies the first matching tensor override. The user's `-ot` rules
+	// therefore go in front of the app's generated MoE flags, while the rest of Extra
+	// stays last so scalar flags such as `--gpu-layers` still win.
+	restExtra := o.Extra
+	if explicitExperts {
+		var overrides []string
+		restExtra, overrides = splitTensorOverrides(o.Extra)
+		args = append(args, overrides...)
 	}
 	// A mixture-of-experts model reads only the few experts that fire per token, so
 	// keeping the expert tensors in system RAM costs bandwidth rather than
@@ -852,14 +885,31 @@ func (o Options) args() []string {
 			args = append(args, "--shard", shard)
 		}
 	}
-	// The table of a set that reads it from disk: kept on the CPU, which is where the
-	// placement already counts it. A user's own override for this tensor wins; llama.cpp
-	// reads `-ot` patterns in order, so a duplicate would make which one counts a question
-	// of flag order rather than of intent.
-	if o.KeepsTableOnCPU() {
-		args = append(args, "-ot", engramTensor+"=CPU")
+	return append(args, restExtra...)
+}
+
+// splitTensorOverrides separates the user's `-ot`/`--override-tensor` arguments from the
+// rest of Extra. They are moved ahead of the app's generated MoE flags so a user rule
+// that matches an expert tensor is the first match llama.cpp sees; the remaining Extra
+// arguments keep their order at the end.
+func splitTensorOverrides(extra []string) (rest, overrides []string) {
+	for i := 0; i < len(extra); i++ {
+		arg := extra[i]
+		switch {
+		case arg == "-ot" || arg == "--override-tensor":
+			if i+1 < len(extra) {
+				overrides = append(overrides, arg, extra[i+1])
+				i++
+			} else {
+				rest = append(rest, arg)
+			}
+		case strings.HasPrefix(arg, "-ot=") || strings.HasPrefix(arg, "--override-tensor="):
+			overrides = append(overrides, arg)
+		default:
+			rest = append(rest, arg)
+		}
 	}
-	return append(args, o.Extra...)
+	return rest, overrides
 }
 
 // userOverridesKV reports whether the user's own arguments already set this metadata

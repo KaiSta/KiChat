@@ -4545,10 +4545,11 @@ Available tools: {{tool_list}}`,
     },
     // The panel asks for a model's header facts before it shows the expert-offload
     // row, so the fixture answers like a real GGUF would: a name that says MoE is one,
-    // everything else is dense and hides the row. The suggestion is the share of the
-    // file that does not fit, applied to the layer count — the same arithmetic as
-    // rt.SuggestExpertLayers. One file answers with an error instead, which is the
-    // panel's state for a header that would not parse.
+    // everything else is dense and hides the row. The suggestion is a stand-in for
+    // rt.SuggestExpertLayers: the harness has no tensor table, so it uses the share of
+    // the file that does not fit instead of the routed-expert share after the margin and
+    // KV reserve. One file answers with an error instead, which is the panel's state for
+    // a header that would not parse.
     InspectManagedModel: (path, modelBytes, freeBytes) => {
       // The backend measures the file when the caller does not know its size, which is how
       // the chat picker asks: it has a path, not a listing row.

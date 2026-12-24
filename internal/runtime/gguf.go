@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,8 +61,14 @@ type GGUFInfo struct {
 	BlockCount      int
 	ExpertCount     int
 	ExpertUsedCount int
-	MTPLayers       int
-	MTPFromTensors  bool
+	// ExpertBytes and WeightBytes are the tensor data this shard's table accounts for:
+	// routed-expert weights and all non-table weights. They are read from tensor data
+	// offsets and the file size, so 0 means the table was not measured (a truncated or
+	// damaged header), not that the model has no such weights.
+	ExpertBytes    int64
+	WeightBytes    int64
+	MTPLayers      int
+	MTPFromTensors bool
 	// EngramTensor says the file holds a per-layer token embedding — Qwen4's n-gram table —
 	// which llama.cpp places like any other weight unless the start overrides it. False is
 	// "the file did not say", the same rule as the counts above.
@@ -168,19 +176,19 @@ func readGGUFInfo(path string, size int64) (GGUFInfo, error) {
 	if err != nil {
 		return GGUFInfo{}, err
 	}
-	info, err := parseGGUFInfo(window)
+	info, err := parseGGUFInfoSized(window, size)
 	if errors.Is(err, errGGUFTruncated) && int64(len(window)) < size && ggufHeaderLimit > ggufFirstRead {
 		window, err = readGGUFWindow(file, size, ggufHeaderLimit)
 		if err != nil {
 			return GGUFInfo{}, err
 		}
-		info, err = parseGGUFInfo(window)
+		info, err = parseGGUFInfoSized(window, size)
 	}
 	if errors.Is(err, errGGUFTruncated) {
 		// Bigger than the window, or cut short by a download that is still running. The
 		// old read stopped at the first tokenizer key and never hit either; walking past
 		// it must not cost the facts the file does have.
-		return parseGGUFInfoTolerant(window), nil
+		return parseGGUFInfoTolerant(window, size), nil
 	}
 	return info, err
 }
@@ -208,18 +216,27 @@ const (
 // architecture key comes last reads the same as one whose key comes first.
 var ggufNumberKeys = []string{".block_count", ".expert_count", ".expert_used_count", ".nextn_predict_layers"}
 
-func parseGGUFInfo(data []byte) (GGUFInfo, error) { return parseGGUFInfoIn(data, false) }
+func parseGGUFInfo(data []byte) (GGUFInfo, error) {
+	return parseGGUFInfoIn(data, int64(len(data)), false)
+}
+
+// parseGGUFInfoSized is parseGGUFInfo when the whole file size is known; the tensor
+// table's data offsets are relative to the data section, so the last tensor's size needs
+// the file size rather than the read window.
+func parseGGUFInfoSized(data []byte, fileSize int64) (GGUFInfo, error) {
+	return parseGGUFInfoIn(data, fileSize, false)
+}
 
 // parseGGUFInfoTolerant is the last resort for a header that does not fit the window or
 // a tensor table that is damaged — a file still being downloaded, mostly. It keeps the
 // keys it could read: the architecture and the expert counts are what the panel shows,
 // and they arrive long before the tail does.
-func parseGGUFInfoTolerant(data []byte) GGUFInfo {
-	info, _ := parseGGUFInfoIn(data, true)
+func parseGGUFInfoTolerant(data []byte, fileSize int64) GGUFInfo {
+	info, _ := parseGGUFInfoIn(data, fileSize, true)
 	return info
 }
 
-func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
+func parseGGUFInfoIn(data []byte, fileSize int64, tolerant bool) (GGUFInfo, error) {
 	if len(data) < 4 || string(data[:4]) != "GGUF" {
 		return GGUFInfo{}, fmt.Errorf("not a GGUF file")
 	}
@@ -322,18 +339,17 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 	blockCount := int(numbers[prefix+".block_count"])
 	mtp := int(numbers[prefix+".nextn_predict_layers"])
 	mtpFromTensors := false
-	engram := false
-	ternary := false
+	var scan tensorScan
 	if complete && tensorCount > 0 {
-		blocks, last, found, forkQuant, err := cursor.scanTensors(tensorCount)
+		var err error
+		scan, err = cursor.scanTensors(tensorCount, fileSize)
 		if err != nil && !tolerant {
 			return GGUFInfo{}, err
 		}
-		engram, ternary = found, forkQuant
 		// A single head in the block after the trunk is the layout llama.cpp splits by,
 		// so the count is unambiguous. Two heads, or one somewhere else, is a file this
 		// app will not reinterpret on a guess: the metadata path is all it trusts there.
-		if mtp == 0 && blockCount > 0 && blocks == 1 && last == blockCount-1 {
+		if mtp == 0 && blockCount > 0 && scan.blocks == 1 && scan.last == blockCount-1 {
 			mtp, mtpFromTensors = 1, true
 		}
 	}
@@ -342,57 +358,117 @@ func parseGGUFInfoIn(data []byte, tolerant bool) (GGUFInfo, error) {
 		BlockCount:      blockCount,
 		ExpertCount:     int(numbers[prefix+".expert_count"]),
 		ExpertUsedCount: int(numbers[prefix+".expert_used_count"]),
+		ExpertBytes:     scan.expertBytes,
+		WeightBytes:     scan.weightBytes,
 		MTPLayers:       mtp,
 		MTPFromTensors:  mtpFromTensors,
-		EngramTensor:    engram,
-		Ternary:         ternary,
+		EngramTensor:    scan.engram,
+		Ternary:         scan.ternary,
 	}, nil
 }
 
-// scanTensors walks the tensor table once and answers the three questions a start has
-// about a file's contents: the blocks carrying nextn heads (`blk.N.nextn.eh_proj` and its
-// siblings), whether any tensor is a per-layer token embedding — Qwen4's engram table —
-// and whether any weight uses one of the fork's private quantisation types. Only the
-// names and the type are read; the dimensions and the data offset after the name are
-// skipped by their widths, so a table of a thousand entries costs a few kilobytes of the
-// window that already holds it.
-func (c *ggufCursor) scanTensors(count uint64) (blocks, last int, engram, ternary bool, err error) {
+// tensorScan is what one walk of the tensor table reports: the head blocks, the engram
+// and ternary markers, and the expert share of the weights. The byte figures come from
+// the data offsets and the file size; padding between tensors is included, which is why
+// the suggestion uses their ratio rather than the raw bytes as an exact measurement.
+type tensorScan struct {
+	blocks, last             int
+	engram, ternary          bool
+	expertBytes, weightBytes int64
+}
+
+// scanTensors walks the tensor table once and answers what a start and the expert
+// suggestion need about a file's contents: the blocks carrying nextn heads
+// (`blk.N.nextn.eh_proj` and its siblings), whether any tensor is a per-layer token
+// embedding — Qwen4's engram table — whether any weight uses one of the fork's private
+// quantisation types, and how many bytes are routed-expert weights. The dimensions and
+// type are skipped by their widths; the data offset is read so each tensor's size can be
+// taken from the next offset (or the end of the data section).
+func (c *ggufCursor) scanTensors(count uint64, fileSize int64) (tensorScan, error) {
+	var out tensorScan
 	seen := map[uint64]bool{}
+	type entry struct {
+		offset         int64
+		expert, engram bool
+	}
+	entries := make([]entry, 0, count)
 	for i := uint64(0); i < count; i++ {
 		name, err := c.str()
 		if err != nil {
-			return 0, 0, false, false, err
+			return out, err
 		}
-		if strings.HasPrefix(name, engramTensor) {
-			engram = true
+		engram := strings.HasPrefix(name, engramTensor)
+		if engram {
+			out.engram = true
 		}
 		if n, ok := nextnBlockIndex(name); ok && !seen[n] {
 			seen[n] = true
-			blocks++
-			if int(n) > last {
-				last = int(n)
-			}
+			out.blocks++
+			out.last = max(out.last, int(n))
 		}
 		dims, err := c.u32()
 		if err != nil {
-			return 0, 0, false, false, err
+			return out, err
 		}
 		if err := c.skipN(uint64(dims) * 8); err != nil {
-			return 0, 0, false, false, err
+			return out, err
 		}
 		quant, err := c.u32()
 		if err != nil {
-			return 0, 0, false, false, err
+			return out, err
 		}
 		if quant == ggmlTypePQ2_0 || quant == ggmlTypePTQ1_0 {
-			ternary = true
+			out.ternary = true
 		}
-		// The data offset closes each entry.
-		if err := c.skipN(8); err != nil {
-			return 0, 0, false, false, err
+		offset, err := c.u64()
+		if err != nil {
+			return out, err
+		}
+		entries = append(entries, entry{offset: int64(offset), expert: isExpertTensor(name), engram: engram})
+	}
+
+	// The tensor data starts where the table ends; offsets are relative to it.
+	dataBytes := fileSize - int64(c.off)
+	if dataBytes <= 0 || len(entries) == 0 {
+		return out, nil
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].offset < entries[j].offset })
+	for i, e := range entries {
+		if e.offset < 0 || e.offset >= dataBytes {
+			continue
+		}
+		end := dataBytes
+		if i+1 < len(entries) && entries[i+1].offset < dataBytes {
+			end = entries[i+1].offset
+		}
+		if size := end - e.offset; size > 0 {
+			if !e.engram {
+				out.weightBytes += size
+			}
+			if e.expert {
+				out.expertBytes += size
+			}
 		}
 	}
-	return blocks, last, engram, ternary, nil
+	return out, nil
+}
+
+// isExpertTensor reports whether a tensor is one of the routed-expert matrices that
+// `--cpu-moe` and `--n-cpu-moe` move. Shared experts (`shexp`) and routers stay on the
+// card, so only the `(ch|)exps` names llama.cpp's own override matches count.
+func isExpertTensor(name string) bool {
+	for _, op := range []string{"gate_up", "up", "down", "gate"} {
+		marker := ".ffn_" + op + "_"
+		idx := strings.Index(name, marker)
+		if idx < 0 {
+			continue
+		}
+		rest := name[idx+len(marker):]
+		if strings.HasPrefix(rest, "exps") || strings.HasPrefix(rest, "chexps") {
+			return true
+		}
+	}
+	return false
 }
 
 // nextnBlockIndex reads the block number out of a tensor named `blk.<n>.nextn.<what>`.
@@ -579,40 +655,60 @@ func ggufFixedSize(typ uint32) (uint64, bool) {
 	}
 }
 
-// SuggestExpertLayers is a starting point for `--n-cpu-moe N`: the share of the file
-// that does not fit in the free device memory, applied to the layer count.
-//
-// It treats the whole file as shareable, which over-offloads a little — the KV cache
-// and the attention weights are on the card either way. That is the safe direction for
-// a first try, because too much in RAM costs speed while too little costs an
-// out-of-memory start; the panel says so rather than presenting it as a measurement.
-// 0 means "nothing has to leave": the file fits, so there is nothing to suggest.
-func SuggestExpertLayers(blockCount int, modelBytes, freeBytes int64) int {
-	if blockCount <= 0 || modelBytes <= 0 {
+// ExpertShare is the routed-expert share of the weights measured from the tensor table,
+// or 0 when the header did not provide usable byte figures. The engram table is not in
+// WeightBytes: it is pinned to the CPU separately, so it must not dilute the share.
+func (i GGUFInfo) ExpertShare() float64 {
+	if i.ExpertCount <= 0 || i.WeightBytes <= 0 {
 		return 0
 	}
-	// No device memory reported is not "no memory": a CPU-only build or a missing
-	// runtime cannot say, and suggesting all of it would be inventing an answer.
-	if freeBytes <= 0 || modelBytes <= freeBytes {
-		return 0
-	}
-	share := float64(modelBytes-freeBytes) / float64(modelBytes)
-	n := int(float64(blockCount)*share + 0.999999)
-	return min(max(n, 1), blockCount)
+	return float64(i.ExpertBytes) / float64(i.WeightBytes)
 }
 
-// SuggestForModel is SuggestExpertLayers for a header that has been read.
+// SuggestExpertLayers is a starting point for `--n-cpu-moe N`: the share of the routed
+// expert weights that has to leave the card, applied to the layer count.
+//
+// The card can use freeBytes minus marginBytes and kvBytes. Only expertBytes move: the
+// attention and shared weights stay on the card, so the old whole-file formula suggested
+// too few layers once the margin and the KV cache were counted. N is rounded up to move
+// at least the overflow; when even all experts do not free enough room, N is blockCount
+// (all experts on the CPU), which is the most this setting can do. 0 means the weights fit
+// with the margin and the KV cache, or the header did not provide an expert share.
+func SuggestExpertLayers(blockCount int, modelBytes, expertBytes, freeBytes, marginBytes, kvBytes int64) int {
+	// No device memory reported is not "no memory": a CPU-only build or a missing
+	// runtime cannot say, and suggesting all of it would be inventing an answer.
+	if blockCount <= 0 || modelBytes <= 0 || expertBytes <= 0 || freeBytes <= 0 {
+		return 0
+	}
+	usable := max(freeBytes-marginBytes-kvBytes, int64(0))
+	if modelBytes <= usable {
+		return 0
+	}
+	overflow := modelBytes - usable
+	if overflow >= expertBytes {
+		return blockCount
+	}
+	// overflow < expertBytes, so the ceiling is at least 1 and at most blockCount.
+	return int(math.Ceil(float64(blockCount) * float64(overflow) / float64(expertBytes)))
+}
+
+// SuggestForModel is SuggestExpertLayers for a header that has been read. modelBytes is
+// the model's weights, without a separate lazy engram table. The expert share comes from
+// the tensor table when it was measured; a header without byte figures gets no suggestion
+// rather than a number made from the whole file.
 //
 // A dense model has no expert tensors, so there is nothing to place and nothing to
 // suggest, whatever its size: the flags would be null operations at best. A number here
 // would reach `--n-cpu-moe` from the panel, which fills an undecided file with the
 // suggestion, and from the chat's picker, which does the same at a first start — a
 // setting on a model that has no experts to move.
-func SuggestForModel(info GGUFInfo, modelBytes, freeBytes int64) int {
-	if info.ExpertCount <= 0 {
+func SuggestForModel(info GGUFInfo, modelBytes, freeBytes, marginBytes, kvBytes int64) int {
+	share := info.ExpertShare()
+	if share <= 0 || modelBytes <= 0 {
 		return 0
 	}
-	return SuggestExpertLayers(info.BlockCount, modelBytes, freeBytes)
+	expertBytes := int64(math.Round(float64(modelBytes) * share))
+	return SuggestExpertLayers(info.BlockCount, modelBytes, expertBytes, freeBytes, marginBytes, kvBytes)
 }
 
 // SuggestMTPDraftTokens is the starting `--spec-draft-n-max` for a file that has
