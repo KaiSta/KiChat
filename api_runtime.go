@@ -13,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"kichat/internal/config"
+	"kichat/internal/hub"
 	"kichat/internal/llm"
 	rt "kichat/internal/runtime"
 	"kichat/internal/uimsg"
@@ -49,10 +50,11 @@ type ManagedStatus struct {
 	URL            string   `json:"url"`
 	Error          string   `json:"error,omitempty"`
 	Log            []string `json:"log,omitempty"`
-	// ModelBytes is the size of the GGUF on disk, 0 when it cannot be read. The
-	// panel measures it against DeviceFreeBytes, because it is the one part of a
-	// model's memory use this app can know without loading it — the weights have to
-	// fit before the KV cache is even considered.
+	// ModelBytes is the size of the model on disk, counting every shard of a split
+	// set, and 0 when it cannot be read. The panel measures it against
+	// DeviceFreeBytes, because it is the one part of a model's memory use this app
+	// can know without loading it — the weights have to fit before the KV cache is
+	// even considered.
 	ModelBytes int64 `json:"modelBytes"`
 	// OffloadLayers and OffloadTotal are the numbers the running server printed
 	// about the model's layers, "34/34" — the answer to "is this model actually on
@@ -610,6 +612,21 @@ func modelFileSize(path string) int64 {
 	return info.Size()
 }
 
+// managedModelBytes is the size of a managed model on disk. A split set counts every
+// shard and its shared engram table, the same way the folder scan reports it; the
+// first shard alone would make Qwen4 look half its size and hide both the free-memory
+// warning and the expert suggestion. An incomplete set falls back to the first file.
+func (a *App) managedModelBytes(settings config.Settings, path string) int64 {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return 0
+	}
+	if size, ok := rt.ModelSetSize(path, a.hubDownloadDir(), settings.Runtime.EngramDir); ok && size > 0 {
+		return size
+	}
+	return modelFileSize(path)
+}
+
 // ManagedModelTraits is what a GGUF says about itself before it is loaded: the
 // architecture, the layer count, and — for a mixture of experts — how many experts one
 // layer holds and how many fire per token. Zeros mean the file did not say, which the
@@ -629,8 +646,8 @@ type ManagedModelTraits struct {
 // ManagedModelProbe is those traits plus the values this app would suggest as a
 // starting point for `--n-cpu-moe N`. The suggestion is computed here rather than in the
 // panel so the arithmetic has a test, and it uses the same free-memory figure the
-// panel's own warning compares against — see rt.SuggestExpertLayers for the direction it
-// errs in.
+// panel's own warning compares against, with the store's VRAM margin and KV reserve —
+// see rt.SuggestExpertLayers for the arithmetic.
 type ManagedModelProbe struct {
 	Traits          ManagedModelTraits `json:"traits"`
 	SuggestedLayers int                `json:"suggestedLayers"`
@@ -664,11 +681,17 @@ func (a *App) InspectManagedModel(path string, modelBytes, freeBytes int64) (Man
 	if err != nil {
 		return ManagedModelProbe{}, err
 	}
+	settings := a.Settings()
 	// A caller that has only a path — the chat's picker, which starts a file it may never
 	// have listed — still gets a suggestion: the file is right there to be measured, and
 	// the probe has already stat'd it.
 	if modelBytes <= 0 {
-		modelBytes = modelFileSize(path)
+		modelBytes = a.managedModelBytes(settings, path)
+	}
+	// The expert suggestion is about weights on the card. A split set's shared engram
+	// table is pinned to the CPU separately, so it is not part of the file that has to fit.
+	if table := rt.LazyTableSize(path, a.hubDownloadDir(), settings.Runtime.EngramDir); table > 0 {
+		modelBytes = max(modelBytes-table, 0)
 	}
 	traits := managedModelTraits(info)
 	draftPath := rt.MatchDrafter(path)
@@ -678,7 +701,7 @@ func (a *App) InspectManagedModel(path string, modelBytes, freeBytes int64) (Man
 	}
 	return ManagedModelProbe{
 		Traits:                 traits,
-		SuggestedLayers:        rt.SuggestForModel(info, modelBytes, freeBytes),
+		SuggestedLayers:        rt.SuggestForModel(info, modelBytes, freeBytes, hub.VRAMMargin, hub.KVReserve),
 		SuggestedMTPTokens:     rt.SuggestMTPDraftTokens(info),
 		SuggestedMTPConfidence: rt.SuggestMTPConfidence(info),
 		DraftPath:              draftPath,
@@ -794,7 +817,7 @@ func (a *App) GetRuntimeStatus() (RuntimeStatus, error) {
 	// means "unknown" to the panel, and a size that is only read when a GPU is
 	// present would be unknown exactly on the machines that have none.
 	for i := range status.Models {
-		status.Models[i].ModelBytes = modelFileSize(status.Models[i].ModelPath)
+		status.Models[i].ModelBytes = a.managedModelBytes(settings, status.Models[i].ModelPath)
 		// What a start of this row would run. It is answered here because it takes the
 		// file's tensor table — a ternary file forces PrismML, whatever the pickers say —
 		// and the installer's own listing, neither of which the window has.

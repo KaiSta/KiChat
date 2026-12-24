@@ -190,6 +190,31 @@ func TestRuntimeStatusLeavesAnUnreadableModelUnmeasured(t *testing.T) {
 	}
 }
 
+// A split model is measured as its whole set, not as the first shard: the first shard
+// alone is under the card's free memory on Qwen4 and would hide both the warning and the
+// expert suggestion.
+func TestManagedModelBytesCountsEveryShard(t *testing.T) {
+	dataDir := t.TempDir()
+	models := filepath.Join(dataDir, "models")
+	if err := os.MkdirAll(models, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(models, rt.ShardName("Qwen4", 1, 2))
+	second := filepath.Join(models, rt.ShardName("Qwen4", 2, 2))
+	if err := os.WriteFile(first, make([]byte, 10), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, make([]byte, 20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	settings := config.Default()
+	settings.Runtime.EngramDir = t.TempDir()
+	a := &App{dataDir: dataDir}
+	if got := a.managedModelBytes(settings, first); got != 30 {
+		t.Errorf("managedModelBytes = %d, want the 30 bytes of both shards", got)
+	}
+}
+
 // What the rows say is behaviour, not shape, so it is pinned too: a configured
 // backend appears exactly once, with its stored fields, stopped until a server
 // says otherwise.

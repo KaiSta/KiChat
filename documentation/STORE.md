@@ -173,14 +173,15 @@ for local files: *20.4 GB, 128 experts, 8 fire per token → 3B active*.
 
 | File | Free VRAM | Row says |
 | --- | --- | --- |
-| `Qwen3.6-35B-A3B-Q4_K_M`, 20.4 GB | 12 GB | **Runs here** · ~8 GB on the card, ~12 GB in system RAM · 3B active/token · suggested `--n-cpu-moe 24` |
+| `Qwen3.6-35B-A3B-Q4_K_M`, 20.4 GB | 12 GB | **Runs here** · ~8 GB on the card, ~12 GB in system RAM · 3B active/token · suggested `--n-cpu-moe` count |
 | `Qwen3.8-27B-IQ3_S`, 11.8 GB | 12 GB | **Fits** · dense, every layer on the card |
 | `Qwen3.8-27B-Q8_0`, 29 GB | 12 GB | **CPU only** · dense, does not fit the card |
 
 The middle case is the point, and the arithmetic is not new: it is
-`rt.SuggestForModel(info, size, freeBytes)` — the same function the panel and the chat
-picker already use — run *before* the 20 GB instead of after. A non-zero layer count
-means the model is runnable here; that is the definition of "fits" for a mixture. A dense
+`rt.SuggestForModel(info, size, freeBytes, hub.VRAMMargin, hub.KVReserve)` — the same
+function the panel and the chat picker already use — run *before* the 20 GB instead of
+after, with `size` counting every shard but not the lazy engram table. A non-zero layer
+count means the model is runnable here; that is the definition of "fits" for a mixture. A dense
 model over VRAM is not "impossible" either, it is slow, so it is labelled with its cost
 rather than hidden.
 

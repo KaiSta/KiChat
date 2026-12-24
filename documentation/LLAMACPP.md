@@ -469,17 +469,24 @@ fires 3B parameters per token, and reported runs put it at 28–35 tok/s on a 12
 each an `ExpertChoice` (`auto`, `cpu`, `layers`) with its layer count — because a count that
 fits one mixture is the wrong answer for another, and the chat's picker moves only the path. A file
 with no stored choice starts on `auto`: neither flag, because `--fit` already places the experts as
-far into the device as they go. A stored `auto` is a decision and survives, so a file set back to
+far into the device as they go. An explicit `cpu` or `layers` choice disables `--fit`
+(`--fit off`) and sends `--gpu-layers all` when the offload mode is automatic, because the expert
+flag is a tensor override and `--fit` aborts once one is set; `--fit-target` is not sent in that
+mode because nothing reads it. A user's own `-ot`/`--override-tensor` argument is placed
+before the generated MoE flag, because llama.cpp uses the first matching override. A stored
+`auto` is a decision and survives, so a file set back to
 automatic is not suggested at again. A dense model ignores the setting — it has no expert tensors
 to move.
 
 The panel does not make you guess whether a file is an MoE: it reads `general.architecture`,
 `block_count`, `expert_count` and `expert_used_count` out of the selected GGUF's header (a bounded
 read of the metadata block, cached by size and mtime), keeps the row only when the file has experts,
-and shows the counts it found. It also suggests a `--n-cpu-moe` count from the share of the file
-that does not fit in device memory, scaled by the block count, and fills the row with it as soon as
-an undecided file is selected — the control then states what a start would do before anything is
-edited. A header it cannot read leaves the row in place: silence is not evidence of a dense model.
+and shows the counts it found. It also measures the routed-expert share from the tensor table and
+suggests a `--n-cpu-moe` count from the expert weights that do not fit after a 1 GiB fit margin and
+a 2 GiB KV reserve, scaled by the block count, and fills the row with it as soon as an undecided
+file is selected — the control then states what a start would do before anything is edited. A
+header it cannot read leaves the row in place: silence is not evidence of a dense model, and a
+header without tensor byte figures gets no suggested number.
 
 The chat's model picker reads the same header when it starts a file that has no stored choice, so a
 first start from the picker lands on the suggested count instead of waiting for Settings. A choice

@@ -108,6 +108,25 @@ func TestOffloadAndTraceReachTheCommandLine(t *testing.T) {
 	if zero := argsOf(Options{Model: "/m.gguf", ExpertOffload: ExpertOffloadLayers}); !has(zero, "--n-cpu-moe", "0") {
 		t.Errorf("expert offload layers 0 = %v, want --n-cpu-moe 0", zero)
 	}
+	// An explicit expert mode sets a tensor override, which makes `--fit` abort.
+	// The manual start therefore asks for all non-expert layers on the card and
+	// turns fitting off; the automatic margin is not sent because nothing reads it.
+	manual := argsOf(Options{Model: "/m.gguf", FitTargetMiB: 2000, ExpertOffload: ExpertOffloadLayers, ExpertLayers: 13})
+	if !has(manual, "--gpu-layers", "all") || !has(manual, "--fit", "off") {
+		t.Errorf("manual expert placement = %v, want --gpu-layers all and --fit off", manual)
+	}
+	if contains(manual, "--fit-target") {
+		t.Errorf("manual expert placement sent --fit-target, which --fit off ignores: %v", manual)
+	}
+	if allCPU := argsOf(Options{Model: "/m.gguf", FitTargetMiB: 2000, ExpertOffload: ExpertOffloadCPU}); !has(allCPU, "--gpu-layers", "all") || !has(allCPU, "--fit", "off") || contains(allCPU, "--fit-target") {
+		t.Errorf("all-experts mode = %v, want --gpu-layers all, --fit off and no --fit-target", allCPU)
+	}
+	// Automatic expert placement keeps fitting on, so its margin still reaches the
+	// command line and neither manual flag is added.
+	autoFit := argsOf(Options{Model: "/m.gguf", FitTargetMiB: 2000})
+	if !has(autoFit, "--fit-target", "2000") || contains(autoFit, "--fit") || contains(autoFit, "--gpu-layers") {
+		t.Errorf("automatic placement = %v, want --fit-target 2000 and no manual flags", autoFit)
+	}
 	// Multi-token prediction needs both flags: the type turns the model's own heads on
 	// and the count says how far ahead they draft. No count is llama.cpp's own default
 	// of no speculation, so a start without one sends neither.
@@ -189,6 +208,90 @@ func TestOffloadAndTraceReachTheCommandLine(t *testing.T) {
 	}
 	if !has(both, "--gpu-layers", "all") || !has(both, "-lv", "4") {
 		t.Errorf("missing one of the app's own flags: %v", both)
+	}
+}
+
+// llama.cpp applies the first matching tensor override. A user's `-ot` rule must come
+// before the app's generated MoE flag, while the rest of Extra stays last so scalar flags
+// such as `--gpu-layers` still win.
+func TestUserTensorOverrideComesBeforeGeneratedMoE(t *testing.T) {
+	cases := []struct {
+		name          string
+		offload       string
+		layers        int
+		moeFlag       string
+		overrideToken string
+		overrideValue string
+		extra         []string
+		tail          []string
+	}{
+		{
+			name: "layers with -ot pair", offload: ExpertOffloadLayers, layers: 13, moeFlag: "--n-cpu-moe",
+			overrideToken: "-ot", overrideValue: "blk.0.ffn_down_exps=CUDA0",
+			extra: []string{"-ot", "blk.0.ffn_down_exps=CUDA0", "--gpu-layers", "24"},
+			tail:  []string{"--gpu-layers", "24"},
+		},
+		{
+			name: "cpu with -ot= form", offload: ExpertOffloadCPU, moeFlag: "--cpu-moe",
+			overrideToken: "-ot=blk.1.ffn_up_exps=CUDA0",
+			extra:         []string{"-ot=blk.1.ffn_up_exps=CUDA0", "--parallel", "2"},
+			tail:          []string{"--parallel", "2"},
+		},
+		{
+			name: "layers with long form", offload: ExpertOffloadLayers, layers: 8, moeFlag: "--n-cpu-moe",
+			overrideToken: "--override-tensor", overrideValue: "blk.2.ffn_gate_exps=CPU",
+			extra: []string{"--override-tensor", "blk.2.ffn_gate_exps=CPU", "--gpu-layers", "16"},
+			tail:  []string{"--gpu-layers", "16"},
+		},
+		{
+			name: "cpu with --override-tensor= form", offload: ExpertOffloadCPU, moeFlag: "--cpu-moe",
+			overrideToken: "--override-tensor=blk.3.ffn_gate_up_exps=CPU",
+			extra:         []string{"--override-tensor=blk.3.ffn_gate_up_exps=CPU"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := Options{Model: "/m.gguf", ExpertOffload: tc.offload, ExpertLayers: tc.layers, Extra: tc.extra}.args()
+			count, overrideAt, moeAt := 0, -1, -1
+			for i, arg := range args {
+				if arg == tc.overrideToken {
+					count++
+					overrideAt = i
+				}
+				if arg == tc.moeFlag {
+					moeAt = i
+				}
+			}
+			if overrideAt < 0 || moeAt < 0 {
+				t.Fatalf("args = %v, want both %q and %q", args, tc.overrideToken, tc.moeFlag)
+			}
+			if count != 1 {
+				t.Errorf("%q appears %d times, want once: %v", tc.overrideToken, count, args)
+			}
+			if overrideAt > moeAt {
+				t.Errorf("user override at %d comes after %s at %d: %v", overrideAt, tc.moeFlag, moeAt, args)
+			}
+			if tc.overrideValue != "" {
+				if overrideAt+1 >= len(args) || args[overrideAt+1] != tc.overrideValue {
+					t.Errorf("override value is not next to its flag: %v", args)
+				}
+				values := 0
+				for _, arg := range args {
+					if arg == tc.overrideValue {
+						values++
+					}
+				}
+				if values != 1 {
+					t.Errorf("override value appears %d times, want once: %v", values, args)
+				}
+			}
+			if len(tc.tail) > 0 {
+				got := args[len(args)-len(tc.tail):]
+				if strings.Join(got, " ") != strings.Join(tc.tail, " ") {
+					t.Errorf("args end with %v, want the rest of Extra last: %v", got, tc.tail)
+				}
+			}
+		})
 	}
 }
 
@@ -510,5 +613,27 @@ func TestTheEngramTensorStaysOnTheCPU(t *testing.T) {
 	}
 	if !(Options{Model: "/m.gguf", LazyTable: true}).KeepsTableOnCPU() {
 		t.Error("a detected table without an override was not reported as pinned")
+	}
+	// A broad rule that does not name the tensor leaves the pin in place, and the pin
+	// comes first even when the explicit expert mode moves user overrides forward.
+	broad := Options{Model: "/m.gguf", LazyTable: true, ExpertOffload: ExpertOffloadCPU,
+		Extra: []string{"-ot", ".*=CUDA0"}}
+	args := broad.args()
+	pinAt, userAt := -1, -1
+	for i, arg := range args {
+		if arg == "-ot" {
+			if i+1 < len(args) && args[i+1] == engramTensor+"=CPU" {
+				pinAt = i
+			}
+			if i+1 < len(args) && args[i+1] == ".*=CUDA0" {
+				userAt = i
+			}
+		}
+	}
+	if pinAt < 0 || userAt < 0 {
+		t.Fatalf("args = %v, want both the engram pin and the user's broad rule", args)
+	}
+	if pinAt > userAt {
+		t.Errorf("engram pin at %d comes after the user's broad rule at %d: %v", pinAt, userAt, args)
 	}
 }
