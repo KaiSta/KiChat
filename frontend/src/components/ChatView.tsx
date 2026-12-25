@@ -1098,7 +1098,7 @@ function ThinkingLevelSelect() {
     <label className="flex items-center gap-1 text-[11px] muted">
       <span>{t('thinking.title')}</span>
       <select
-        className="input h-8 max-w-[11rem] py-0 text-[12px]"
+        className="input input-sm max-w-[11rem]"
         value={value}
         title={t('thinking.title')}
         onChange={(e) => void updateChat({ thinkingLevel: e.target.value })}
