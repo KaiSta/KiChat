@@ -266,6 +266,39 @@ func TestProvidersSendSelectedReasoningLevel(t *testing.T) {
 		}
 	})
 
+	t.Run("llama.cpp turns off by enable_thinking when no off level is advertised", func(t *testing.T) {
+		// Qwen4 advertises only named levels and rejects reasoning_effort none.
+		props := `{"chat_template":"{%- if enable_thinking is defined %}{% endif %}",
+			"chat_template_caps":{"reasoning_effort_levels":["low","high","xhigh"]}}`
+		var body map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/props":
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, props)
+			default:
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			}
+		}))
+		defer srv.Close()
+		events, err := newLlamaCppProvider("llamacpp", "llama.cpp", srv.URL, "").Chat(context.Background(), request("off"))
+		if err != nil {
+			t.Fatalf("Chat off: %v", err)
+		}
+		for range events {
+		}
+		kwargs, _ := body["chat_template_kwargs"].(map[string]any)
+		if _, sent := kwargs["reasoning_effort"]; sent {
+			t.Errorf("chat_template_kwargs = %v, want no reasoning_effort when the template advertises no off level", kwargs)
+		}
+		if got, ok := kwargs["enable_thinking"].(bool); !ok || got {
+			t.Errorf("chat_template_kwargs enable_thinking = %v, want false", kwargs["enable_thinking"])
+		}
+	})
+
 	t.Run("ollama sends the level string and off as false", func(t *testing.T) {
 		var body map[string]any
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
