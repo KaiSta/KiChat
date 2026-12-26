@@ -154,8 +154,10 @@ Effort levels come from `/props` too: `reasoning_effort_options` (newer builds) 
 names `enable_thinking` without levels offers the `off`/`on` pair. The selected level is
 sent inside `chat_template_kwargs` with `enable_thinking: true` when the template has
 that parameter. Off sends `enable_thinking: false` and, when the template lists an off
-level, its own spelling (`none` or `off`); a template with levels but no
-`enable_thinking` gets `reasoning_effort: none`.
+level, its own spelling (`none` or `off`). A template that names `enable_thinking` and
+advertises only named levels gets the boolean alone: Qwen4 publishes
+`reasoning_effort_levels: [low, high, xhigh]`, accepts `off` and rejects `none`. A
+template with levels but no `enable_thinking` still gets `reasoning_effort: none`.
 
 ### 2.6 The address: 9931
 

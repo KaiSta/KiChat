@@ -496,21 +496,27 @@ func llamaCppEffortOption(props *llamaCppProps, want string) string {
 // level or for compaction's think-off switch. The level goes into
 // `chat_template_kwargs` with `enable_thinking` only when the template names that
 // parameter; an off request also carries the template's own off spelling when
-// levels are advertised. An unreachable /props yields no parameters rather than
-// ones the template may reject.
+// levels are advertised. A template that names enable_thinking is turned off by
+// that boolean alone when it advertises no off level, because inventing `none`
+// makes a template that spells it `off` fail the whole request. An unreachable
+// /props yields no parameters rather than ones the template may reject.
 func llamaCppThinkingKwargs(props *llamaCppProps, level string) map[string]any {
 	if props == nil {
 		return nil
 	}
 	kwargs := map[string]any{}
-	if llamaCppTemplateTogglesThinking(props.ChatTemplate) {
+	toggles := llamaCppTemplateTogglesThinking(props.ChatTemplate)
+	if toggles {
 		kwargs[llamaCppThinkingParam] = level != ReasoningOff
 	}
 	switch level {
 	case ReasoningOff:
 		if option := llamaCppEffortOption(props, ReasoningOff); option != "" {
 			kwargs["reasoning_effort"] = option
-		} else if len(llamaCppThinkingLevels(props)) > 0 {
+		} else if !toggles && len(llamaCppThinkingLevels(props)) > 0 {
+			// Without the toggle the old fallback is all there is. A template
+			// that has enable_thinking is turned off by the boolean alone; Qwen4
+			// advertises no off level and rejects `none`.
 			kwargs["reasoning_effort"] = reasoningEffortNone
 		}
 	case ReasoningOn:
