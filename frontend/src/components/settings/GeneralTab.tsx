@@ -219,10 +219,19 @@ function AboutSection({
   // and shown even when no model is configured yet.
   useEffect(() => {
     void App.GetTracePath().then(setTracePath).catch(() => undefined)
-    void App.GetSearchChallengeRecord().then(setRecordPath).catch(() => undefined)
     void App.DetectTerminal()
       .then(setTerm)
       .catch(() => setTermFailed(true))
+  }, [])
+  // The record appears only once a check has been answered — which can happen while this panel
+  // is open — so it is read again while the panel is shown. The path itself does not change.
+  useEffect(() => {
+    const read = () => {
+      void App.GetSearchChallengeRecord().then(setRecordPath).catch(() => undefined)
+    }
+    read()
+    const id = window.setInterval(read, 2000)
+    return () => window.clearInterval(id)
   }, [])
   // The cached reading first, and one request only if there is none: the answer is
   // held on the Go side, so opening Settings twice does not spend a second request
