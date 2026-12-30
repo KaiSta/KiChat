@@ -51,7 +51,8 @@ KiChat's API has no game-specific logic.
   levels such as `low`, `medium`, `high`, `xhigh`, `max` or `on` are passed through to the
   provider, which sends the ones the selected model supports; provider support varies.
 - Streaming is SSE with content/reasoning/tool-call deltas, a finish reason, optional
-  reported usage, and `[DONE]`. An upstream failure after streaming starts is an
+  reported usage (`prompt_tokens_details.cached_tokens` appears only when the upstream reported
+  a cache count), and `[DONE]`. An upstream failure after streaming starts is an
   error frame without a successful completion marker. The response begins with an SSE
   comment before compaction, so a client with a short read timeout is not dropped while
   a long history is summarised; a failure after that point arrives as an error frame.

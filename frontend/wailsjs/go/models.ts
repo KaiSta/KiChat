@@ -1,5 +1,25 @@
 export namespace chat {
 	
+	export class CacheSummary {
+	    replies: number;
+	    promptTokens: number;
+	    cachedTokens: number;
+	    hitRate: number;
+	    lastHitRate: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CacheSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.replies = source["replies"];
+	        this.promptTokens = source["promptTokens"];
+	        this.cachedTokens = source["cachedTokens"];
+	        this.hitRate = source["hitRate"];
+	        this.lastHitRate = source["lastHitRate"];
+	    }
+	}
 	export class CompactResult {
 	    created: boolean;
 	    compaction: store.Compaction;
@@ -1246,6 +1266,7 @@ export namespace main {
 	    attachments: store.Attachment[];
 	    documents: store.Document[];
 	    budget: chat.ContextBudget;
+	    cache: chat.CacheSummary;
 	    running: boolean;
 	    queue: chat.QueuedTurn[];
 	    consent: ChatConsent;
@@ -1262,6 +1283,7 @@ export namespace main {
 	        this.attachments = this.convertValues(source["attachments"], store.Attachment);
 	        this.documents = this.convertValues(source["documents"], store.Document);
 	        this.budget = this.convertValues(source["budget"], chat.ContextBudget);
+	        this.cache = this.convertValues(source["cache"], chat.CacheSummary);
 	        this.running = source["running"];
 	        this.queue = this.convertValues(source["queue"], chat.QueuedTurn);
 	        this.consent = this.convertValues(source["consent"], ChatConsent);

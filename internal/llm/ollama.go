@@ -315,13 +315,13 @@ type ollamaChatResponse struct {
 	DoneReason string        `json:"done_reason"`
 	Error      string        `json:"error"`
 
-	TotalDuration         int64 `json:"total_duration"`
-	LoadDuration          int64 `json:"load_duration"`
-	PromptEvalCount       int64 `json:"prompt_eval_count"`
-	PromptEvalCachedCount int64 `json:"prompt_eval_cached_count"`
-	PromptEvalDuration    int64 `json:"prompt_eval_duration"`
-	EvalCount             int64 `json:"eval_count"`
-	EvalDuration          int64 `json:"eval_duration"`
+	TotalDuration         int64  `json:"total_duration"`
+	LoadDuration          int64  `json:"load_duration"`
+	PromptEvalCount       int64  `json:"prompt_eval_count"`
+	PromptEvalCachedCount *int64 `json:"prompt_eval_cached_count"`
+	PromptEvalDuration    int64  `json:"prompt_eval_duration"`
+	EvalCount             int64  `json:"eval_count"`
+	EvalDuration          int64  `json:"eval_duration"`
 }
 
 // toOllamaMessages maps our messages onto Ollama's wire shape.
@@ -526,9 +526,12 @@ func (p *ollamaProvider) consume(ctx context.Context, rc io.ReadCloser, events c
 
 		if resp.Done {
 			usage := &Usage{
-				PromptTokens:       int(resp.PromptEvalCount),
-				CompletionTokens:   int(resp.EvalCount),
-				CachedPromptTokens: int(resp.PromptEvalCachedCount),
+				PromptTokens:     int(resp.PromptEvalCount),
+				CompletionTokens: int(resp.EvalCount),
+			}
+			if resp.PromptEvalCachedCount != nil && resp.PromptEvalCount > 0 {
+				usage.CachedPromptTokens = int(*resp.PromptEvalCachedCount)
+				usage.CacheReported = true
 			}
 			usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 			if usage.PromptTokens == 0 && usage.CompletionTokens == 0 {

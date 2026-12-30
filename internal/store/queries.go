@@ -219,17 +219,33 @@ const messageColumns = `id,chat_id,seq,role,content,reasoning,name,tool_calls_js
   tokens_per_second,ttft_ms,generation_ms,stop_reason,stats_source,cache_hit_tokens,
   sources_json`
 
+// cacheHitUnreported is the stored value for a reply whose backend sent no cache
+// count. Negative values cannot be a token count, so the one column tells an
+// explicit zero from an unreported reply.
+const cacheHitUnreported = -1
+
+func cacheHitValue(m Message) int {
+	if m.CacheHitTokens == nil {
+		return cacheHitUnreported
+	}
+	return *m.CacheHitTokens
+}
+
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
 	var created int64
+	var cacheHits int
 	var sources string
 	err := row.Scan(&m.ID, &m.ChatID, &m.Seq, &m.Role, &m.Content, &m.Reasoning,
 		&m.Name, &m.ToolCallsJSON, &m.ToolCallID, &m.Status, &created, &m.Backend,
 		&m.Model, &m.PromptTokens, &m.CompletionTokens, &m.TokensPerSecond,
-		&m.TTFTMs, &m.GenerationMs, &m.StopReason, &m.StatsSource, &m.CacheHitTokens,
+		&m.TTFTMs, &m.GenerationMs, &m.StopReason, &m.StatsSource, &cacheHits,
 		&sources)
 	if err != nil {
 		return Message{}, err
+	}
+	if cacheHits >= 0 {
+		m.CacheHitTokens = &cacheHits
 	}
 	m.CreatedAt = fromMillis(created)
 	m.Sources = parseSources(sources)
@@ -278,7 +294,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.ChatID, m.Seq, m.Role, m.Content, m.Reasoning, m.Name,
 		m.ToolCallsJSON, m.ToolCallID, m.Status, millis(m.CreatedAt), m.Backend,
 		m.Model, m.PromptTokens, m.CompletionTokens, m.TokensPerSecond, m.TTFTMs,
-		m.GenerationMs, m.StopReason, m.StatsSource, m.CacheHitTokens, sourcesJSON(m.Sources))
+		m.GenerationMs, m.StopReason, m.StatsSource, cacheHitValue(m), sourcesJSON(m.Sources))
 	if err != nil {
 		return err
 	}
@@ -327,7 +343,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ID, m.ChatID, m.Seq, m.Role, m.Content, m.Reasoning, m.Name,
 		m.ToolCallsJSON, m.ToolCallID, m.Status, millis(m.CreatedAt), m.Backend,
 		m.Model, m.PromptTokens, m.CompletionTokens, m.TokensPerSecond, m.TTFTMs,
-		m.GenerationMs, m.StopReason, m.StatsSource, m.CacheHitTokens, sourcesJSON(m.Sources)); err != nil {
+		m.GenerationMs, m.StopReason, m.StatsSource, cacheHitValue(m), sourcesJSON(m.Sources)); err != nil {
 		return m, err
 	}
 	if _, err := tx.Exec(`UPDATE chats SET updated_at=? WHERE id=?`, millis(time.Now()), m.ChatID); err != nil {
@@ -349,7 +365,7 @@ UPDATE messages SET content=?,reasoning=?,tool_calls_json=?,status=?,
   cache_hit_tokens=? WHERE id=?`,
 		m.Content, m.Reasoning, m.ToolCallsJSON, m.Status, m.PromptTokens,
 		m.CompletionTokens, m.TokensPerSecond, m.TTFTMs, m.GenerationMs,
-		m.StopReason, m.StatsSource, m.Backend, m.Model, m.CacheHitTokens, m.ID)
+		m.StopReason, m.StatsSource, m.Backend, m.Model, cacheHitValue(m), m.ID)
 	return err
 }
 

@@ -552,9 +552,8 @@ CREATE INDEX IF NOT EXISTS idx_file_snapshots_chat ON file_snapshots(chat_id, up
 	//
 	// A hosted backend caches a request prefix and bills a hit far below a miss
 	// (DEEPSEEK.md §5), so this number is the difference between a reply that looked
-	// expensive and one that re-used everything it could. Zero is every row written
-	// before this column existed and every backend that reports nothing, which is why
-	// the window shows the row only when it is positive.
+	// expensive and one that re-used everything it could. A negative value means the
+	// backend reported no count; migration 19 marks older zero rows that way.
 	`ALTER TABLE messages ADD COLUMN cache_hit_tokens INTEGER NOT NULL DEFAULT 0`,
 	// 16: the copy of a drawn picture that sits in a project's folder.
 	//
@@ -602,6 +601,14 @@ CREATE TABLE IF NOT EXISTS hub_downloads (
 	// (low/medium/high, xhigh, max, ...), and an empty value is the model default,
 	// which is every row written before this column existed.
 	`ALTER TABLE chats ADD COLUMN thinking_level TEXT NOT NULL DEFAULT ''`,
+	// 19: unreported cache counts, stored as -1 in cache_hit_tokens.
+	//
+	// Zero cache hits is a real answer from a backend that reports the field, while
+	// a backend that reports nothing leaves the column zero too. Before this, rows
+	// could not tell those apart, so every existing zero becomes -1 (unknown) and a
+	// replied hit count stays positive. Appended here for the reason migrations
+	// 4–18 are: the runner resumes at the version a database is already at.
+	`UPDATE messages SET cache_hit_tokens = -1 WHERE cache_hit_tokens = 0`,
 }
 
 // ftsMigration creates the search index. It is attempted separately because a

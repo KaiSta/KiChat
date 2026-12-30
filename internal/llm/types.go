@@ -114,6 +114,10 @@ type Usage struct {
 	CompletionTokens   int `json:"completionTokens"`
 	TotalTokens        int `json:"totalTokens"`
 	CachedPromptTokens int `json:"cachedPromptTokens,omitempty"`
+	// CacheReported is true only when the backend sent a cache count, including
+	// an explicit zero. Without it zero is "nobody said", which must not be
+	// averaged into a hit rate.
+	CacheReported bool `json:"cacheReported,omitempty"`
 	// ReasoningTokens is how much of the completion went to private thinking
 	// rather than to the answer. LM Studio's native route reports it directly and
 	// OpenAI-compatible servers put it in completion_tokens_details. It is the

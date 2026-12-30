@@ -67,6 +67,7 @@ export namespace llm {
     completionTokens: number
     totalTokens: number
     cachedPromptTokens?: number
+    cacheReported?: boolean
   }
 
   /** Speed measurements for one generation. `source` is "estimated" when KiChat

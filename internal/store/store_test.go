@@ -277,6 +277,8 @@ func TestChatAndMessageRoundTrip(t *testing.T) {
 	msg.GenerationMs = 640
 	msg.PromptTokens = 42
 	msg.CompletionTokens = 7
+	cacheHits := 24
+	msg.CacheHitTokens = &cacheHits
 	msg.StatsSource = "lmstudio"
 	msg.StopReason = "interrupted"
 	if err := st.UpdateMessage(msg); err != nil {
@@ -295,6 +297,17 @@ func TestChatAndMessageRoundTrip(t *testing.T) {
 	}
 	if got.PromptTokens != 42 || got.CompletionTokens != 7 || got.StatsSource != "lmstudio" {
 		t.Errorf("usage did not round-trip: %+v", got)
+	}
+	if got.CacheHitTokens == nil || *got.CacheHitTokens != 24 {
+		t.Errorf("cache accounting did not round-trip: %+v", got)
+	}
+	// An unreported cache count comes back absent, not as a zero hit count.
+	unreported, err := st.GetMessage("m1b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unreported.CacheHitTokens != nil {
+		t.Errorf("unreported cache count = %d, want absent", *unreported.CacheHitTokens)
 	}
 
 	c, err := st.GetChat("c1")
@@ -1217,6 +1230,10 @@ func TestAnExistingInstallationGainsTheGenerationColumn(t *testing.T) {
   VALUES ('a1','c1','m1','file','alt.txt','text/plain',3,'',0,1,'inline','','',0)`); err != nil {
 		t.Fatalf("insert a pre-upgrade row: %v", err)
 	}
+	if _, err := st.DB().Exec(`INSERT INTO messages (id,chat_id,seq,role,content,created_at)
+  VALUES ('m-old','c1',1,'assistant','old answer',0)`); err != nil {
+		t.Fatalf("insert a pre-upgrade message: %v", err)
+	}
 	if err := st.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -1256,6 +1273,15 @@ func TestAnExistingInstallationGainsTheGenerationColumn(t *testing.T) {
 	}
 	if chat.Mode != ModeChat || chat.Workspace != "" {
 		t.Errorf("a chat written before the mode column reads as %+v, want the chat mode and no folder", chat)
+	}
+	// A message from before cache reporting existed has no trustworthy hit count,
+	// so migration 19 leaves it unreported rather than turning it into a miss.
+	oldMessage, err := reopened.GetMessage("m-old")
+	if err != nil {
+		t.Fatalf("the pre-upgrade message is unreadable after the upgrade: %v", err)
+	}
+	if oldMessage.CacheHitTokens != nil {
+		t.Errorf("pre-upgrade cache hits = %d, want absent", *oldMessage.CacheHitTokens)
 	}
 }
 

@@ -228,6 +228,9 @@ func TestOpenAICompatStreamParsesDeltasAndStats(t *testing.T) {
 	if usage == nil || usage.PromptTokens != 42 || usage.CompletionTokens != 9 {
 		t.Errorf("usage = %+v", usage)
 	}
+	if usage != nil && usage.CacheReported {
+		t.Error("usage without cache fields must not claim a cache count was reported")
+	}
 	if stats == nil {
 		t.Fatal("expected stats")
 	}
@@ -405,6 +408,81 @@ func TestOllamaReportsATruncatedStream(t *testing.T) {
 	if sawDone {
 		t.Error("a truncated stream must not be reported as a finished generation")
 	}
+}
+
+// TestProvidersReportCacheCounts pins the difference between an explicit zero
+// cache hit count and a backend that sends none: the chat summary averages the
+// first as a miss and leaves the second out.
+func TestProvidersReportCacheCounts(t *testing.T) {
+	sseServer := func(t *testing.T, usageJSON string) *httptest.Server {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+			fmt.Fprintf(w, "data: {\"choices\":[],\"usage\":%s}\n\n", usageJSON)
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	ollamaServer := func(t *testing.T, fields string) *httptest.Server {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			fmt.Fprintf(w, `{"model":"m","message":{"content":"ok"},"done":true,"done_reason":"stop"%s}`+"\n", fields)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	req := ChatRequest{Model: "m", Messages: []Message{{Role: RoleUser, Content: "hi"}}}
+
+	t.Run("openai-compatible explicit zero is reported", func(t *testing.T) {
+		srv := sseServer(t, `{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"prompt_tokens_details":{"cached_tokens":0}}`)
+		_, usage := drainChat(t, newLMStudioProvider(srv.URL, ""), req)
+		if usage == nil || !usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want a reported zero cache hit count", usage)
+		}
+	})
+
+	t.Run("openai-compatible details without cached key is unreported", func(t *testing.T) {
+		srv := sseServer(t, `{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"prompt_tokens_details":{}}`)
+		_, usage := drainChat(t, newLMStudioProvider(srv.URL, ""), req)
+		if usage == nil || usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want no reported cache count when cached_tokens is absent", usage)
+		}
+	})
+
+	t.Run("deepseek top-level explicit zero is reported", func(t *testing.T) {
+		srv := sseServer(t, `{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":10}`)
+		_, usage := drainChat(t, newDeepSeekProvider("deepseek", "DeepSeek", srv.URL, "key"), req)
+		if usage == nil || !usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want a reported zero cache hit count", usage)
+		}
+	})
+
+	t.Run("deepseek without cache fields is unreported", func(t *testing.T) {
+		srv := sseServer(t, `{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}`)
+		_, usage := drainChat(t, newDeepSeekProvider("deepseek", "DeepSeek", srv.URL, "key"), req)
+		if usage == nil || usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want no reported cache count without cache fields", usage)
+		}
+	})
+
+	t.Run("ollama explicit zero is reported", func(t *testing.T) {
+		srv := ollamaServer(t, `,"prompt_eval_count":10,"eval_count":2,"prompt_eval_cached_count":0`)
+		_, usage := drainChat(t, newOllamaProvider(srv.URL), req)
+		if usage == nil || !usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want a reported zero cache hit count", usage)
+		}
+	})
+
+	t.Run("ollama without cached field is unreported", func(t *testing.T) {
+		srv := ollamaServer(t, `,"prompt_eval_count":10,"eval_count":2`)
+		_, usage := drainChat(t, newOllamaProvider(srv.URL), req)
+		if usage == nil || usage.CacheReported || usage.CachedPromptTokens != 0 {
+			t.Errorf("usage = %+v, want no reported cache count without prompt_eval_cached_count", usage)
+		}
+	})
 }
 
 // TestOllamaHonoursDisableThinking pins the summariser's escape from the

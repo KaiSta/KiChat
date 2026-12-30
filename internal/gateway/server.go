@@ -401,8 +401,14 @@ func (s *Server) respond(ctx context.Context, w http.ResponseWriter, in request,
 	var u any
 	if usage != nil {
 		report.PromptTokens, report.CompletionTokens, report.UsageReported = usage.PromptTokens, usage.CompletionTokens, true
-		u = map[string]any{"prompt_tokens": usage.PromptTokens, "completion_tokens": usage.CompletionTokens, "total_tokens": usage.TotalTokens,
-			"prompt_tokens_details": map[string]int{"cached_tokens": usage.CachedPromptTokens}, "completion_tokens_details": map[string]int{"reasoning_tokens": usage.ReasoningTokens}}
+		out := map[string]any{"prompt_tokens": usage.PromptTokens, "completion_tokens": usage.CompletionTokens, "total_tokens": usage.TotalTokens,
+			"completion_tokens_details": map[string]int{"reasoning_tokens": usage.ReasoningTokens}}
+		// cached_tokens is a real zero when the upstream reported one, and
+		// unknown when it sent no cache count, so omit it rather than invent 0.
+		if usage.CacheReported {
+			out["prompt_tokens_details"] = map[string]int{"cached_tokens": usage.CachedPromptTokens}
+		}
+		u = out
 	}
 	if in.Stream {
 		if !emit(frame([]any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": reason}}, nil)) {

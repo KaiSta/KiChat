@@ -98,6 +98,36 @@ func TestClientToolsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGatewayReportsCachedTokensOnlyWhenUpstreamDid(t *testing.T) {
+	cases := []struct {
+		name  string
+		usage *llm.Usage
+		want  string
+	}{
+		{"reported zero", &llm.Usage{PromptTokens: 80, CompletionTokens: 10, TotalTokens: 90, CacheReported: true}, `"cached_tokens":0`},
+		{"unreported", &llm.Usage{PromptTokens: 80, CompletionTokens: 10, TotalTokens: 90}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakeProvider{reply: func(context.Context, llm.ChatRequest) (<-chan llm.StreamEvent, error) {
+				return events(llm.StreamEvent{Type: llm.EventDelta, Text: "ok"},
+					llm.StreamEvent{Type: llm.EventUsage, Usage: tc.usage}, llm.StreamEvent{Type: llm.EventDone}), nil
+			}}
+			s, _ := setup(p)
+			w := send(s, `{"model":"kichat","messages":[{"role":"user","content":"hi"}]}`)
+			if w.Code != 200 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if tc.want != "" && !strings.Contains(w.Body.String(), tc.want) {
+				t.Errorf("body missing %s: %s", tc.want, w.Body)
+			}
+			if tc.want == "" && strings.Contains(w.Body.String(), "cached_tokens") {
+				t.Errorf("unreported upstream produced cached_tokens: %s", w.Body)
+			}
+		})
+	}
+}
+
 func TestRejectsInvalidRequestsBeforeGeneration(t *testing.T) {
 	p := &fakeProvider{}
 	s, _ := setup(p)
