@@ -3,6 +3,7 @@ package research
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -63,8 +64,8 @@ func recordAnswer(record AnswerRecord) {
 // answerDetail is everything the record says about one answer, gathered where the answer happens.
 type answerDetail struct {
 	challenge Challenge
-	// head is the request text the client built, so the summary states the headers that went out
-	// rather than the ones the code believed it sent.
+	// head is the request text the client built before the answer left, so the summary states the
+	// headers that went out rather than the ones the code believed it sent.
 	head    string
 	posted  answerReply
 	page    *http.Response
@@ -92,8 +93,8 @@ func (d answerDetail) summary() string {
 		"status: "+d.posted.StatusText,
 		"location: "+d.posted.Location,
 	)
-	if d.page != nil && d.page.Status != d.posted.StatusText {
-		// A redirect was followed: the answer was told one thing and then shown another page.
+	if d.page != nil && d.posted.Location != "" {
+		// A redirect was followed: the answer's own reply was a redirect, and page is what it led to.
 		lines = append(lines, "page: "+d.page.Status)
 	}
 	if d.page != nil {
@@ -115,26 +116,11 @@ func (d answerDetail) squares() string {
 	case !d.nextOK:
 		return "the reply is a check that could not be read — the reply page is beside this file"
 	case sameTiles(d.challenge, d.next):
-		return "the same " + itoa(len(d.next.Tiles)) + " squares came back — the answer was not taken"
+		return "the same " + strconv.Itoa(len(d.next.Tiles)) + " squares came back — the answer was not taken"
 	default:
-		return "a different set of " + itoa(len(d.next.Tiles)) +
+		return "a different set of " + strconv.Itoa(len(d.next.Tiles)) +
 			" squares — the host read and judged the ticks"
 	}
-}
-
-// itoa is a tiny local decimal conversion, so the record needs no formatting import.
-func itoa(n int) string {
-	if n <= 0 {
-		return "0"
-	}
-	var digits [20]byte
-	i := len(digits)
-	for n > 0 {
-		i--
-		digits[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(digits[i:])
 }
 
 // requestHeader reads one header out of a rendered request head, so a record can state what the

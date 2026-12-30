@@ -492,6 +492,9 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 			from = page
 		}
 	}
+	// The head is rendered before the answer leaves: the record states what the request really
+	// sent, and the reply's cookies are in the jar by the time it comes back.
+	head := d.client.requestText(target, form, lang, from)
 	resp, posted, err := d.client.postFormFollowTraced(answerCtx, challenge.Action, form, lang, from)
 	if err != nil {
 		return nil, err
@@ -514,7 +517,7 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 		Reply:    body,
 		Summary: answerDetail{
 			challenge: challenge,
-			head:      d.client.requestText(target, form, lang, from),
+			head:      head,
 			posted:    posted,
 			page:      resp,
 			reply:     reply,
