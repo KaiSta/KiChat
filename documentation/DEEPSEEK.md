@@ -171,11 +171,17 @@ Two consequences, and the second is why a coding reply is laid out the way it is
 - **The hit count is read, stored and shown.** The stream fills `Usage.CachedPromptTokens` from
   `prompt_cache_hit_tokens` — the top level of `usage`, not the `prompt_tokens_details
   .cached_tokens` an OpenAI-shaped server sends — and the engine writes it onto the reply's row
-  (`messages.cache_hit_tokens`, migration 15). The reply's **Details** shows it as *Cache hits*
-  with its share of the prompt, so a round that re-used everything it could is distinguishable
-  from one that did not. The miss count is not read: `prompt_tokens − hits` says the same thing,
-  and two numbers that must agree are two numbers that can disagree. Zero means "nobody reported
-  one", which is why the row is absent rather than zero on a backend that publishes nothing.
+  (`messages.cache_hit_tokens`, migration 15). `Usage.CacheReported` records whether the backend
+  sent a cache count at all, including an explicit zero; an unreported reply is stored as -1,
+  and migration 19 marks older zero rows that way, so an explicit miss is never confused with a
+  backend that publishes nothing. The reply's
+  **Details** shows cache hits, misses (`prompt_tokens − hits`) and the saved share of the
+  prompt, and the context inspector sums the chat's reported replies: cached tokens over
+  prompt tokens as the weighted hit rate, plus the latest reply's rate, or a clear unreported
+  line when no reply sent a count. The vendor's miss count is not read: `prompt_tokens − hits`
+  says the same thing, and two numbers that must agree are two numbers that can disagree. The
+  external API includes `prompt_tokens_details.cached_tokens` only when the upstream reported
+  a cache count, so it does not turn an unreported upstream into a zero hit claim.
 - **A block that changes between the rounds of one reply must not sit in front of the history it
   would invalidate.** A changed prefix cannot match at the point of change or anywhere after it,
   so a project's git block rides in the tail of the request rather than in the system message

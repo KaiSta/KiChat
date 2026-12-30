@@ -2121,6 +2121,7 @@ Available tools: {{tool_list}}`,
       // the tool card is the only thing that can show what is happening.
       attachments: drawTool ? [] : [IMAGE_ATTACHMENT, UPLOADED_ATTACHMENT],
       promptTokens: 1860,
+      cacheHitTokens: 1400,
       completionTokens: 96,
       tokensPerSecond: 28.4,
       ttftMs: 1810,
@@ -2136,6 +2137,7 @@ Available tools: {{tool_list}}`,
       model: PATH_MODEL_ID,
       reasoning: REASONING,
       promptTokens: 1713,
+      cacheHitTokens: 1200,
       completionTokens: 207,
       tokensPerSecond: 35.38,
       ttftMs: 2194,
@@ -2490,6 +2492,7 @@ Available tools: {{tool_list}}`,
       status: 'failed',
       stopReason: 'stream_error',
       promptTokens: 2140,
+      cacheHitTokens: 1500,
       completionTokens: 11,
       statsSource: 'estimated',
     }),
@@ -3121,6 +3124,23 @@ Available tools: {{tool_list}}`,
       attachments: [],
       documents: [],
       budget: budget(1713),
+      // The chat-wide cache summary the inspector renders, computed from the same
+      // messages the app sums: reported assistant replies only, weighted by tokens.
+      cache: (() => {
+        const list = messages.get(chatId) || []
+        let replies = 0
+        let prompt = 0
+        let cached = 0
+        let last = 0
+        for (const m of list) {
+          if (m.role !== 'assistant' || m.cacheHitTokens === undefined || !m.promptTokens) continue
+          replies++
+          prompt += m.promptTokens
+          cached += m.cacheHitTokens || 0
+          last = (m.cacheHitTokens || 0) / m.promptTokens
+        }
+        return { replies, promptTokens: prompt, cachedTokens: cached, hitRate: prompt ? cached / prompt : 0, lastHitRate: last }
+      })(),
       // A turn waiting on a confirmation is still a running turn: the engine has not
       // finished it, and reporting `false` here would drop the Stop button the moment the
       // question appeared — the one control a user needs while a change is on screen.

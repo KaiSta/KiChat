@@ -232,6 +232,11 @@ func TestNativeRouteSwitchesReasoningOffForASummariser(t *testing.T) {
 	if usage.PromptTokens != 58 || usage.CompletionTokens != 16 {
 		t.Errorf("usage = %+v, want the reported 58 in / 16 out", usage)
 	}
+	// The native route publishes no prompt-cache count, so it must stay unreported
+	// rather than claiming an explicit zero.
+	if usage.CacheReported {
+		t.Error("the native route reported a cache count it does not send")
+	}
 	if stats == nil {
 		t.Fatal("no done event")
 	}

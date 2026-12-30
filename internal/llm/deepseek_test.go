@@ -188,6 +188,9 @@ func TestDeepSeekStreamParsesReasoningContent(t *testing.T) {
 		t.Errorf("cached prompt tokens = %d, want the 24 the usage frame reported",
 			usage.CachedPromptTokens)
 	}
+	if usage != nil && !usage.CacheReported {
+		t.Error("cache count was reported but not flagged as reported")
+	}
 	// A measured prompt_tokens is what the context meter needs, and only
 	// stream_options.include_usage makes the API send it.
 	if gotPath != "/chat/completions" {

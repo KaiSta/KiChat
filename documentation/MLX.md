@@ -48,7 +48,7 @@ constructor differs. The shapes it depends on:
 | `GET /v1/models` | `{id, object, created}` per entry; `id` is a Hugging Face repo id, or the path the server was started with | maps `id` and marks the row not-loaded. **No window, no capabilities** |
 | `POST /v1/chat/completions` | OpenAI chat body; `stream`, `max_tokens`, `tools` accepted | the shared request builder, including `stream_options.include_usage` |
 | stream delta | `content`, `reasoning`, `tool_calls` with `index` | `reasoning` is the field mlx-lm uses, not `reasoning_content`; the shared delta reader already accepts both |
-| final chunk | usage, including `prompt_tokens_details.cached_tokens` | fills `Usage.CachedPromptTokens` |
+| final chunk | usage, including `prompt_tokens_details.cached_tokens` | fills `Usage.CachedPromptTokens` and marks `Usage.CacheReported`, including an explicit zero |
 | `GET /health` | 200 once the generation thread is alive, 503 otherwise | readiness, **not** a load indicator (§3.3) |
 | a load failure | HTTP 404 with the Python exception's text | classified by body, never as "route missing" |
 

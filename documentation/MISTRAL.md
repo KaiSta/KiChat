@@ -286,7 +286,8 @@ Two things to note. `usage` rides the **finish frame** rather than a separate us
 frame — the shared parser reads `chunk.Usage` from every frame, so it is picked up either
 way. And the measured `prompt_tokens` is the entire reason the request asks for usage: the
 context meter shows a measured value instead of an estimate only because
-`stream_options.include_usage` is honoured.
+`stream_options.include_usage` is honoured. `cached_tokens: 0` is a reported zero hit
+count, not an unreported count, so the reply counts as a miss in the chat's cache summary.
 
 **Measured** tool call (`ministral-3b-latest`, "What is the weather in Berlin? You must
 call get_weather."), one frame:
@@ -514,7 +515,7 @@ numbers vary from run to run (§5):
 ```
 listed 8 chat models out of 46 published
 chosen model=ministral-3b-latest ctx=131072 type=vlm caps=[vision tool_use]
-content="OK" reasoning=0 chars usage=&{PromptTokens:8 CompletionTokens:2 TotalTokens:10 CachedPromptTokens:0 ReasoningTokens:0} stats=&{… Source:estimated}
+content="OK" reasoning=0 chars usage=&{PromptTokens:8 CompletionTokens:2 TotalTokens:10 CachedPromptTokens:0 CacheReported:true ReasoningTokens:0} stats=&{… Source:estimated}
 tool call=get_weather arguments={"city": "Berlin"}
 thinking chunks not checked: mistral-medium-latest is refused for this account (HTTP 429: {"object":"error","message":"Rate limit exceeded","type":"rate_limited","param":null,"code":"1300","raw_status_code":429})
 --- PASS: TestLiveMistral (2.07s)

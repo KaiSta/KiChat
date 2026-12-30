@@ -151,6 +151,7 @@ export function ContextRecheck() {
 export function ContextInspector({ onClose }: { onClose: () => void }) {
   const t = useStore((s) => s.t)
   const budget = useStore((s) => s.chatState?.budget)
+  const cache = useStore((s) => s.chatState?.cache)
   const chatId = useStore((s) => s.activeChatId)
   // A running turn owns the newest messages, and the backend refuses to compact
   // while it does. Disabling the buttons says that before the click instead of
@@ -234,6 +235,37 @@ export function ContextInspector({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
+
+      {cache && (
+        <div className="mb-3 rounded p-2 text-[11px]" style={{ background: 'var(--surface-2)' }}>
+          <div className="flex items-baseline gap-2">
+            <span style={{ color: 'var(--text-dim)' }}>{t('context.cacheTitle')}</span>
+            {cache.replies > 0 && (
+              <span className="mono ml-auto">
+                {t('context.cacheRate', { percent: formatPercentSafe(cache.hitRate * 100) })}
+              </span>
+            )}
+          </div>
+          {cache.replies > 0 ? (
+            <>
+              <div className="faint mt-1">
+                {t('context.cacheTotals', {
+                  cached: formatNumber(cache.cachedTokens),
+                  prompt: formatNumber(cache.promptTokens),
+                  replies: cache.replies,
+                })}
+              </div>
+              {cache.replies > 1 && (
+                <div className="faint">
+                  {t('context.cacheLast', { percent: formatPercentSafe(cache.lastHitRate * 100) })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="faint mt-1">{t('context.cacheUnreported')}</div>
+          )}
+        </div>
+      )}
 
       <dl className="mb-3 grid grid-cols-2 gap-x-3 text-[11px]">
         <dt className="faint">{t('context.limitSource')}</dt>

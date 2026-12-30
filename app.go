@@ -2697,7 +2697,10 @@ type ChatState struct {
 	Attachments []store.Attachment `json:"attachments"`
 	Documents   []store.Document   `json:"documents"`
 	Budget      chat.ContextBudget `json:"budget"`
-	Running     bool               `json:"running"`
+	// Cache is the chat-wide prompt-cache summary: weighted hit rate, totals and
+	// the latest reply's rate, over the replies that reported a count.
+	Cache   chat.CacheSummary `json:"cache"`
+	Running bool              `json:"running"`
 	// Queue is the messages waiting behind the running turn, oldest first. It travels with
 	// the state rather than being asked for separately because a chat opened while another
 	// message waits has to show that message: a queue nobody can see is a message the user
@@ -2746,6 +2749,7 @@ func (a *App) GetChatState(chatID string) (ChatState, error) {
 		Attachments: attachments,
 		Documents:   documents,
 		Budget:      budget,
+		Cache:       chat.SummariseCache(messages),
 		Running:     a.currentEngine().IsRunning(chatID),
 		Queue:       a.currentEngine().Queued(chatID),
 		Consent:     a.chatConsent(chatID),

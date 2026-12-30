@@ -711,16 +711,17 @@ type openAIChunk struct {
 		CompletionTokens    int `json:"completion_tokens"`
 		TotalTokens         int `json:"total_tokens"`
 		PromptTokensDetails *struct {
-			CachedTokens int `json:"cached_tokens"`
+			// A pointer so an explicit zero counts as reported while a missing
+			// cached_tokens key inside the object does not.
+			CachedTokens *int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
 		// DeepSeek reports its prefix-cache split at the top level of `usage`
 		// rather than inside prompt_tokens_details, with the hit count on its own
 		// and the rest as misses. Reading it is what makes a cached round visible
 		// at all: without it the hit count is simply zero for every DeepSeek
 		// reply, which is indistinguishable from a cache that never hit
-		// (DEEPSEEK.md §5).
-		PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
-		PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
+		// (DEEPSEEK.md §5). The pointer keeps an explicit zero a reported count.
+		PromptCacheHitTokens *int `json:"prompt_cache_hit_tokens"`
 		// Some OpenAI-compatible servers report the thinking share here instead
 		// of in a namespace of their own. Reading it keeps the context meter
 		// honest about a model that spent its budget thinking.
@@ -1429,14 +1430,16 @@ func (p *openAICompatProvider) consume(ctx context.Context, rc io.ReadCloser, ev
 				CompletionTokens: chunk.Usage.CompletionTokens,
 				TotalTokens:      chunk.Usage.TotalTokens,
 			}
-			if chunk.Usage.PromptTokensDetails != nil {
-				u.CachedPromptTokens = chunk.Usage.PromptTokensDetails.CachedTokens
+			if d := chunk.Usage.PromptTokensDetails; d != nil && d.CachedTokens != nil {
+				u.CachedPromptTokens = *d.CachedTokens
+				u.CacheReported = true
 			}
 			// The top-level spelling wins where a vendor sends both: it is the field
 			// that vendor documents, and a stale or zeroed `cached_tokens` beside it
 			// would otherwise hide every hit.
-			if chunk.Usage.PromptCacheHitTokens > 0 {
-				u.CachedPromptTokens = chunk.Usage.PromptCacheHitTokens
+			if chunk.Usage.PromptCacheHitTokens != nil {
+				u.CachedPromptTokens = *chunk.Usage.PromptCacheHitTokens
+				u.CacheReported = true
 			}
 			if chunk.Usage.CompletionTokensDetails != nil {
 				u.ReasoningTokens = chunk.Usage.CompletionTokensDetails.ReasoningTokens
