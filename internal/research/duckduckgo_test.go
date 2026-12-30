@@ -706,6 +706,61 @@ func TestSolveChallengeSaysWhenTheAnswerWasNotAccepted(t *testing.T) {
 	}
 }
 
+// TestSolveChallengeResolvesTheNewCheckAgainstThePageServed: a refused answer can arrive after a
+// redirect, and the reply's relative action and squares belong to the page that was served, not
+// to the action URL that led there.
+func TestSolveChallengeResolvesTheNewCheckAgainstThePageServed(t *testing.T) {
+	ClearPendingChallenge()
+	t.Cleanup(ClearPendingChallenge)
+
+	const nextCheck = `<html><body>
+<form id="challenge-form" action="recheck?ct=2">
+<input type="hidden" name="ct" value="2">
+<img class="anomaly-modal__image" src="assets/anomaly/images/challenge/h1.jpg">
+<input class="anomaly-modal__check" name="image-check_h1">
+</form></body></html>`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/anomaly.js":
+			http.Redirect(w, r, "/second/check", http.StatusSeeOther)
+		case "/second/check":
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = io.WriteString(w, nextCheck)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newTestDDGProvider(srv.URL, srv.URL+"/lite")
+	p.client.jar, _ = cookiejar.New(nil)
+	p.client.insecure = true
+
+	rememberChallenge(Challenge{
+		Query:  "Mietrecht",
+		Action: srv.URL + "/anomaly.js?ct=1",
+		Fields: map[string]string{"ct": "1"},
+		Tiles:  []Tile{{Name: "image-check_1a", URL: srv.URL + "/assets/anomaly/images/challenge/1a.jpg"}},
+		Lang:   config.LangGerman,
+	})
+	if _, err := p.SolveChallenge(context.Background(), []string{"image-check_1a"}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("err = %v, want the refusal of the new check", err)
+	}
+	next, ok := PendingChallenge()
+	if !ok {
+		t.Fatal("the new check was not kept")
+	}
+	if next.Page != srv.URL+"/second/check" {
+		t.Errorf("next.Page = %q, want the page that was served, %q", next.Page, srv.URL+"/second/check")
+	}
+	if next.Action != srv.URL+"/second/recheck?ct=2" {
+		t.Errorf("next.Action = %q, want it resolved against the page served", next.Action)
+	}
+	if len(next.Tiles) != 1 || next.Tiles[0].URL != srv.URL+"/second/assets/anomaly/images/challenge/h1.jpg" {
+		t.Errorf("next.Tiles = %+v, want the square resolved against the page served", next.Tiles)
+	}
+}
+
 // TestSolveChallengeClearsTheCheckWhenTheNewOneCannotBeRead: a reply that is a check the parse
 // cannot read leaves nothing to tick, so the answered grid is forgotten instead of staying pending
 // under the reader, and ErrNoChallenge sends them back to the search.

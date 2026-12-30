@@ -581,7 +581,9 @@ reported as exactly that — "tick the squares of the new check and send it agai
 check replaces the old grid in the dialog. A reply that carries check markup but no check the parse
 can read leaves nothing to tick: the answered check is cleared and reports `ErrNoChallenge`
 ("this check is no longer current — please run the search again"), and the dialog closes rather
-than leaving the answered squares on screen. It is deliberately not the first refusal's sentence:
+than leaving the answered squares on screen. A new check the reply does carry is resolved against
+the page that was served (`resp.Request.URL`) — after a redirect, the reply's own address rather
+than the form's action — so its relative action and squares point where the host meant them. It is deliberately not the first refusal's sentence:
 that one sends the reader to a browser and promises a pause, and neither is true after they have
 just answered in the window.
 
