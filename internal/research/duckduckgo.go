@@ -542,10 +542,15 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 		// A refused answer draws another check; it replaces the one on screen rather than
 		// leaving the reader ticking tiles over a verdict that has already been given. It is
 		// answered in the same language the first one was.
-		if nextOK {
-			next.WireLang = wire
-			d.offer(next)
+		if !nextOK {
+			// The reply is a check this app cannot read: there is no new grid to tick, so the
+			// answered one is forgotten instead of staying pending, and ErrNoChallenge sends the
+			// reader back to the search (the bridge words that as this check being gone).
+			ClearPendingChallenge()
+			return nil, ErrNoChallenge
 		}
+		next.WireLang = wire
+		d.offer(next)
 		return nil, ddgAnswerRefusedErr(lang)
 	}
 	results, parseErr := parseDDGHtml(reply, 0)
