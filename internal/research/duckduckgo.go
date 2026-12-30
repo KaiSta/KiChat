@@ -91,8 +91,13 @@ type Challenge struct {
 	// post it — Origin, Referer and fetch metadata — so the post is the hop a browser makes and
 	// not a claim to come from the site itself.
 	Page string `json:"-"`
-	// Lang words this package's failure of the answer. Untagged: the window knows its own.
+	// Lang words this package's failure of the answer, in the window's language. Untagged: the
+	// window knows its own.
 	Lang string `json:"-"`
+	// WireLang is the language the check's requests go out with: the search-language setting the
+	// refused search itself used, so the squares and the answer carry the same Accept-Language as
+	// the search that earned the check. Untagged: the window never fetches a tile.
+	WireLang string `json:"-"`
 }
 
 // Tile is one square of the check: the checkbox the answer posts and the picture it names. The
@@ -464,6 +469,13 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 	if lang == "" {
 		lang = defaultLang("")
 	}
+	// The requests go out in the search's language, not the window's: the answer is judged with
+	// the session that produced the check, and one Accept-Language for the search, the squares and
+	// the answer is part of that session. lang stays the wording the reader sees.
+	wire := challenge.WireLang
+	if wire == "" {
+		wire = defaultLang("")
+	}
 	target, ok := parseHTTPS(challenge.Action)
 	if !ok {
 		return nil, errors.New(text(lang,
@@ -494,8 +506,8 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 	}
 	// The head is rendered before the answer leaves: the record states what the request really
 	// sent, and the reply's cookies are in the jar by the time it comes back.
-	head := d.client.requestText(target, form, lang, from)
-	resp, posted, err := d.client.postFormFollowTraced(answerCtx, challenge.Action, form, lang, from)
+	head := d.client.requestText(target, form, wire, from)
+	resp, posted, err := d.client.postFormFollowTraced(answerCtx, challenge.Action, form, wire, from)
 	if err != nil {
 		return nil, err
 	}
@@ -528,8 +540,10 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 	})
 	if isCheck {
 		// A refused answer draws another check; it replaces the one on screen rather than
-		// leaving the reader ticking tiles over a verdict that has already been given.
+		// leaving the reader ticking tiles over a verdict that has already been given. It is
+		// answered in the same language the first one was.
 		if nextOK {
+			next.WireLang = wire
 			d.offer(next)
 		}
 		return nil, ddgAnswerRefusedErr(lang)
@@ -591,13 +605,14 @@ func (d *DuckDuckGoProvider) fetchTile(ctx context.Context, name string) ([]byte
 	// The square is a picture on the page that served the check, fetched as that page fetches it:
 	// its own address as the Referer and an image request, never a navigation. The answer is judged
 	// with the session that produced it, and nine document navigations to .jpg files is not a
-	// session any reader has. The check's own language is passed on, and an unset one is answered
-	// by acceptLanguage, which is where the default already lives.
+	// session any reader has. The wire language the check was issued in — the search's own
+	// Accept-Language — is passed on, and an unset one is answered by acceptLanguage, which is
+	// where the default already lives.
 	var page *url.URL
 	if parsed, err := url.Parse(challenge.Page); err == nil {
 		page = parsed
 	}
-	resp, err := d.client.getImage(ctx, target, challenge.Lang, page)
+	resp, err := d.client.getImage(ctx, target, challenge.WireLang, page)
 	if err != nil {
 		return nil, "", err
 	}
@@ -761,6 +776,9 @@ func (d *DuckDuckGoProvider) searchLite(ctx context.Context, req SearchRequest) 
 // fall-through are unchanged.
 func (d *DuckDuckGoProvider) refusal(body string, req SearchRequest, base string) error {
 	if challenge, ok := parseDDGChallenge(body, req.Query, req.Lang, base); ok {
+		// The check's requests go out as the refused search went: its search-language setting,
+		// not the window's language, which only words the failure here.
+		challenge.WireLang = defaultLang(req.SearchLang)
 		d.offer(challenge)
 	}
 	return ddgBlockedErr(req.Lang)
