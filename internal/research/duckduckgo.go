@@ -517,7 +517,13 @@ func (d *DuckDuckGoProvider) SolveChallenge(ctx context.Context, selections []st
 		return nil, err
 	}
 	reply := string(body)
-	next, nextOK := parseDDGChallenge(reply, challenge.Query, lang, challenge.Action)
+	// A refused answer can arrive after a redirect, so the action URL is not necessarily the page
+	// that was served: relative actions and squares in the reply resolve against the page itself.
+	base := challenge.Action
+	if resp.Request != nil && resp.Request.URL != nil {
+		base = resp.Request.URL.String()
+	}
+	next, nextOK := parseDDGChallenge(reply, challenge.Query, lang, base)
 	isCheck := isDDGChallenge(reply)
 	// The record is taken before the reply is judged. A refusal is the one outcome this app cannot
 	// see afterwards, and what explains it is the request that carried the answer together with the
