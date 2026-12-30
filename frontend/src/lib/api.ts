@@ -107,6 +107,8 @@ export namespace hub {
   export type Shelf = Plain<Gen.main.HubShelf>
   /** One model already in the store's folder, as the installed list draws it. */
   export type Installed = Plain<Gen.main.HubInstalledModel>
+  /** One installed model with a newer file on Hugging Face. */
+  export type ModelUpdate = Plain<Gen.main.HubModelUpdate>
   /** One model found in an LM Studio folder, as the Migrate tab draws it. */
   export type LMStudioModel = Plain<Gen.main.HubLMStudioModel>
   /** One part of a picture set: the model, its VAE, its text encoder. */

@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"database/sql"
+	"errors"
+	"time"
+)
 
 // HubDownload is one file the model store was asked to download.
 //
@@ -82,5 +86,34 @@ FROM hub_downloads ORDER BY created_at ASC`)
 // DeleteHubDownload removes one queue row.
 func (s *Store) DeleteHubDownload(id string) error {
 	_, err := s.db.Exec(`DELETE FROM hub_downloads WHERE id=?`, id)
+	return err
+}
+
+// HubFileDigest returns a remembered content hash when the file still has the same
+// size and modification time. A nil or changed entry is a miss, not an error.
+func (s *Store) HubFileDigest(path string, size, mtimeNS int64) (string, bool, error) {
+	var digest string
+	var cachedSize, cachedMtime int64
+	err := s.db.QueryRow(`SELECT size, mtime_ns, digest FROM hub_file_digests WHERE path=?`, path).
+		Scan(&cachedSize, &cachedMtime, &digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if cachedSize != size || cachedMtime != mtimeNS {
+		return "", false, nil
+	}
+	return digest, true, nil
+}
+
+// SaveHubFileDigest remembers one verified content hash for the file on disk.
+func (s *Store) SaveHubFileDigest(path string, size, mtimeNS int64, digest string) error {
+	_, err := s.db.Exec(`
+INSERT INTO hub_file_digests (path,size,mtime_ns,digest)
+VALUES (?,?,?,?)
+ON CONFLICT(path) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns, digest=excluded.digest`,
+		path, size, mtimeNS, digest)
 	return err
 }

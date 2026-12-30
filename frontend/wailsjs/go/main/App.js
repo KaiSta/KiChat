@@ -206,6 +206,10 @@ export function HubInstalled() {
   return window['go']['main']['App']['HubInstalled']();
 }
 
+export function HubInstalledUpdates() {
+  return window['go']['main']['App']['HubInstalledUpdates']();
+}
+
 export function HubLMStudioModels() {
   return window['go']['main']['App']['HubLMStudioModels']();
 }

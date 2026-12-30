@@ -609,6 +609,23 @@ CREATE TABLE IF NOT EXISTS hub_downloads (
 	// replied hit count stays positive. Appended here for the reason migrations
 	// 4–18 are: the runner resumes at the version a database is already at.
 	`UPDATE messages SET cache_hit_tokens = -1 WHERE cache_hit_tokens = 0`,
+	// 20: content hashes of installed model files, kept for update checks.
+	//
+	// Hashing a 20 GB model on every visit to the Installed tab would be minutes of
+	// disk work. The size and modification time are part of the row so a changed or
+	// replaced file is hashed again, while an unchanged one is answered from here.
+	// The folder remains the truth about what is installed; this is only a cache
+	// that can be emptied or lost without changing that answer. Appended here for
+	// the reason migrations 4–19 are: the runner resumes at the version a database
+	// is already at.
+	`
+CREATE TABLE IF NOT EXISTS hub_file_digests (
+  path TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  mtime_ns INTEGER NOT NULL,
+  digest TEXT NOT NULL
+);
+`,
 }
 
 // ftsMigration creates the search index. It is attempted separately because a

@@ -3909,6 +3909,16 @@ Available tools: {{tool_list}}`,
   ]
   const hubInstalledAt = (repo, path) =>
     hubInstalledRows.some((m) => m.path === `${hubDir}/${repo}/${path}`)
+  // One installed model has a newer upload upstream, so the Installed tab draws the
+  // update badge and the Update button without any extra URL setting.
+  let hubUpdates = [{
+    path: `${hubDir}/ornith-ai/Ornith-1.5-9B-GGUF/Ornith-1.5-9B-Q4_K_M.gguf`,
+    size: 5900000000,
+    files: [{
+      repo: 'ornith-ai/Ornith-1.5-9B-GGUF', revision: 'main', path: 'Ornith-1.5-9B-Q4_K_M.gguf',
+      targetDir: '', size: 5900000000, digest: `sha256:${'f'.repeat(64)}`,
+    }],
+  }]
 
   // Models already in LM Studio's configured folder, for the Migrate tab: the same
   // filenames the folder fixture holds, with the source folder and kind the bridge reports.
@@ -4094,8 +4104,12 @@ Available tools: {{tool_list}}`,
     if (running.done < running.size) return
     running.state = 'done'
     // What finished is on disk now, which is what the installed list reads and what turns
-    // this row's Install into Installed on the next shelf read.
-    if (!hubInstalledAt(running.repo, running.path)) {
+    // this row's Install into Installed on the next shelf read. An update replaces the
+    // existing file and clears the matching update once its files have landed.
+    const installed = hubInstalledRows.find((m) => m.path === `${hubDir}/${running.repo}/${running.path}`)
+    if (installed) {
+      installed.size = running.size
+    } else {
       hubInstalledRows.push({
         path: `${hubDir}/${running.repo}/${running.path}`,
         name: running.path.split('/').pop(),
@@ -4103,6 +4117,12 @@ Available tools: {{tool_list}}`,
         size: running.size,
       })
     }
+    hubUpdates = hubUpdates
+      .map((u) => {
+        const files = u.files.filter((f) => !(f.repo === running.repo && f.path === running.path))
+        return { ...u, files, size: files.reduce((n, f) => n + f.size, 0) }
+      })
+      .filter((u) => u.files.length > 0)
     const next = hubRows.find((r) => r.state === 'queued')
     if (next) next.state = 'downloading'
   }
@@ -5457,10 +5477,14 @@ Available tools: {{tool_list}}`,
     HubRepoFiles: (repo) =>
       Promise.resolve((hubFiles[repo] || []).map((f) => ({ ...f, installed: hubInstalledAt(repo, f.path) }))),
     HubInstalled: () => Promise.resolve(hubInstalledRows.map((m) => ({ ...m }))),
+    HubInstalledUpdates: () => Promise.resolve(hubUpdates.map((u) => ({
+      ...u, files: u.files.map((f) => ({ ...f })),
+    }))),
     HubUninstall: (path) => {
       const gone = hubInstalledRows.find((m) => m.path === path)
       if (!gone) return Promise.reject(new Error(`err.hub.notInstalled: ${path}`))
       hubInstalledRows = hubInstalledRows.filter((m) => m.path !== path)
+      hubUpdates = hubUpdates.filter((u) => u.path !== path)
       return Promise.resolve(gone.size)
     },
     HubLMStudioModels: () => Promise.resolve(hubLMStudioRows.map((m) => ({ ...m }))),
@@ -5484,7 +5508,10 @@ Available tools: {{tool_list}}`,
     StartHubDownload: (spec) => {
       const id = `${spec.repo}:${spec.path}`
       const existing = hubRow(id)
-      if (existing) return Promise.resolve({ ...existing })
+      if (existing && existing.digest === (spec.digest || '') && existing.state !== 'done') {
+        return Promise.resolve({ ...existing })
+      }
+      if (existing) hubRows = hubRows.filter((r) => r.id !== id)
       const row = {
         id,
         repo: spec.repo,

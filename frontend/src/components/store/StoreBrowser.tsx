@@ -88,6 +88,12 @@ export function StoreBrowser({
   const [installedBusy, setInstalledBusy] = useState(true)
   const [confirmPath, setConfirmPath] = useState('')
   const [removing, setRemoving] = useState('')
+  // Updates found on Hugging Face, keyed by the installed model's path, and the row
+  // whose update files are being queued.
+  const [updates, setUpdates] = useState<Record<string, hub.ModelUpdate>>({})
+  const [updatesBusy, setUpdatesBusy] = useState(false)
+  const [updating, setUpdating] = useState('')
+  const updatesToken = useRef(0)
 
   // The Hugging Face token a gated repository needs. The view never sees the token back:
   // it is a secret, so the bridge answers only whether one is stored, and that boolean is
@@ -186,6 +192,24 @@ export function StoreBrowser({
     }
   }, [])
 
+  // The update check reads the remote trees and may hash a file the first time, so
+  // it runs after the installed list is drawn and never blocks the rows from showing.
+  const loadUpdates = useCallback(async () => {
+    const token = ++updatesToken.current
+    setUpdatesBusy(true)
+    try {
+      const list = await App.HubInstalledUpdates()
+      if (updatesToken.current !== token) return
+      const next: Record<string, hub.ModelUpdate> = {}
+      for (const update of list) next[update.path] = update
+      setUpdates(next)
+    } catch (err) {
+      if (updatesToken.current === token) useStore.getState().toast('error', errText(err))
+    } finally {
+      if (updatesToken.current === token) setUpdatesBusy(false)
+    }
+  }, [])
+
   const readFiles = useCallback(async (next: hub.Repo) => {
     const token = ++filesToken.current
     setFilesBusy(true)
@@ -202,16 +226,18 @@ export function StoreBrowser({
 
   // Everything the store reads from disk, read again. A model arriving or leaving changes
   // all of it: the shelf's Install-or-Installed answer, the installed list, and the open
-  // repository's rows whose files may just have appeared or gone.
+  // repository's rows whose files may just have appeared or gone. The update check only
+  // runs while the Installed tab is the one looking at those files.
   const refresh = useCallback(async () => {
     await loadInstalled()
     if (repo !== null) void readFiles(repo)
+    if (tab === 'installed') void loadUpdates()
     try {
       setShelf(await readShelf())
     } catch (err) {
       useStore.getState().toast('error', errText(err))
     }
-  }, [loadInstalled, readFiles, readShelf, repo])
+  }, [loadInstalled, loadUpdates, readFiles, readShelf, repo, tab])
 
   useEffect(() => {
     let cancelled = false
@@ -230,6 +256,13 @@ export function StoreBrowser({
       cancelled = true
     }
   }, [readShelf, loadInstalled])
+
+  // Opening the Installed tab asks Hugging Face once, then only again when a download
+  // settles: checking on every render would hash nothing and still cost a tree call per
+  // repository on each visit.
+  useEffect(() => {
+    if (tab === 'installed') void loadUpdates()
+  }, [tab, loadUpdates])
 
   // The queue count is the only report the store gets that a download settled, and reading
   // on every poll would cost one tree call per shelf row. So it reloads once: on the poll
@@ -328,6 +361,20 @@ export function StoreBrowser({
       useStore.getState().toast('error', errText(err))
     } finally {
       setRemoving('')
+    }
+  }
+
+  // Applying an update queues every changed file through the same download path an
+  // install uses. Each old file stays in place until its replacement is verified.
+  const applyUpdate = async (model: hub.Installed, update: hub.ModelUpdate) => {
+    setUpdating(model.path)
+    try {
+      for (const file of update.files) await App.StartHubDownload(file)
+      await onInstalled()
+    } catch (err) {
+      useStore.getState().toast('error', errText(err))
+    } finally {
+      setUpdating('')
     }
   }
 
@@ -526,8 +573,13 @@ export function StoreBrowser({
           {!installedBusy && installed.length === 0 && (
             <p className="faint mt-1 text-[12px]">{t('hub.installedEmpty')}</p>
           )}
+          {!installedBusy && installed.length > 0 && updatesBusy && (
+            <p className="faint mt-1 text-[11px]">{t('hub.checkingUpdates')}</p>
+          )}
           <ul className="mt-2 space-y-1">
-            {installed.map((model) => (
+            {installed.map((model) => {
+              const update = updates[model.path]
+              return (
               <li key={model.path} className="card flex items-center gap-2 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <div className="mono truncate text-[12px]" title={model.path}>
@@ -541,8 +593,21 @@ export function StoreBrowser({
                         <span className="truncate">{model.model}</span>
                       </>
                     )}
+                    {update && (
+                      <span className="badge badge-warn">{t('hub.updateAvailable')}</span>
+                    )}
                   </div>
                 </div>
+                {update && confirmPath !== model.path && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary shrink-0"
+                    disabled={updating !== '' || removing !== ''}
+                    onClick={() => void applyUpdate(model, update)}
+                  >
+                    {t('hub.update', { size: formatBytes(update.size) })}
+                  </button>
+                )}
                 {confirmPath === model.path ? (
                   <div className="flex shrink-0 items-center gap-1">
                     <button
@@ -562,14 +627,15 @@ export function StoreBrowser({
                   <button
                     type="button"
                     className="btn btn-sm shrink-0"
-                    disabled={removing !== ''}
+                    disabled={removing !== '' || updating === model.path}
                     onClick={() => void uninstall(model)}
                   >
                     {t('hub.uninstall')}
                   </button>
                 )}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </section>
         )}

@@ -114,6 +114,8 @@ export function HubDeleteLMStudioModel(arg1:string):Promise<number>;
 
 export function HubInstalled():Promise<Array<main.HubInstalledModel>>;
 
+export function HubInstalledUpdates():Promise<Array<main.HubModelUpdate>>;
+
 export function HubLMStudioModels():Promise<Array<main.HubLMStudioModel>>;
 
 export function HubMigrateLMStudioModel(arg1:string):Promise<number>;

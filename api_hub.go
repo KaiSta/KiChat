@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -83,8 +84,8 @@ type HubDownloadSpec struct {
 	// TargetDir is where the `<org>/<repo>/` folder is created. Empty means the
 	// store's own folder, `<dataDir>/models`.
 	TargetDir string `json:"targetDir"`
-	// Size and Digest come from HubRepoFiles. Without them the download still lands, it
-	// just cannot be verified.
+	// Size and Digest come from the tree listing — HubRepoFiles or an update check.
+	// Without them the download still lands, it just cannot be verified.
 	Size   int64  `json:"size"`
 	Digest string `json:"digest"`
 }
@@ -643,13 +644,25 @@ type HubInstalledModel struct {
 	Size  int64  `json:"size"`
 }
 
+// installedModels reads what the store's folder holds. A folder that does not exist
+// yet is empty rather than an error: it is created at the first install (§3).
+func (a *App) installedModels() (models []hub.Installed, modelsRoot, engramDir string, err error) {
+	modelsRoot = a.hubDownloadDir()
+	engramDir = strings.TrimSpace(a.Settings().Runtime.EngramDir)
+	models, err = hub.InstalledModels(modelsRoot, engramDir)
+	if err != nil && errors.Is(err, os.ErrNotExist) {
+		return []hub.Installed{}, modelsRoot, engramDir, nil
+	}
+	return models, modelsRoot, engramDir, err
+}
+
 // HubInstalled lists the models the store's folder holds.
 //
 // The disk is the answer rather than a record of what this app downloaded, so a folder
 // copied in by hand, a download that finished and a model installed before this list
 // existed all read the same way (§6.4).
 func (a *App) HubInstalled() ([]HubInstalledModel, error) {
-	models, err := hub.InstalledModels(a.hubDownloadDir(), a.Settings().Runtime.EngramDir)
+	models, _, _, err := a.installedModels()
 	if err != nil {
 		return nil, err
 	}
@@ -661,6 +674,54 @@ func (a *App) HubInstalled() ([]HubInstalledModel, error) {
 			Model: model.Model,
 			Size:  model.Size,
 		})
+	}
+	return out, nil
+}
+
+// HubModelUpdate is one installed model whose Hugging Face repository now offers
+// different bytes for at least one of its files.
+type HubModelUpdate struct {
+	// Path is the installed model's identity, matching HubInstalledModel.Path.
+	Path  string            `json:"path"`
+	Size  int64             `json:"size"`
+	Files []HubDownloadSpec `json:"files"`
+}
+
+// HubInstalledUpdates checks the installed models against their Hugging Face
+// repositories and lists the models with a newer file. A repository that cannot be
+// reached is left out rather than failing the whole list, so an offline check shows
+// the models and any updates it could still find.
+func (a *App) HubInstalledUpdates() ([]HubModelUpdate, error) {
+	client, _, err := a.hubServices()
+	if err != nil {
+		return nil, err
+	}
+	models, modelsRoot, engramDir, err := a.installedModels()
+	if err != nil {
+		return nil, err
+	}
+	var cache hub.DigestCache
+	if a.store != nil {
+		cache = a.store
+	}
+	updates, err := hub.CheckUpdates(context.Background(), client, modelsRoot, engramDir, models, cache)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HubModelUpdate, 0, len(updates))
+	for _, update := range updates {
+		files := make([]HubDownloadSpec, 0, len(update.Files))
+		for _, file := range update.Files {
+			files = append(files, HubDownloadSpec{
+				Repo:      update.Repo,
+				Revision:  "main",
+				Path:      file.Path,
+				TargetDir: file.TargetDir,
+				Size:      file.Size,
+				Digest:    file.Digest,
+			})
+		}
+		out = append(out, HubModelUpdate{Path: update.Path, Size: update.Size, Files: files})
 	}
 	return out, nil
 }

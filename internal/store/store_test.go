@@ -1178,6 +1178,30 @@ func TestACondensationIsReusedUntilItExpires(t *testing.T) {
 // it, no error is raised, and the first attachment read then fails on a column that was
 // never added. This test builds exactly that older database — the current schema with
 // the column dropped and the version rolled back — and reopens it.
+func TestHubFileDigestCacheInvalidatesOnChange(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "digests.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	if _, ok, err := st.HubFileDigest("/tmp/a.gguf", 10, 100); err != nil || ok {
+		t.Fatalf("empty cache = ok %v, err %v, want a miss", ok, err)
+	}
+	if err := st.SaveHubFileDigest("/tmp/a.gguf", 10, 100, "sha256:abc"); err != nil {
+		t.Fatalf("SaveHubFileDigest: %v", err)
+	}
+	if digest, ok, err := st.HubFileDigest("/tmp/a.gguf", 10, 100); err != nil || !ok || digest != "sha256:abc" {
+		t.Fatalf("cached digest = %q, %v, %v, want sha256:abc", digest, ok, err)
+	}
+	if _, ok, err := st.HubFileDigest("/tmp/a.gguf", 11, 100); err != nil || ok {
+		t.Fatalf("changed size = ok %v, err %v, want a miss", ok, err)
+	}
+	if _, ok, err := st.HubFileDigest("/tmp/a.gguf", 10, 101); err != nil || ok {
+		t.Fatalf("changed mtime = ok %v, err %v, want a miss", ok, err)
+	}
+}
+
 func TestAnExistingInstallationGainsTheGenerationColumn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	st, err := Open(path)

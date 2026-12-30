@@ -82,10 +82,11 @@ download in the overlay and watching it advance in the view afterwards.
 
 The store has four tabs: **Text**, **Pictures**, **Installed** and **Migrate**. The
 Installed tab lists the models already in the store's folder: one row per model with its
-size and quant, and an **Uninstall** that asks once (naming the bytes it would delete)
-before it deletes. A shelf row or repository file whose bytes are already there says
-**Installed** in place of Install, because a second download of the same file is not an
-offer anyone wants (§6.4).
+size and quant, an **Uninstall** that asks once (naming the bytes it would delete)
+before it deletes, and — when Hugging Face has newer bytes for that model — an **Update**
+button that queues the changed files (§6.8). A shelf row or repository file whose bytes
+are already there says **Installed** in place of Install, because a second download of
+the same file is not an offer anyone wants (§6.4).
 
 The Migrate tab lists the models already in LM Studio's folders — the configured folder
 first, then `~/.lmstudio/models` and the legacy `~/.cache/lm-studio/models`; LM Studio's
@@ -336,6 +337,29 @@ says *verified* only for the checks that ran.
 Disk pre-flight happens before the first byte and refuses with the numbers: "this quant is
 17.9 GB, 6.1 GB free on `/`", the same shape as the panel refusing a model bigger than the
 card.
+
+### 6.8 Model updates
+
+Hugging Face repositories can gain new uploads under the same file names, and a model
+already on disk should say so. Opening the **Installed** tab asks `HubInstalledUpdates`, which
+reads each installed model's `<org>/<repo>/` layout and compares its files with that
+repository's `main` tree. A different size is enough to call it an update. When the size is
+the same, the local file's SHA-256 is compared with the tree's digest. That hash is costly
+for a multi-gigabyte file, so `hub_file_digests` remembers it beside the size and
+modification time; a file that changes is hashed again, and an unchanged one is answered
+from the table. The table is only a cache: losing it makes the next check read the file
+again, and it never adds or hides an installed row. A repository that cannot be reached is
+left out of that check rather than failing the whole list. A local file that cannot be
+read or hashed fails the check with a message instead of guessing that it is current.
+
+A row with an update shows **Update available** and an **Update (size)** button, where the
+size is the bytes the changed files need. Clicking it queues those files through the same
+`StartHubDownload` path an install uses: all changed shards and any changed projector or
+drafter, with a lazy engram shard sent to the engram folder. Each replacement downloads to
+its `.part` file and passes the usual size and digest checks before it replaces the old
+file, so the old model stays usable until the new bytes are verified. When the queue
+settles, the Installed tab reads the files and checks again; the button disappears when no
+changed file is left.
 
 ## 7. Recommendations
 
@@ -907,6 +931,7 @@ Almost nothing, on purpose:
 | --- | --- | --- |
 | Destination folder | `Runtime.ModelDir` / `ModelDirs` | already exists, already remembered, already what the panel scans |
 | Download queue | `hub_downloads` (new migration) | must survive a restart; the `.part` file holds the bytes |
+| File hashes for update checks | `hub_file_digests` (new migration) | avoids rehashing unchanged models; size and modification time invalidate each row |
 | HF token | `internal/secret`, name `hub:huggingface` | never in the settings blob, never in the window, never in a log |
 | Everything else | nowhere | what is installed is what is in the folder |
 
@@ -925,8 +950,8 @@ new field is simply absent on an older blob. No field changes type.
   llama.cpp, so sizes and digests are verified before the rename, and a mismatch refuses
   rather than replacing a working file.
 - **No background downloading.** Recommendations are a shelf, not a push.
-- **No usage reporting.** The only outbound requests are the ones a search or an install
-  needs.
+- **No usage reporting.** The only outbound requests are the ones a search, an install
+  or an update check needs.
 
 ## 12. Failure modes
 
@@ -943,6 +968,7 @@ new field is simply absent on an older blob. No field changes type.
 | `.part` deleted behind the app's back | Continue becomes a fresh download |
 | Digest mismatch | `.part` discarded, the row says verification failed |
 | Model installed but runtime absent | prerequisite line offers the 17.8 MB build |
+| Update check's repository unreachable | that repository's rows stay listed without an update; other repositories still check |
 | Ternary pick with the wrong runtime | the row offers the source switch before downloading |
 | Model bigger than VRAM | labelled, never hidden; install still allowed |
 
@@ -962,9 +988,9 @@ The split work is the one item here that changes the engine rather than the tabl
 is specified below.
 
 **v3** — MLX snapshots for Apple silicon (same engine, whole-tree layout: `config.json`,
-tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), "update
-available" when a repo's revision changes, and *"your peer already has this model"*
-through `documentation/PEERS.md` — the one recommendation no website can make.
+tokenizer files, safetensors shards; `MLXScanFolder` already lists snapshots), and
+*"your peer already has this model"* through `documentation/PEERS.md` — the one
+recommendation no website can make. The installed-GGUF update check (§6.8) shipped early.
 
 **In the tree, not yet released** — the picture shelf of §7.5: four curated image sets, one
 of them gated behind a Hugging Face licence that needs a token, installed into
