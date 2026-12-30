@@ -600,11 +600,16 @@ is a request no browser makes, and nine of them in a row is a script walking a p
 reader looking at one. The answer is judged with the session that produced it, so each square is
 now an image request from the page that carries the check (`getImage`, `imageText`): the page as the
 `Referer`, `Sec-Fetch-Dest: image`, `Sec-Fetch-Mode: no-cors`, the hop to the tile's own host, the
-check's language rather than a hardcoded `en`, and none of the navigation's headers (no `Origin`,
+search's own `Accept-Language` rather than a hardcoded `en`, and none of the navigation's headers (no `Origin`,
 no `Content-Type`, no `Sec-Fetch-User`, no `Cache-Control`). A square that redirects keeps the page
 as its `Referer` on the next hop, as a subresource redirect does in a browser — referring a picture
 to the picture before it is a request no browser makes. Both a navigation and a picture run on one
 redirect loop (`walk`), so the hop limit and the scheme refusal cannot drift between them.
+
+`Challenge` keeps the two languages apart: `WireLang` is the search-language setting the refused
+search itself used (`defaultLang(req.SearchLang)`) and goes on the squares and the answer, so a
+session keeps one `Accept-Language` even when the window is in another language; `Lang` is the
+window's language and only words the failure the reader sees.
 
 **The refusal is recorded by the app itself.** The verdict is the one thing that cannot be seen
 afterwards — it arrives as another check, the dialog shows it once, and every diagnosis so far has

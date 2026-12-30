@@ -769,6 +769,80 @@ func TestSolveChallengeRecordsTheAnswer(t *testing.T) {
 	}
 }
 
+// TestDuckDuckGoSendsTheChecksRequestsInTheSearchLanguage pins the two languages apart: the window
+// language words the failure the reader sees, and the search-language setting decides what the
+// squares and the answer send as Accept-Language — the same header the refused search itself sent,
+// because the answer is judged with the session that produced the check.
+func TestDuckDuckGoSendsTheChecksRequestsInTheSearchLanguage(t *testing.T) {
+	ClearPendingChallenge()
+	t.Cleanup(ClearPendingChallenge)
+
+	var (
+		mu         sync.Mutex
+		searchLang string
+		tileLang   string
+		answerLang string
+	)
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/assets/anomaly/images/challenge/"):
+			tileLang = r.Header.Get("Accept-Language")
+		case strings.HasPrefix(r.URL.Path, "/anomaly.js"):
+			answerLang = r.Header.Get("Accept-Language")
+		default:
+			searchLang = r.Header.Get("Accept-Language")
+		}
+		mu.Unlock()
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = io.WriteString(w, "\xff\xd8tile")
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, strings.ReplaceAll(ddgGridFixture, "//duckduckgo.com", srv.URL))
+	}))
+	defer srv.Close()
+
+	p := newTestDDGProvider(srv.URL, srv.URL+"/lite")
+	p.client.jar, _ = cookiejar.New(nil)
+	p.client.insecure = true
+
+	// An English window that searches in German: the setting decides the header, the window
+	// decides the words of the refusal.
+	if _, err := p.Search(context.Background(), SearchRequest{
+		Query: "Mietrecht", Count: 5, SearchLang: "de", Lang: config.LangEnglish}); !errors.Is(err, ErrBlocked) {
+		t.Fatalf("search err = %v, want ErrBlocked", err)
+	}
+	challenge, ok := PendingChallenge()
+	if !ok {
+		t.Fatal("no check was kept for the window")
+	}
+	if _, _, err := p.fetchTile(context.Background(), challenge.Tiles[0].Name); err != nil {
+		t.Fatalf("fetchTile: %v", err)
+	}
+	_, answerErr := p.SolveChallenge(context.Background(), []string{challenge.Tiles[0].Name})
+	if !errors.Is(answerErr, ErrBlocked) {
+		t.Fatalf("answer err = %v, want the refusal", answerErr)
+	}
+
+	mu.Lock()
+	gotSearch, gotTile, gotAnswer := searchLang, tileLang, answerLang
+	mu.Unlock()
+	const want = "de-DE,de;q=0.9,en;q=0.8"
+	for name, got := range map[string]string{
+		"the search": gotSearch, "a square": gotTile, "the answer": gotAnswer,
+	} {
+		if got != want {
+			t.Errorf("%s Accept-Language = %q, want %q, the search-language setting", name, got, want)
+		}
+	}
+	if !strings.Contains(answerErr.Error(), "did not accept") {
+		t.Errorf("answer err = %v, want the refusal worded in the window's language", answerErr)
+	}
+}
+
 // TestAnswerRecordSaysWhetherTheSquaresChanged pins the one sentence that separates a verdict from
 // a refusal: a reader reporting "it was refused again" needs to know whether the puzzle changed,
 // and the two cases read the same in the dialog.
