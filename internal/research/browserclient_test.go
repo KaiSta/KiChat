@@ -1053,3 +1053,70 @@ func TestBrowserClientFetchesATileAsAPicture(t *testing.T) {
 		t.Errorf("a tile on the site's other host is not same-site:\n%s", got)
 	}
 }
+
+// TestBrowserClientFollowsTheAnswersRedirectAsThePage pins the GET that follows the answer's 303.
+// It starts on the search page the answer was posted from, so it keeps that page as its Referer
+// and names the hop from it, rather than going out as an address typed into a new tab — no
+// Referer, `Sec-Fetch-Site: none`.
+func TestBrowserClientFollowsTheAnswersRedirectAsThePage(t *testing.T) {
+	var mu sync.Mutex
+	var gotten http.Header
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			http.Redirect(w, r, "/results?q=Mietrecht", http.StatusSeeOther)
+			return
+		}
+		mu.Lock()
+		gotten = r.Header.Clone()
+		mu.Unlock()
+		_, _ = io.WriteString(w, "<html>results</html>")
+	}))
+	defer srv.Close()
+
+	client := newBrowserClient(chromeWindows)
+	client.insecure = true
+	page, err := url.Parse(srv.URL + "/html/")
+	if err != nil {
+		t.Fatalf("parse page: %v", err)
+	}
+	resp, posted, err := client.postFormFollowTraced(context.Background(),
+		srv.URL+"/anomaly.js?ct=x", url.Values{"ct": {"x"}}, "de", page)
+	if err != nil {
+		t.Fatalf("post the answer: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %s, want the page the redirect led to", resp.Status)
+	}
+	if posted.Status != http.StatusSeeOther || posted.Location != "/results?q=Mietrecht" {
+		t.Errorf("posted = %+v, want the answer's own 303 and its Location", posted)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := gotten.Get("Referer"); got != srv.URL+"/html/" {
+		t.Errorf("the page after the redirect refers %q, want the search page %q", got, srv.URL+"/html/")
+	}
+	if got := gotten.Get("Sec-Fetch-Site"); got != "same-origin" {
+		t.Errorf("the page after the redirect is %q, want same-origin", got)
+	}
+
+	// The hop from the search page to the site's own endpoint is same-site, not cross-site.
+	from, err := url.Parse("https://html.duckduckgo.com/html/")
+	if err != nil {
+		t.Fatalf("parse from: %v", err)
+	}
+	next, err := url.Parse("https://duckduckgo.com/results?q=Mietrecht")
+	if err != nil {
+		t.Fatalf("parse next: %v", err)
+	}
+	request := client.navigationText(next, from, "de")
+	for _, want := range []string{
+		"Referer: https://html.duckduckgo.com/html/\r\n",
+		"Sec-Fetch-Site: same-site\r\n",
+	} {
+		if !strings.Contains(request, want) {
+			t.Errorf("a navigation from the search page has no %q:\n%s", want, request)
+		}
+	}
+}

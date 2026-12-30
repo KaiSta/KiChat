@@ -587,7 +587,10 @@ posts to `duckduckgo.com`, a hop a browser makes as `Origin: https://html.duckdu
 `Referer: https://html.duckduckgo.com/html/` and `Sec-Fetch-Site: same-site`; naming the site
 itself as the origin is a hop no browser makes, and an answer shaped like that is judged as
 automation rather than as an answer. The check therefore remembers the page it was served on, and
-the answer's request is built from it (`postFormFromPage`, `formFetchSite`).
+the answer's request is built from it (`postFormFromPage`, `formFetchSite`). An accepted answer's
+redirect is followed from that same page (`getFrom`): the GET that lands on the results carries
+the search page as its `Referer` and names the hop from it (`same-origin`/`same-site`), instead of
+going out as an address typed into a new tab with no referer and `Sec-Fetch-Site: none`.
 
 The squares are pictures on that page, and they are fetched the way it fetches them. Report in use
 (a check that drew nine pictures, took the ticks and answered with yet another check, every time):
@@ -632,8 +635,8 @@ asserts the answer's Origin, Referer and `Sec-Fetch-Site`),
 `TestSolveChallengeSaysWhenTheAnswerWasNotAccepted`, `TestSolveChallengeRecordsTheAnswer`,
 `TestAnswerRecordSaysWhetherTheSquaresChanged` (with `TestRecordDuckDuckGoAnswerWritesBothFiles`
 at the root, for the files and the path Settings shows),
-`TestBrowserClientPostsTheAnswerAsTheSearchPage`, `TestBrowserClientFetchesATileAsAPicture` and
-`TestBrowserClientCarriesTheSitesCookies` pin
+`TestBrowserClientPostsTheAnswerAsTheSearchPage`, `TestBrowserClientFollowsTheAnswersRedirectAsThePage`,
+`TestBrowserClientFetchesATileAsAPicture` and `TestBrowserClientCarriesTheSitesCookies` pin
 the parse, the offer, the answer, its wording, the squares' request and the jar;
 `TestLiveDDGInterstitialMarkup` is the
 one that reaches the real page, and it leaves the bodies in `scratch/` when the parse stops matching
