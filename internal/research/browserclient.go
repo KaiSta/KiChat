@@ -251,20 +251,15 @@ func (c *browserClient) postFormFromPage(ctx context.Context, endpoint string, f
 	return resp, nil
 }
 
-// postFormFollow posts a form and, when the host answers with a redirect rather than a page,
+// postFormFollowTraced posts a form and, when the host answers with a redirect rather than a page,
 // follows it once as the browser would. The bot check's answer is a 303 back to the results, so
 // without this the reply would be an empty redirect to the caller.
-func (c *browserClient) postFormFollow(ctx context.Context, endpoint string, form url.Values, lang string, from *url.URL) (*http.Response, error) {
-	resp, _, err := c.postFormFollowTraced(ctx, endpoint, form, lang, from)
-	return resp, err
-}
-
-// postFormFollowTraced is postFormFollow with the answer's own reply kept: the status it was
-// answered with and the Location it redirected to, before the redirect was followed.
 //
-// The bot check's record needs them. A refused answer can arrive as a 202 with nothing to follow,
-// and a page that was redirected to cannot say what the post itself was told — which is exactly the
-// difference a reader reporting "it was refused again" needs to have written down.
+// The answer's own reply is kept too: the status it was answered with and the Location it
+// redirected to, before the redirect was followed. The bot check's record needs them. A refused
+// answer can arrive as a 202 with nothing to follow, and a page that was redirected to cannot say
+// what the post itself was told — which is exactly the difference a reader reporting "it was
+// refused again" needs to have written down.
 func (c *browserClient) postFormFollowTraced(ctx context.Context, endpoint string, form url.Values, lang string, from *url.URL) (*http.Response, answerReply, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
@@ -290,7 +285,7 @@ func (c *browserClient) postFormFollowTraced(ctx context.Context, endpoint strin
 	if next.Scheme != "https" && next.Scheme != "http" {
 		return nil, posted, fmt.Errorf("research: unsupported redirect scheme %q", next.Scheme)
 	}
-	page, err := c.get(ctx, next, lang, nil)
+	page, err := c.getFrom(ctx, next, lang, from, nil)
 	return page, posted, err
 }
 
@@ -347,7 +342,18 @@ func (c *browserClient) walk(ctx context.Context, target *url.URL, guard func(*u
 // checks. One request per connection, as in postForm — a redirect chain is a handful of
 // navigations, not a session.
 func (c *browserClient) get(ctx context.Context, target *url.URL, lang string, guard func(*url.URL) error) (*http.Response, error) {
+	return c.getFrom(ctx, target, lang, nil, guard)
+}
+
+// getFrom is get for a navigation that starts on a page already open: its first hop refers to that
+// page and names the hop from it, as the GET a redirect after a form post does. Without it that
+// GET went out as an address typed into a new tab — no Referer, `Sec-Fetch-Site: none` — although
+// the host had just been answered from the search page. Nil from is a typed address.
+func (c *browserClient) getFrom(ctx context.Context, target *url.URL, lang string, from *url.URL, guard func(*url.URL) error) (*http.Response, error) {
 	return c.walk(ctx, target, guard, func(current, previous *url.URL) string {
+		if previous == nil && from != nil && from.Host != "" {
+			previous = from
+		}
 		return c.navigationText(current, previous, lang)
 	})
 }
@@ -639,7 +645,7 @@ func (c *browserClient) navigationText(target, previous *url.URL, lang string) s
 	b.WriteString("Upgrade-Insecure-Requests: 1\r\n")
 	fmt.Fprintf(&b, "User-Agent: %s\r\n", c.profile.userAgent)
 	b.WriteString("Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7\r\n")
-	fmt.Fprintf(&b, "Sec-Fetch-Site: %s\r\n", secFetchSite(target, previous))
+	fmt.Fprintf(&b, "Sec-Fetch-Site: %s\r\n", navigationFetchSite(target, previous))
 	b.WriteString("Sec-Fetch-Mode: navigate\r\n")
 	b.WriteString("Sec-Fetch-User: ?1\r\n")
 	b.WriteString("Sec-Fetch-Dest: document\r\n")
@@ -682,18 +688,15 @@ func (c *browserClient) imageText(target, page *url.URL, lang string) string {
 	return b.String()
 }
 
-// secFetchSite describes the relationship a navigation hop has to the one before it. The first
-// navigation is "none" (the user typed or pasted the address); a redirect is judged against the
-// page that redirected. "same-site" is deliberately not guessed from the host alone, because it
-// needs the registrable domain; "cross-site" is the conservative answer for a different one.
-func secFetchSite(target, previous *url.URL) string {
-	if previous == nil {
+// navigationFetchSite describes the relationship a navigation hop has to the one before it. The
+// first navigation is "none" (the user typed or pasted the address); a redirect is judged against
+// the page that redirected, and formFetchSite answers it with the site's own hostnames in hand, so
+// a hop between the search page and the site's endpoint is same-site rather than cross-site.
+func navigationFetchSite(target, previous *url.URL) string {
+	if previous == nil || previous.Host == "" {
 		return "none"
 	}
-	if target.Scheme == previous.Scheme && target.Host == previous.Host {
-		return "same-origin"
-	}
-	return "cross-site"
+	return formFetchSite(target, previous)
 }
 
 // isRedirect reports the statuses a browser navigation follows.

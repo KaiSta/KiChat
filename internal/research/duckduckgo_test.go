@@ -822,13 +822,15 @@ func TestSolveChallengePostsTheTickedTilesAndReturnsTheResults(t *testing.T) {
 	t.Cleanup(ClearPendingChallenge)
 
 	var (
-		mu            sync.Mutex
-		answers       url.Values
-		cookieAtEnd   string
-		searches      int
-		answerOrigin  string
-		answerReferer string
-		answerSite    string
+		mu             sync.Mutex
+		answers        url.Values
+		cookieAtEnd    string
+		searches       int
+		answerOrigin   string
+		answerReferer  string
+		answerSite     string
+		resultsReferer string
+		resultsSite    string
 	)
 	// TLS, because the answer is only allowed to leave over https: the guard that keeps the
 	// form's action from pointing anywhere is not loosened for a fixture.
@@ -856,6 +858,8 @@ func TestSolveChallengePostsTheTickedTilesAndReturnsTheResults(t *testing.T) {
 		case "/results":
 			mu.Lock()
 			cookieAtEnd = r.Header.Get("Cookie")
+			resultsReferer = r.Header.Get("Referer")
+			resultsSite = r.Header.Get("Sec-Fetch-Site")
 			mu.Unlock()
 			_, _ = io.WriteString(w, ddgResultsAfterCheck)
 		default:
@@ -916,6 +920,7 @@ func TestSolveChallengePostsTheTickedTilesAndReturnsTheResults(t *testing.T) {
 	mu.Lock()
 	posted, cookie := answers, cookieAtEnd
 	origin, referer, site := answerOrigin, answerReferer, answerSite
+	afterReferer, afterSite := resultsReferer, resultsSite
 	mu.Unlock()
 	// The answer left as the search page would have posted it: that page's origin and address,
 	// and the hop's fetch metadata. The page is this fixture, so same-origin here — the site's own
@@ -928,6 +933,14 @@ func TestSolveChallengePostsTheTickedTilesAndReturnsTheResults(t *testing.T) {
 	}
 	if site != "same-origin" {
 		t.Errorf("answer Sec-Fetch-Site = %q, want same-origin for the page it was served on", site)
+	}
+	// The page the answer's 303 led to starts on that same search page: it refers to it and names
+	// the hop from it, instead of going out as an address typed into a new tab.
+	if afterReferer != srv.URL {
+		t.Errorf("results Referer = %q, want the search page %q the answer was posted from", afterReferer, srv.URL)
+	}
+	if afterSite != "same-origin" {
+		t.Errorf("results Sec-Fetch-Site = %q, want same-origin", afterSite)
 	}
 	for _, name := range ticked {
 		if posted.Get(name) != "on" {
