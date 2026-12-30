@@ -78,8 +78,11 @@ export function SearchChallenge() {
       setChallenge(null)
       toast('info', t('search.challengeSolved', { count: outcome.results?.length ?? 0 }))
     } catch (err) {
-      // Left open on purpose: a rejected answer usually means a few tiles were wrong, and the
-      // next check has already replaced this one's tiles through the event.
+      // A rejected answer only leaves something to answer when the host drew a new check: the
+      // event carrying it has replaced the store's check. While the store still holds this one,
+      // there is nothing left to tick, so the dialog closes instead of showing the answered
+      // squares — the toast says to run the search again.
+      if (useStore.getState().searchChallenge === challenge) setChallenge(null)
       toast('error', errText(err))
     } finally {
       setBusy(false)

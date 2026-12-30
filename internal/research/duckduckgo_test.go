@@ -706,6 +706,40 @@ func TestSolveChallengeSaysWhenTheAnswerWasNotAccepted(t *testing.T) {
 	}
 }
 
+// TestSolveChallengeClearsTheCheckWhenTheNewOneCannotBeRead: a reply that is a check the parse
+// cannot read leaves nothing to tick, so the answered grid is forgotten instead of staying pending
+// under the reader, and ErrNoChallenge sends them back to the search.
+func TestSolveChallengeClearsTheCheckWhenTheNewOneCannotBeRead(t *testing.T) {
+	ClearPendingChallenge()
+	t.Cleanup(ClearPendingChallenge)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		// A check marker with no form in it: isDDGChallenge says yes, parseDDGChallenge says no.
+		_, _ = io.WriteString(w, `<html><script src="//duckduckgo.com/anomaly.js"></script></html>`)
+	}))
+	defer srv.Close()
+
+	p := newTestDDGProvider(srv.URL, srv.URL+"/lite")
+	p.client.jar, _ = cookiejar.New(nil)
+	p.client.insecure = true
+
+	rememberChallenge(Challenge{
+		Query:  "Mietrecht",
+		Action: srv.URL + "/anomaly.js",
+		Fields: map[string]string{"ct": "x"},
+		Tiles:  []Tile{{Name: "image-check_1a", URL: srv.URL + "/assets/anomaly/images/challenge/1a.jpg"}},
+		Lang:   config.LangGerman,
+	})
+	_, err := p.SolveChallenge(context.Background(), []string{"image-check_1a"})
+	if !errors.Is(err, ErrNoChallenge) {
+		t.Errorf("err = %v, want ErrNoChallenge: there is no check left to answer", err)
+	}
+	if next, ok := PendingChallenge(); ok {
+		t.Errorf("pending = %+v, want the answered check cleared", next)
+	}
+}
+
 // TestSolveChallengeRecordsTheAnswer pins the record a refusal leaves behind in the running app.
 // The verdict arrives as another check and nothing about it survives the dialog, so the answer is
 // written down where it can be handed over: the headers it really sent, the reply's status, the

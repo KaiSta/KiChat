@@ -578,7 +578,10 @@ request line cannot carry, exactly where a browser does it when it posts a form,
 check confirms the rest of the path: the answer is read and judged by the host — a guessed set of
 squares draws another check rather than a 400. An answer the host does not accept is therefore
 reported as exactly that — "tick the squares of the new check and send it again" — while the new
-check replaces the old grid in the dialog. It is deliberately not the first refusal's sentence:
+check replaces the old grid in the dialog. A reply that carries check markup but no check the parse
+can read leaves nothing to tick: the answered check is cleared and reports `ErrNoChallenge`
+("this check is no longer current — please run the search again"), and the dialog closes rather
+than leaving the answered squares on screen. It is deliberately not the first refusal's sentence:
 that one sends the reader to a browser and promises a pause, and neither is true after they have
 just answered in the window.
 
