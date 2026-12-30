@@ -99,6 +99,34 @@ export function ContextMeter({ onOpen }: { onOpen: () => void }) {
   )
 }
 
+/**
+ * The chat's prompt-cache hit rate beside the context meter. It opens the same
+ * inspector as the meter, and stays hidden until at least one reply has reported a
+ * cache count: an unreported chat has no rate to show, and a zero hit rate is a
+ * real number that still appears.
+ */
+export function CacheIndicator({ onOpen }: { onOpen: () => void }) {
+  const t = useStore((s) => s.t)
+  const cache = useStore((s) => s.chatState?.cache)
+  if (!cache || cache.replies <= 0) return null
+
+  const percent = formatPercentSafe(cache.hitRate * 100)
+  let title = `${t('context.cacheTitle')}: ${t('context.cacheRate', { percent })} · ${t('context.cacheTotals', {
+    cached: formatNumber(cache.cachedTokens),
+    prompt: formatNumber(cache.promptTokens),
+    replies: cache.replies,
+  })}`
+  if (cache.replies > 1) {
+    title += ` · ${t('context.cacheLast', { percent: formatPercentSafe(cache.lastHitRate * 100) })}`
+  }
+
+  return (
+    <button type="button" onClick={onOpen} className="btn btn-sm btn-ghost shrink-0" title={title}>
+      {t('context.cacheBadge', { percent })}
+    </button>
+  )
+}
+
 /* -------------------------------------------------------------------------
  * Re-check
  * ---------------------------------------------------------------------- */

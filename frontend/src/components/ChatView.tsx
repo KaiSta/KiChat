@@ -14,6 +14,7 @@ import {
 import { type MessageKey } from '../lib/i18n'
 import { messageText, pendingAttachments, useStore } from '../store'
 import {
+  CacheIndicator,
   ContextInspector,
   ContextMeter,
   ContextRecheck,
@@ -768,8 +769,9 @@ export function ChatView() {
           >
             📎 {t('files.add')}
           </button>
-          <div className="relative">
+          <div className="relative flex items-center gap-1">
             <ContextMeter onOpen={() => setInspectorOpen((v) => !v)} />
+            <CacheIndicator onOpen={() => setInspectorOpen((v) => !v)} />
             {inspectorOpen && <ContextInspector onClose={() => setInspectorOpen(false)} />}
           </div>
           <ContextRecheck />
