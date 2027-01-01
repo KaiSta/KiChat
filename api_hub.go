@@ -679,12 +679,23 @@ func (a *App) HubInstalled() ([]HubInstalledModel, error) {
 }
 
 // HubModelUpdate is one installed model whose Hugging Face repository now offers
-// different bytes for at least one of its files.
+// different bytes, a renamed file, or a set with another shard.
 type HubModelUpdate struct {
 	// Path is the installed model's identity, matching HubInstalledModel.Path.
-	Path  string            `json:"path"`
-	Size  int64             `json:"size"`
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	// Files are the changed and new files to queue through StartHubDownload.
 	Files []HubDownloadSpec `json:"files"`
+	// Remove is never nil: old files the window asks HubCleanupModelUpdate to delete
+	// once every file above is in place.
+	Remove []string `json:"remove"`
+}
+
+// HubUpdateCleanup is the answer to deleting an update's old files.
+type HubUpdateCleanup struct {
+	// Done is false while a new file is not in place yet, so the old model stays whole.
+	Done  bool  `json:"done"`
+	Freed int64 `json:"freed"`
 }
 
 // HubInstalledUpdates checks the installed models against their Hugging Face
@@ -721,9 +732,40 @@ func (a *App) HubInstalledUpdates() ([]HubModelUpdate, error) {
 				Digest:    file.Digest,
 			})
 		}
-		out = append(out, HubModelUpdate{Path: update.Path, Size: update.Size, Files: files})
+		out = append(out, HubModelUpdate{
+			Path:   update.Path,
+			Size:   update.Size,
+			Files:  files,
+			Remove: append([]string{}, update.Remove...),
+		})
 	}
 	return out, nil
+}
+
+// HubCleanupModelUpdate deletes the old files of an update after its new files landed.
+//
+// The update came back from the window, so hub.CleanupUpdate checks it against the
+// installed folder again: only files of that installed model are removed, and nothing
+// is deleted until every new file is present at the expected size.
+func (a *App) HubCleanupModelUpdate(update HubModelUpdate) (HubUpdateCleanup, error) {
+	files := make([]hub.UpdateFile, 0, len(update.Files))
+	for _, file := range update.Files {
+		files = append(files, hub.UpdateFile{
+			Path:      file.Path,
+			Size:      file.Size,
+			Digest:    file.Digest,
+			TargetDir: file.TargetDir,
+		})
+	}
+	freed, done, err := hub.CleanupUpdate(a.hubDownloadDir(), strings.TrimSpace(a.Settings().Runtime.EngramDir), hub.Update{
+		Path:   update.Path,
+		Files:  files,
+		Remove: update.Remove,
+	})
+	if err != nil {
+		return HubUpdateCleanup{}, err
+	}
+	return HubUpdateCleanup{Done: done, Freed: freed}, nil
 }
 
 // HubUninstall deletes one installed model and answers the bytes that freed.

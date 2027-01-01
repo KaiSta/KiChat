@@ -3909,15 +3909,17 @@ Available tools: {{tool_list}}`,
   ]
   const hubInstalledAt = (repo, path) =>
     hubInstalledRows.some((m) => m.path === `${hubDir}/${repo}/${path}`)
-  // One installed model has a newer upload upstream, so the Installed tab draws the
-  // update badge and the Update button without any extra URL setting.
+  // One installed model has a newer upload upstream under a renamed file, so the
+  // Installed tab draws the update badge and the Update button, and applying it removes
+  // the old file only after the new file has landed.
   let hubUpdates = [{
     path: `${hubDir}/ornith-ai/Ornith-1.5-9B-GGUF/Ornith-1.5-9B-Q4_K_M.gguf`,
     size: 5900000000,
     files: [{
-      repo: 'ornith-ai/Ornith-1.5-9B-GGUF', revision: 'main', path: 'Ornith-1.5-9B-Q4_K_M.gguf',
+      repo: 'ornith-ai/Ornith-1.5-9B-GGUF', revision: 'main', path: 'Ornith-1.5-9B-Q4_K_M-v2.gguf',
       targetDir: '', size: 5900000000, digest: `sha256:${'f'.repeat(64)}`,
     }],
+    remove: [`${hubDir}/ornith-ai/Ornith-1.5-9B-GGUF/Ornith-1.5-9B-Q4_K_M.gguf`],
   }]
 
   // Models already in LM Studio's configured folder, for the Migrate tab: the same
@@ -5478,8 +5480,23 @@ Available tools: {{tool_list}}`,
       Promise.resolve((hubFiles[repo] || []).map((f) => ({ ...f, installed: hubInstalledAt(repo, f.path) }))),
     HubInstalled: () => Promise.resolve(hubInstalledRows.map((m) => ({ ...m }))),
     HubInstalledUpdates: () => Promise.resolve(hubUpdates.map((u) => ({
-      ...u, files: u.files.map((f) => ({ ...f })),
+      ...u, files: u.files.map((f) => ({ ...f })), remove: [...(u.remove || [])],
     }))),
+    HubCleanupModelUpdate: (update) => {
+      const done = (update.files || []).every((f) => {
+        const row = hubRow(`${f.repo}:${f.path}`)
+        return row?.state === 'done'
+      })
+      if (!done) return Promise.resolve({ done: false, freed: 0 })
+      let freed = 0
+      for (const path of update.remove || []) {
+        const gone = hubInstalledRows.find((m) => m.path === path)
+        if (gone) freed += gone.size
+        hubInstalledRows = hubInstalledRows.filter((m) => m.path !== path)
+        hubUpdates = hubUpdates.filter((u) => u.path !== path)
+      }
+      return Promise.resolve({ done: true, freed })
+    },
     HubUninstall: (path) => {
       const gone = hubInstalledRows.find((m) => m.path === path)
       if (!gone) return Promise.reject(new Error(`err.hub.notInstalled: ${path}`))

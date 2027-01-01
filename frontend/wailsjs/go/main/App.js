@@ -198,6 +198,10 @@ export function GetUpscalerStatus() {
   return window['go']['main']['App']['GetUpscalerStatus']();
 }
 
+export function HubCleanupModelUpdate(arg1) {
+  return window['go']['main']['App']['HubCleanupModelUpdate'](arg1);
+}
+
 export function HubDeleteLMStudioModel(arg1) {
   return window['go']['main']['App']['HubDeleteLMStudioModel'](arg1);
 }

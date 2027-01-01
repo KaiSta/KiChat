@@ -1566,6 +1566,7 @@ export namespace main {
 	    path: string;
 	    size: number;
 	    files: HubDownloadSpec[];
+	    remove: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HubModelUpdate(source);
@@ -1576,6 +1577,7 @@ export namespace main {
 	        this.path = source["path"];
 	        this.size = source["size"];
 	        this.files = this.convertValues(source["files"], HubDownloadSpec);
+	        this.remove = source["remove"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1897,6 +1899,20 @@ export namespace main {
 		    }
 		    return a;
 		}
+	}
+	export class HubUpdateCleanup {
+	    done: boolean;
+	    freed: number;
+
+	    static createFrom(source: any = {}) {
+	        return new HubUpdateCleanup(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.freed = source["freed"];
+	    }
 	}
 	export class ImageCache {
 	    count: number;

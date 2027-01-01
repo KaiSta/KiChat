@@ -109,6 +109,8 @@ export namespace hub {
   export type Installed = Plain<Gen.main.HubInstalledModel>
   /** One installed model with a newer file on Hugging Face. */
   export type ModelUpdate = Plain<Gen.main.HubModelUpdate>
+  /** The answer to deleting an update's old files after its new files landed. */
+  export type UpdateCleanup = Plain<Gen.main.HubUpdateCleanup>
   /** One model found in an LM Studio folder, as the Migrate tab draws it. */
   export type LMStudioModel = Plain<Gen.main.HubLMStudioModel>
   /** One part of a picture set: the model, its VAE, its text encoder. */
@@ -230,6 +232,8 @@ export const App = {
   ExportBackup: (req: main.BackupExportRequest) =>
     WailsApp.ExportBackup(Gen.main.BackupExportRequest.createFrom(req)),
   UpdateChat: (c: store.Chat) => WailsApp.UpdateChat(Gen.store.Chat.createFrom(c)),
+  HubCleanupModelUpdate: (update: hub.ModelUpdate) =>
+    WailsApp.HubCleanupModelUpdate(Gen.main.HubModelUpdate.createFrom(update)),
   // The generated class gained a `convertValues` helper with the nested MLX section,
   // so a plain draft can no longer be passed to the raw binding. The same conversion
   // StartManagedModelWith already does applies here for the same reason.

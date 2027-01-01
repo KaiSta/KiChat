@@ -340,26 +340,38 @@ card.
 
 ### 6.8 Model updates
 
-Hugging Face repositories can gain new uploads under the same file names, and a model
-already on disk should say so. Opening the **Installed** tab asks `HubInstalledUpdates`, which
-reads each installed model's `<org>/<repo>/` layout and compares its files with that
-repository's `main` tree. A different size is enough to call it an update. When the size is
-the same, the local file's SHA-256 is compared with the tree's digest. That hash is costly
-for a multi-gigabyte file, so `hub_file_digests` remembers it beside the size and
-modification time; a file that changes is hashed again, and an unchanged one is answered
-from the table. The table is only a cache: losing it makes the next check read the file
-again, and it never adds or hides an installed row. A repository that cannot be reached is
-left out of that check rather than failing the whole list. A local file that cannot be
-read or hashed fails the check with a message instead of guessing that it is current.
+Hugging Face repositories can gain new uploads under the same file names, rename a file,
+or replace a split set with one that has another number of shards, and a model already on
+disk should say so. Opening the **Installed** tab asks `HubInstalledUpdates`, which reads
+each installed model's `<org>/<repo>/` layout and compares its files with that repository's
+`main` tree. A different size is enough to call it an update. When the size is the same,
+the local file's SHA-256 is compared with the tree's digest. That hash is costly for a
+multi-gigabyte file, so `hub_file_digests` remembers it beside the size and modification
+time; a file that changes is hashed again, and an unchanged one is answered from the
+table. The table is only a cache: losing it makes the next check read the file again, and
+it never adds or hides an installed row. A repository that cannot be reached is left out
+of that check rather than failing the whole list. A local file that cannot be read or
+hashed fails the check with a message instead of guessing that it is current.
+
+A missing path is not ignored. The installed name is matched against complete sets in
+the current tree by its stem without the shard suffix, then by its quant folder and
+quantization label when the folder holds several quants. This finds a renamed file and
+a re-split set with an extra shard; an ambiguous match is left alone. A companion
+(projector or drafter) that still exists at its old path is kept. Old files that the new
+set does not contain are listed for removal, so a renamed file or old shard does not stay
+behind. Each update carries the changed and new files and the old files to delete.
 
 A row with an update shows **Update available** and an **Update (size)** button, where the
-size is the bytes the changed files need. Clicking it queues those files through the same
-`StartHubDownload` path an install uses: all changed shards and any changed projector or
-drafter, with a lazy engram shard sent to the engram folder. Each replacement downloads to
-its `.part` file and passes the usual size and digest checks before it replaces the old
-file, so the old model stays usable until the new bytes are verified. When the queue
-settles, the Installed tab reads the files and checks again; the button disappears when no
-changed file is left.
+size is the bytes the changed and new files need. Clicking it queues those files through
+the same `StartHubDownload` path an install uses: all changed and new shards and any
+changed projector or drafter, with a lazy engram shard sent to the engram folder. Each
+replacement downloads to its `.part` file and passes the usual size and digest checks
+before it replaces the old file, so the old model stays usable until the new bytes are
+verified. When the queue settles, the Installed tab calls `HubCleanupModelUpdate`, which
+checks that every new file is present at the expected size and only then deletes the old
+files of that installed model; a missing or short file leaves the old model whole and the
+cleanup waits for a later retry. The Installed tab then reads the files and checks again;
+the button disappears when no changed file is left.
 
 ## 7. Recommendations
 

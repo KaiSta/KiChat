@@ -94,6 +94,8 @@ export function StoreBrowser({
   const [updatesBusy, setUpdatesBusy] = useState(false)
   const [updating, setUpdating] = useState('')
   const updatesToken = useRef(0)
+  // Updates whose old files still have to leave once their new files have landed.
+  const pendingCleanup = useRef<Record<string, hub.ModelUpdate>>({})
 
   // The Hugging Face token a gated repository needs. The view never sees the token back:
   // it is a secret, so the bridge answers only whether one is stored, and that boolean is
@@ -268,12 +270,28 @@ export function StoreBrowser({
   // on every poll would cost one tree call per shelf row. So it reloads once: on the poll
   // that takes the queue from something to nothing.
   const lastPending = useRef(0)
+  const settleUpdates = useCallback(async () => {
+    const remaining: Record<string, hub.ModelUpdate> = {}
+    for (const [key, update] of Object.entries(pendingCleanup.current)) {
+      try {
+        const result = await App.HubCleanupModelUpdate(update)
+        if (!result.done) remaining[key] = update
+      } catch (err) {
+        remaining[key] = update
+        useStore.getState().toast('error', errText(err))
+      }
+    }
+    pendingCleanup.current = remaining
+  }, [])
   useEffect(() => {
     const before = lastPending.current
     lastPending.current = pending
     if (before === 0 || pending > 0) return
-    void refresh()
-  }, [pending, refresh])
+    void (async () => {
+      await settleUpdates()
+      await refresh()
+    })()
+  }, [pending, refresh, settleUpdates])
 
   const loadTier = async (gb: number) => {
     setShelfBusy(true)
@@ -364,10 +382,12 @@ export function StoreBrowser({
     }
   }
 
-  // Applying an update queues every changed file through the same download path an
-  // install uses. Each old file stays in place until its replacement is verified.
+  // Applying an update queues every changed and new file through the same download path
+  // an install uses. Each old file stays in place until every new file is verified; then
+  // the queue settling deletes the old files that the new set replaced.
   const applyUpdate = async (model: hub.Installed, update: hub.ModelUpdate) => {
     setUpdating(model.path)
+    if (update.remove?.length) pendingCleanup.current[update.path] = update
     try {
       for (const file of update.files) await App.StartHubDownload(file)
       await onInstalled()

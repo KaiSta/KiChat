@@ -77,9 +77,54 @@ func TestHubInstalledUpdatesOffersTheChangedFile(t *testing.T) {
 	if update.Path != path || update.Size != 4 || len(update.Files) != 1 {
 		t.Fatalf("update = %s, want %q with one 4-byte file", hubJSON(t, update), path)
 	}
+	if update.Remove == nil || len(update.Remove) != 0 {
+		t.Errorf("remove = %v, want a non-nil empty list", update.Remove)
+	}
 	file := update.Files[0]
 	if file.Repo != "org/repo" || file.Revision != "main" || file.Path != "Model-Q4_K_M.gguf" ||
 		file.TargetDir != "" || file.Size != 4 || file.Digest != digest {
 		t.Errorf("file = %s, want the repository's main file with its digest", hubJSON(t, file))
+	}
+}
+
+// TestHubCleanupModelUpdateRemovesOldFileAfterNewFileLands: the bridge refuses to delete
+// the old file until the new file has the expected size, then reports the freed bytes.
+func TestHubCleanupModelUpdateRemovesOldFileAfterNewFileLands(t *testing.T) {
+	a := hubTestApp(t)
+	dir := filepath.Join(a.hubDownloadDir(), "org", "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(dir, "Old-Q4_K_M.gguf")
+	if err := os.WriteFile(oldPath, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	update := HubModelUpdate{
+		Path: oldPath,
+		Size: 8,
+		Files: []HubDownloadSpec{{
+			Repo: "org/repo", Revision: "main", Path: "New-Q4_K_M.gguf", Size: 8,
+		}},
+		Remove: []string{oldPath},
+	}
+	if got, err := a.HubCleanupModelUpdate(update); err != nil || got.Done || got.Freed != 0 {
+		t.Fatalf("cleanup before new file = %+v, %v, want done=false", got, err)
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("old file left before the new file landed: %v", err)
+	}
+	newPath := filepath.Join(dir, "New-Q4_K_M.gguf")
+	if err := os.WriteFile(newPath, []byte("newbytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.HubCleanupModelUpdate(update)
+	if err != nil || !got.Done || got.Freed != 3 {
+		t.Fatalf("cleanup = %+v, %v, want done=true and 3 freed", got, err)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Errorf("old file still exists after cleanup: %v", err)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Errorf("new file missing after cleanup: %v", err)
 	}
 }
