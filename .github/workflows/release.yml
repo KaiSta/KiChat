@@ -60,7 +60,7 @@ permissions:
 # toolchain the gate validated. The artifact actions have no earlier major that
 # runs on Node 24, so they are simply current.
 env:
-  WAILS_VERSION: v2.15.0
+  WAILS_VERSION: v2.17.6
   # `github.ref_name` is the tag on a tag push and the *branch* on a manual run,
   # so the tag is read from the input when there is one.
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}

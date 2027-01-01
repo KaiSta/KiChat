@@ -20,7 +20,7 @@ concurrency:
 permissions:
   contents: read
 
-# Pinned to go.mod's wails/v2 v2.15.0. The CLI renders the project template and
+# Pinned to go.mod's wails/v2 v2.17.6. The CLI renders the project template and
 # drives the build, so a CLI from another version builds against something the
 # library does not match; README's `@latest` is the instruction for a person
 # setting up a machine, not for a gate that has to be reproducible.
@@ -42,7 +42,7 @@ permissions:
 # runtime, so adopting them is a separate decision with its own check, not a side
 # effect of this one.
 env:
-  WAILS_VERSION: v2.15.0
+  WAILS_VERSION: v2.17.6
 
 jobs:
   linux:
